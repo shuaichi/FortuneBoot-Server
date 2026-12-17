@@ -825,8 +825,10 @@ public class FortuneBillService {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
-        fortuneBillModel.setInclude(Boolean.TRUE);
-        fortuneBillModel.updateById();
+        fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
+                .eq(FortuneBillEntity::getBillId, billId)
+                .eq(FortuneBillEntity::getBookId, bookId)
+                .set(FortuneBillEntity::getInclude, Boolean.TRUE));
     }
 
     public void exclude(Long bookId, Long billId) {
@@ -840,8 +842,10 @@ public class FortuneBillService {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
-        fortuneBillModel.setInclude(Boolean.FALSE);
-        fortuneBillModel.updateById();
+        fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
+                .eq(FortuneBillEntity::getBillId, billId)
+                .eq(FortuneBillEntity::getBookId, bookId)
+                .set(FortuneBillEntity::getInclude, Boolean.FALSE));
     }
 
     public BillStatisticsVo getBillStatistics(FortuneBillQuery query) {

@@ -59,9 +59,11 @@ public class TransferBillStrategy extends AbstractBillStrategy {
 
     @Override
     public void refuseBalance(BillStrategyContext context) {
-        FortuneBillModel billModel = context.getBillModel();
         FortuneAccountModel fromAccount = context.getFromAccount();
         FortuneAccountModel toAccount = context.getToAccount();
+        if (Objects.isNull(fromAccount) || Objects.isNull(toAccount)) {
+            return;
+        }
 
         // 回滚必须与 confirmBalance 保持对称
         BigDecimal fromDeduct = this.calcFromDeductAmount(context);
@@ -99,6 +101,10 @@ public class TransferBillStrategy extends AbstractBillStrategy {
         FortuneAccountModel toAccount = context.getToAccount();
         BigDecimal amount = Objects.requireNonNullElse(context.getCommand().getAmount(), BigDecimal.ZERO);
         billModel.setAmount(amount);
+        if (Objects.isNull(fromAccount) || Objects.isNull(toAccount)) {
+            billModel.setConvertedAmount(amount);
+            return;
+        }
         // 始终基于 amount 和账户币种重新计算，不信任前端传入的 convertedAmount
         // （前端复制账单时可能携带旧的 convertedAmount，导致转入账户入账金额错误）
         BigDecimal convertedAmount = super.convertCurrency(
