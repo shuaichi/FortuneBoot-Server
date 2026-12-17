@@ -123,10 +123,10 @@ public class CustomExcelUtil {
             return value;
         }
         char first = value.charAt(0);
-        if (first == '=' || first == '+' || first == '@' || first == '	' || first == '') {
+        if (first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r') {
             return "'" + value;
         }
-        if (first == '-' && !value.matches("^-\d+(\.\d+)?$")) {
+        if (first == '-' && !value.matches("^-\\d+(\\.\\d+)?$")) {
             return "'" + value;
         }
         return value;

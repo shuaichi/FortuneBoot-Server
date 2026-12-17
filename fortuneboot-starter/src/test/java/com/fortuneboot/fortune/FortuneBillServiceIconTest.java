@@ -52,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 账单列表图标透传测试
@@ -118,6 +119,7 @@ class FortuneBillServiceIconTest {
         fortuneBillExtraRepo,
         extraCategoryValidator,
         mock(FortuneBillOrderPipelineAdapter.class),
+        mock(TransactionTemplate.class),
         mock(FortuneBillImportExcelExporter.class));
 
     @Test
