@@ -266,7 +266,10 @@ public class FinanceOrderEntryMutator {
 
     private void rebuildSnapshots(FortuneBillEntity oldBill, FortuneBillEntity targetBill,
                                   Map<Long, BigDecimal> oldEffect, Map<Long, BigDecimal> newEffect) {
-        if (oldEffect.equals(newEffect)) {
+        LocalDate oldDate = oldBill == null || oldBill.getTradeTime() == null ? null : oldBill.getTradeTime().toLocalDate();
+        LocalDate newDate = targetBill == null || targetBill.getTradeTime() == null ? null : targetBill.getTradeTime().toLocalDate();
+        if ((oldEffect.isEmpty() && newEffect.isEmpty())
+                || (oldEffect.equals(newEffect) && Objects.equals(oldDate, newDate))) {
             return;
         }
         List<Long> accountIds = new ArrayList<>();

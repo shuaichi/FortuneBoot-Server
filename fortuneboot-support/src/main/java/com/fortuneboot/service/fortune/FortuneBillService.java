@@ -38,6 +38,7 @@ import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -109,6 +110,8 @@ public class FortuneBillService {
     private final FortuneBillExtraRepo fortuneBillExtraRepo;
     private final FortuneBillExtraCategoryValidator extraCategoryValidator;
     private final FortuneBillOrderPipelineAdapter orderPipelineAdapter;
+
+    private final TransactionTemplate transactionTemplate;
     private final FortuneBillImportExcelExporter importExcelExporter;
 
     private final DateTimeFormatter DAY_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -333,13 +336,15 @@ public class FortuneBillService {
         }
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public Long add(FortuneBillAddCommand addCommand) {
+        // 单据管道在外部路由，避免外层 @Transactional 破坏 FinanceOrderRequestService 的并发幂等重放
         if (orderPipelineAdapter.isOrderEntry(addCommand)) {
             return orderPipelineAdapter.mutate(FinanceOrderEntryMutation.Operation.ADD, addCommand, null);
         }
-        this.validatePublicBillType(addCommand.getBillType());
-        return this.addInternal(addCommand);
+        return transactionTemplate.execute(status -> {
+            this.validatePublicBillType(addCommand.getBillType());
+            return this.addInternal(addCommand);
+        });
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -509,16 +514,20 @@ public class FortuneBillService {
         }
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneBillModifyCommand modifyCommand) {
-        // 1. 事务内先加行锁再读取，防止 MySQL RR 旧快照及并发 modify/remove/confirm 导致余额漂移
-        this.lockBillOrThrow(modifyCommand.getBillId());
-        FortuneBillModel originalBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
-        if (orderPipelineAdapter.isOrderEntry(originalBill, modifyCommand)) {
+        FortuneBillModel preCheckBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
+        if (orderPipelineAdapter.isOrderEntry(preCheckBill, modifyCommand)) {
             orderPipelineAdapter.mutate(FinanceOrderEntryMutation.Operation.MODIFY, modifyCommand,
                     modifyCommand.getBillId());
             return;
         }
+        transactionTemplate.executeWithoutResult(status -> modifyNonOrderBill(modifyCommand));
+    }
+
+    private void modifyNonOrderBill(FortuneBillModifyCommand modifyCommand) {
+        // 1. 事务内先加行锁再读取，防止 MySQL RR 旧快照及并发 modify/remove/confirm 导致余额漂移
+        this.lockBillOrThrow(modifyCommand.getBillId());
+        FortuneBillModel originalBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
         this.validatePublicBillType(modifyCommand.getBillType());
         extraCategoryValidator.validate(modifyCommand);
         originalBill.checkBookId(modifyCommand.getBookId());

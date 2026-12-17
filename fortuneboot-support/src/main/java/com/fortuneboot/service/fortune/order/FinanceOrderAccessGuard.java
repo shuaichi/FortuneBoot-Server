@@ -201,11 +201,28 @@ public class FinanceOrderAccessGuard {
     }
 
     private BigDecimal resolveAmount(FinanceOrderEntryCommand command, FinanceOrderComponentEnum component) {
+        List<CategoryAmountDTO> categories = command.getCategoryAmountPair();
+        if (CollectionUtils.isNotEmpty(categories)) {
+            for (CategoryAmountDTO item : categories) {
+                if (item == null || !FinanceOrderAmountRule.isValid(item.getAmount())) {
+                    throw new ApiException(ErrorCode.Business.ORDER_AMOUNT_INVALID,
+                            FinanceOrderAmountRule.text(item == null ? null : item.getAmount()));
+                }
+            }
+        }
         if (component == FinanceOrderComponentEnum.PRINCIPAL
                 && BillTypeEnum.isLoanValue(command.getBillType())) {
+            if (CollectionUtils.isNotEmpty(categories)) {
+                BigDecimal categorySum = categories.stream()
+                        .map(CategoryAmountDTO::getAmount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                if (command.getAmount() == null || categorySum.compareTo(command.getAmount()) != 0) {
+                    throw new ApiException(ErrorCode.Business.ORDER_AMOUNT_INVALID,
+                            FinanceOrderAmountRule.text(categorySum));
+                }
+            }
             return command.getAmount();
         }
-        List<CategoryAmountDTO> categories = command.getCategoryAmountPair();
         if (CollectionUtils.isEmpty(categories)) {
             throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "分类金额不能为空");
         }

@@ -214,7 +214,7 @@ public class FortuneFinanceOrderV2Rest {
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
     public ResponseDTO<FinanceOrderMutationVo> addEntry(@PathVariable @Positive Long bookId,
                                                         @PathVariable @Positive Long orderId,
-                                                        @RequestPart("data") FinanceOrderEntryCommand command,
+                                                        @Valid @RequestPart("data") FinanceOrderEntryCommand command,
                                                         @RequestPart(name = "files", required = false)
                                                         List<MultipartFile> files) {
         requirePathMatch(command.getBookId(), bookId);

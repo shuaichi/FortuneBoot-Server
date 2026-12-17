@@ -5,6 +5,7 @@ import com.fortuneboot.common.enums.fortune.FinanceOrderAuditActionEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderComponentEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderLedgerVersionEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderReconciliationStatusEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderReconciliationIssueEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
@@ -23,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 
 /**
@@ -40,6 +42,18 @@ public class FinanceOrderManualConfirmMutator {
     private final FortuneFinanceOrderRepo orderRepo;
     private final FortuneBillRepo billRepo;
     private final FinanceOrderAccessGuard accessGuard;
+    private static final Set<String> CONFIRM_BLOCKING_ISSUES = Set.of(
+            FinanceOrderReconciliationIssueEnum.UNKNOWN_ORDER_TYPE.name(),
+            FinanceOrderReconciliationIssueEnum.UNKNOWN_STATUS.name(),
+            FinanceOrderReconciliationIssueEnum.CROSS_BOOK.name(),
+            FinanceOrderReconciliationIssueEnum.UNKNOWN_LEDGER_VERSION.name(),
+            FinanceOrderReconciliationIssueEnum.UNKNOWN_COMPONENT.name(),
+            FinanceOrderReconciliationIssueEnum.UNKNOWN_BILL_TYPE.name(),
+            FinanceOrderReconciliationIssueEnum.CURRENCY_MISMATCH.name(),
+            FinanceOrderReconciliationIssueEnum.LEGACY_LOAN_ISOLATED.name(),
+            FinanceOrderReconciliationIssueEnum.CALCULATION_INVALID.name()
+    );
+
     private final FinanceOrderMutationAuditRecorder auditRecorder;
 
     public FinanceOrderMutationVo confirm(FinanceOrderReconciliationConfirmCommand command,
@@ -49,6 +63,10 @@ public class FinanceOrderManualConfirmMutator {
         }
 
         FinanceOrderReconciliationOrderScan orderScan = currentOrderScan(order);
+        if (orderScan != null && orderScan.getIssueCodes() != null
+                && orderScan.getIssueCodes().stream().anyMatch(CONFIRM_BLOCKING_ISSUES::contains)) {
+            throw new ApiException(ErrorCode.Business.ORDER_RECONCILIATION_REQUIRED);
+        }
         FinanceOrderLedgerSnapshot snapshot = orderScan == null ? null : orderScan.getSnapshot();
         if (snapshot == null && order.getOutAmount() == null && order.getInAmount() == null) {
             throw new ApiException(ErrorCode.Business.ORDER_RECONCILIATION_REQUIRED);
