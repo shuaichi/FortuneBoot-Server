@@ -37,7 +37,7 @@ public class FortuneFinanceOrderRest {
     @Operation(summary = "分页查询单据")
     @GetMapping("/getPage")
     @PreAuthorize("@fortune.bookVisitorPermission(#query.getBookId())")
-    public ResponseDTO<PageDTO<FortuneFinanceOrderVo>> getPage(FortuneFinanceOrderQuery query) {
+    public ResponseDTO<PageDTO<FortuneFinanceOrderVo>> getPage(@Valid FortuneFinanceOrderQuery query) {
         IPage<FortuneFinanceOrderEntity> page = fortuneFinanceOrderService.getPage(query);
         List<FortuneFinanceOrderVo> records = page.getRecords().stream().map(FortuneFinanceOrderVo::new).toList();
         return ResponseDTO.ok(new PageDTO<>(records, page.getTotal()));

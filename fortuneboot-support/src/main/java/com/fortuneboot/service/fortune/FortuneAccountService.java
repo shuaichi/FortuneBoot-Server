@@ -455,11 +455,15 @@ public class FortuneAccountService {
 
     @Transactional(rollbackFor = Exception.class)
     public void balanceAdjust(FortuneAccountAdjustCommand adjustCommand) {
-        FortuneBookModel bookModel = fortuneBookFactory.loadById(adjustCommand.getBookId());
         if (adjustCommand.getAccountId() == null || fortuneAccountRepo.lockAccount(adjustCommand.getAccountId()) != 1) {
             throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, adjustCommand.getAccountId(), "账户");
         }
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(adjustCommand.getAccountId());
+        FortuneAccountEntity lockedAccount = fortuneAccountRepo.selectByIdForUpdate(adjustCommand.getAccountId());
+        if (lockedAccount == null) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, adjustCommand.getAccountId(), "账户");
+        }
+        FortuneBookModel bookModel = fortuneBookFactory.loadById(adjustCommand.getBookId());
+        FortuneAccountModel fortuneAccountModel = new FortuneAccountModel(lockedAccount, fortuneAccountRepo);
         fortuneAccountModel.checkGroupId(bookModel.getGroupId());
         FortuneBillAddCommand fortuneBillAddCommand = fortuneAccountModel.loadAdjustCommand(adjustCommand);
         fortuneBillService.addAdjustBill(fortuneBillAddCommand);

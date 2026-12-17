@@ -699,4 +699,19 @@
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
     </select>
 
+    <select id="selectByIdForUpdate" databaseId="mysql" resultType="com.fortuneboot.domain.entity.fortune.FortuneBillEntity">
+        SELECT *
+        FROM fortune_bill
+        WHERE bill_id = #{billId}
+          AND deleted = 0
+        FOR UPDATE
+    </select>
+
+    <select id="selectByIdForUpdate" databaseId="sqlite" resultType="com.fortuneboot.domain.entity.fortune.FortuneBillEntity">
+        SELECT *
+        FROM fortune_bill
+        WHERE bill_id = #{billId}
+          AND deleted = 0
+    </select>
+
 </mapper>

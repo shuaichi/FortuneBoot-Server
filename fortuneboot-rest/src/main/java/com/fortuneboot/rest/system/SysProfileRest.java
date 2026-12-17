@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.system;
 
+import jakarta.validation.Valid;
 import com.fortuneboot.common.constant.Constants.UploadSubDir;
 import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
@@ -65,7 +66,7 @@ public class SysProfileRest extends BaseController {
     @Operation(summary = "修改个人信息")
     @AccessLog(title = "个人信息", businessType = BusinessTypeEnum.MODIFY)
     @PutMapping
-    public ResponseDTO<Void> updateProfile(@RequestBody UpdateProfileCommand command) {
+    public ResponseDTO<Void> updateProfile(@Valid @RequestBody UpdateProfileCommand command) {
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
         command.setUserId(loginUser.getUserId());
         userApplicationService.updateUserProfile(command);

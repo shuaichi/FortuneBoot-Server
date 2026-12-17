@@ -34,6 +34,7 @@ public class IncomeBillStrategy extends AbstractBillStrategy {
         fromAccount.checkEnable();
         fromAccount.checkCanIncome();
 
+        // 设计约定（非 BUG）：账单金额明确允许为负值（例如冲销/退款场景），请勿强制限制为正数
         BigDecimal amount = context.getBillModel().getAmount();
         // 使用原子更新增加余额
         fromAccount.addBalanceAtomic(amount);

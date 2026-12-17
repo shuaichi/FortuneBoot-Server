@@ -25,9 +25,13 @@ public interface SysMenuMapper extends BaseMapper<SysMenuEntity> {
      */
     @Select("SELECT DISTINCT m.* "
         + "FROM sys_menu m "
-        + " LEFT JOIN sys_role_menu rm ON m.menu_id = rm.menu_id "
-        + " LEFT JOIN sys_user u ON rm.role_id = u.role_id "
+        + " INNER JOIN sys_role_menu rm ON m.menu_id = rm.menu_id "
+        + " INNER JOIN sys_role r ON rm.role_id = r.role_id "
+        + " INNER JOIN sys_user u ON r.role_id = u.role_id "
         + "WHERE u.user_id = #{userId} "
+        + " AND u.deleted = 0 "
+        + " AND r.status = 1 "
+        + " AND r.deleted = 0 "
         + " AND m.status = 1 "
         + " AND m.deleted = 0 "
         + "ORDER BY m.parent_id")

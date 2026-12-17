@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.system;
 
+import jakarta.validation.Valid;
 import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -50,7 +51,7 @@ public class SysRoleRest extends BaseController {
     @Operation(summary = "角色列表")
     @PreAuthorize("@permission.has('system:role:list')")
     @GetMapping("/list")
-    public ResponseDTO<PageDTO<RoleDTO>> list(RoleQuery query) {
+    public ResponseDTO<PageDTO<RoleDTO>> list(@Valid RoleQuery query) {
         PageDTO<RoleDTO> pageDTO = roleApplicationService.getRoleList(query);
         return ResponseDTO.ok(pageDTO);
     }
@@ -59,7 +60,7 @@ public class SysRoleRest extends BaseController {
     @AccessLog(title = "角色管理", businessType = BusinessTypeEnum.EXPORT)
     @PreAuthorize("@permission.has('system:role:export')")
     @PostMapping("/export")
-    public void export(HttpServletResponse response, RoleQuery query) {
+    public void export(HttpServletResponse response, @Valid RoleQuery query) {
         PageDTO<RoleDTO> pageDTO = roleApplicationService.getRoleList(query);
         CustomExcelUtil.writeToResponse(pageDTO.getRows(), RoleDTO.class, response);
     }
@@ -82,7 +83,7 @@ public class SysRoleRest extends BaseController {
     @PreAuthorize("@permission.has('system:role:add')")
     @AccessLog(title = "角色管理", businessType = BusinessTypeEnum.ADD)
     @PostMapping
-    public ResponseDTO<Void> add(@RequestBody AddRoleCommand addCommand) {
+    public ResponseDTO<Void> add(@Valid @RequestBody AddRoleCommand addCommand) {
         roleApplicationService.addRole(addCommand);
         return ResponseDTO.ok();
     }
@@ -119,7 +120,7 @@ public class SysRoleRest extends BaseController {
     @AccessLog(title = "角色管理", businessType = BusinessTypeEnum.MODIFY)
     @PutMapping("/{roleId}/dataScope")
     public ResponseDTO<Void> dataScope(@PathVariable("roleId") Long roleId,
-        @RequestBody UpdateDataScopeCommand command) {
+        @Valid @RequestBody UpdateDataScopeCommand command) {
         command.setRoleId(roleId);
 
         roleApplicationService.updateDataScope(command);
@@ -134,7 +135,7 @@ public class SysRoleRest extends BaseController {
     @AccessLog(title = "角色管理", businessType = BusinessTypeEnum.MODIFY)
     @PutMapping("/{roleId}/status")
     public ResponseDTO<Void> changeStatus(@PathVariable("roleId") Long roleId,
-        @RequestBody UpdateStatusCommand command) {
+        @Valid @RequestBody UpdateStatusCommand command) {
         command.setRoleId(roleId);
 
         roleApplicationService.updateStatus(command);
@@ -149,7 +150,7 @@ public class SysRoleRest extends BaseController {
     @PreAuthorize("@permission.has('system:role:list')")
     @GetMapping("/{roleId}/allocated/list")
     public ResponseDTO<PageDTO<UserDTO>> allocatedUserList(@PathVariable("roleId") Long roleId,
-        AllocatedRoleQuery query) {
+        @Valid AllocatedRoleQuery query) {
         query.setRoleId(roleId);
         PageDTO<UserDTO> page = roleApplicationService.getAllocatedUserList(query);
         return ResponseDTO.ok(page);
@@ -162,7 +163,7 @@ public class SysRoleRest extends BaseController {
     @PreAuthorize("@permission.has('system:role:list')")
     @GetMapping("/{roleId}/unallocated/list")
     public ResponseDTO<PageDTO<UserDTO>> unallocatedUserList(@PathVariable("roleId") Long roleId,
-        UnallocatedRoleQuery query) {
+        @Valid UnallocatedRoleQuery query) {
         query.setRoleId(roleId);
         PageDTO<UserDTO> page = roleApplicationService.getUnallocatedUserList(query);
         return ResponseDTO.ok(page);
@@ -173,7 +174,7 @@ public class SysRoleRest extends BaseController {
      * 批量取消授权用户
      */
     @Operation(summary = "批量解除角色和用户的关联")
-    @PreAuthorize("@permission.has('system:role:edit')")
+    @PreAuthorize("@permission.has('system:role:edit') AND @dataScope.checkUserIds(#userIds)")
     @AccessLog(title = "角色管理", businessType = BusinessTypeEnum.GRANT)
     @DeleteMapping("/users/{userIds}/grant/bulk")
     public ResponseDTO<Void> deleteRoleOfUserByBulk(@PathVariable("userIds") List<Long> userIds) {
@@ -185,7 +186,7 @@ public class SysRoleRest extends BaseController {
      * 批量选择用户授权
      */
     @Operation(summary = "批量添加用户和角色关联")
-    @PreAuthorize("@permission.has('system:role:edit')")
+    @PreAuthorize("@permission.has('system:role:edit') AND @dataScope.checkUserIds(#userIds)")
     @AccessLog(title = "角色管理", businessType = BusinessTypeEnum.GRANT)
     @PostMapping("/{roleId}/users/{userIds}/grant/bulk")
     public ResponseDTO<Void> addRoleForUserByBulk(@PathVariable("roleId") Long roleId,

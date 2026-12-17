@@ -51,8 +51,26 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
         this.loadAddCommand(command);
     }
 
+    /**
+     * 最小允许的周期执行间隔（1 小时），防止高频 Cron 导致数据库和调度器 DoS
+     */
+    private static final long MIN_CRON_INTERVAL_MILLIS = 60L * 60L * 1000L;
+
     public void checkCronValid() {
         if (!CronExpression.isValidExpression(this.getCronExpression())) {
+            throw new ApiException(ErrorCode.Business.RECURRING_BILL_CRON_ILLEGAL, this.getCronExpression());
+        }
+        try {
+            CronExpression cron = new CronExpression(this.getCronExpression());
+            java.util.Date first = cron.getNextValidTimeAfter(new java.util.Date());
+            if (first != null) {
+                java.util.Date second = cron.getNextValidTimeAfter(first);
+                if (second != null && (second.getTime() - first.getTime()) < MIN_CRON_INTERVAL_MILLIS) {
+                    throw new ApiException(ErrorCode.Business.RECURRING_BILL_CRON_ILLEGAL,
+                            "周期记账触发间隔不能小于 1 小时: " + this.getCronExpression());
+                }
+            }
+        } catch (java.text.ParseException e) {
             throw new ApiException(ErrorCode.Business.RECURRING_BILL_CRON_ILLEGAL, this.getCronExpression());
         }
     }

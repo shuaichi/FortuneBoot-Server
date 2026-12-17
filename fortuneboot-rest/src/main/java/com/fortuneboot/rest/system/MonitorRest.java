@@ -66,7 +66,7 @@ public class MonitorRest extends BaseController {
     @AccessLog(title = "在线用户", businessType = BusinessTypeEnum.FORCE_LOGOUT)
     @DeleteMapping("/onlineUser/{tokenId}")
     public ResponseDTO<Void> logoutOnlineUser(@PathVariable String tokenId) {
-        cacheService.removeLoginUser(tokenId);
+        monitorApplicationService.forceLogout(tokenId);
         return ResponseDTO.ok();
     }
 

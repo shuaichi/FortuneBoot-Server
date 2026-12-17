@@ -577,10 +577,23 @@ public class FortuneBillService {
         // 上下文设置command
         context.setCommand(modifyCommand);
 
+        // 注意：loadModifyCommand 排除了 amount，需从 modifyCommand 计算本次目标金额，避免仅修改金额时被误判为未变更
+        BigDecimal incomingAmount;
+        if (Objects.equals(BillTypeEnum.TRANSFER.getValue(), originalBill.getBillType())) {
+            incomingAmount = Objects.requireNonNullElse(modifyCommand.getAmount(), BigDecimal.ZERO);
+        } else {
+            incomingAmount = CollectionUtils.isEmpty(modifyCommand.getCategoryAmountPair())
+                    ? BigDecimal.ZERO
+                    : modifyCommand.getCategoryAmountPair().stream()
+                    .map(CategoryAmountDTO::getAmount)
+                    .filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+        }
+
         // 仅当金额、类型或关联账户发生变更（或原折算金额缺失）时重算汇率，防止跨币种账单/转账编辑备注等字段导致余额错账
         boolean moneyFactorChanged = !Objects.equals(previousBillType, originalBill.getBillType())
-                || (previousAmount == null ? originalBill.getAmount() != null
-                    : (originalBill.getAmount() == null || previousAmount.compareTo(originalBill.getAmount()) != 0))
+                || (previousAmount == null ? incomingAmount != null
+                    : (incomingAmount == null || previousAmount.compareTo(incomingAmount) != 0))
                 || !Objects.equals(previousAccountId, originalBill.getAccountId())
                 || !Objects.equals(previousToAccountId, originalBill.getToAccountId())
                 || Objects.isNull(previousConvertedAmount);
@@ -773,7 +786,7 @@ public class FortuneBillService {
             if (fortuneBillRepo.lockBill(item.getBillId()) != 1) {
                 continue;
             }
-            FortuneBillEntity latest = fortuneBillRepo.getById(item.getBillId());
+            FortuneBillEntity latest = fortuneBillRepo.selectByIdForUpdate(item.getBillId());
             if (latest == null) {
                 continue;
             }

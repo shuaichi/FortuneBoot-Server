@@ -1,6 +1,7 @@
 package com.fortuneboot.service.system;
 
 import cn.hutool.core.convert.Convert;
+import cn.hutool.core.util.StrUtil;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.ConfigKeyEnum;
 import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
@@ -225,6 +226,13 @@ public class UserApplicationService {
             return;
         }
         if (current != null && !current.isAdmin()) {
+            DataScopeEnum callerScope = current.getRoleInfo() == null
+                    ? DataScopeEnum.ONLY_SELF
+                    : current.getRoleInfo().getDataScope();
+            if (callerScope != DataScopeEnum.ALL
+                    && Objects.equals(targetRole.getDataScope(), DataScopeEnum.ALL.getValue())) {
+                throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+            }
             Set<Long> callerMenuIds = current.getRoleInfo() == null ? Set.of() : current.getRoleInfo().getMenuIds();
             List<SysMenuEntity> targetMenus = roleRepository.getMenuListByRoleId(targetRole.getRoleId());
             boolean exceedsCaller = targetMenus.stream()
@@ -233,6 +241,22 @@ public class UserApplicationService {
             if (exceedsCaller) {
                 throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
             }
+        }
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void importUsers(List<AddUserCommand> commands) {
+        if (commands == null || commands.isEmpty()) {
+            return;
+        }
+        for (AddUserCommand command : commands) {
+            if (command == null
+                    || StrUtil.isBlank(command.getUsername())
+                    || StrUtil.isBlank(command.getPassword())
+                    || command.getRoleId() == null) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "导入数据中存在缺失用户名、密码或角色ID的记录");
+            }
+            this.addUser(command);
         }
     }
 
@@ -298,6 +322,8 @@ public class UserApplicationService {
         for (Long id : command.getIds()) {
             UserModel userModel = userModelFactory.loadById(id);
             userModel.checkCanBeDelete(loginUser);
+            // 同步清理用户的分组关联，避免共享分组无主或残留默认分组阻止删除
+            this.cleanupUserGroups(id);
             userModel.deleteById();
             CacheCenter.userCache.delete(id);
             // 用户被删除，同步清除其登录会话

@@ -34,6 +34,7 @@ public class ExpenseBillStrategy extends AbstractBillStrategy {
         fromAccount.checkEnable();
         fromAccount.checkCanExpense();
 
+        // 设计约定（非 BUG）：账单金额明确允许为负值（例如负数支出代表付款后的退款，negate 后即为账户回款）
         // 实际扣款 = 原账单金额 + 手续费 - 优惠（均保证非空）
         BigDecimal actualAmount = this.calcActualExpenseAmount(context);
         // 使用原子更新扣除余额 (使用 negate 转为负数进行扣款)

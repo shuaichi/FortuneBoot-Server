@@ -1,6 +1,7 @@
 package com.fortuneboot.rest.system;
 
 
+import jakarta.validation.Valid;
 import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -45,7 +46,7 @@ public class SysLogsRest extends BaseController {
     @Operation(summary = "登录日志列表")
     @PreAuthorize("@permission.has('monitor:logininfor:list')")
     @GetMapping("/loginLogs")
-    public ResponseDTO<PageDTO<LoginLogDTO>> loginInfoList(LoginLogQuery query) {
+    public ResponseDTO<PageDTO<LoginLogDTO>> loginInfoList(@Valid LoginLogQuery query) {
         PageDTO<LoginLogDTO> pageDTO = logApplicationService.getLoginInfoList(query);
         return ResponseDTO.ok(pageDTO);
     }
@@ -54,7 +55,7 @@ public class SysLogsRest extends BaseController {
     @AccessLog(title = "登录日志", businessType = BusinessTypeEnum.EXPORT)
     @PreAuthorize("@permission.has('monitor:logininfor:export')")
     @GetMapping("/loginLogs/excel")
-    public void loginInfosExcel(HttpServletResponse response, LoginLogQuery query) {
+    public void loginInfosExcel(HttpServletResponse response, @Valid LoginLogQuery query) {
         PageDTO<LoginLogDTO> pageDTO = logApplicationService.getLoginInfoList(query);
         CustomExcelUtil.writeToResponse(pageDTO.getRows(), LoginLogDTO.class, response);
     }
@@ -71,7 +72,7 @@ public class SysLogsRest extends BaseController {
     @Operation(summary = "操作日志列表")
     @PreAuthorize("@permission.has('monitor:operlog:list')")
     @GetMapping("/operationLogs")
-    public ResponseDTO<PageDTO<OperationLogDTO>> operationLogs(OperationLogQuery query) {
+    public ResponseDTO<PageDTO<OperationLogDTO>> operationLogs(@Valid OperationLogQuery query) {
         PageDTO<OperationLogDTO> pageDTO = logApplicationService.getOperationLogList(query);
         return ResponseDTO.ok(pageDTO);
     }
@@ -102,7 +103,7 @@ public class SysLogsRest extends BaseController {
     @AccessLog(title = "操作日志", businessType = BusinessTypeEnum.EXPORT)
     @PreAuthorize("@permission.has('monitor:operlog:export')")
     @GetMapping("/operationLogs/excel")
-    public void operationLogsExcel(HttpServletResponse response, OperationLogQuery query) {
+    public void operationLogsExcel(HttpServletResponse response, @Valid OperationLogQuery query) {
         PageDTO<OperationLogDTO> pageDTO = logApplicationService.getOperationLogList(query);
         CustomExcelUtil.writeToResponse(pageDTO.getRows(), OperationLogDTO.class, response);
     }

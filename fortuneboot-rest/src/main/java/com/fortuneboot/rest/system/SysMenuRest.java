@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.system;
 
+import jakarta.validation.Valid;
 import cn.hutool.core.lang.tree.Tree;
 import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
@@ -87,7 +88,7 @@ public class SysMenuRest extends BaseController {
     @PreAuthorize("@permission.has('system:menu:add')")
     @AccessLog(title = "菜单管理", businessType = BusinessTypeEnum.ADD)
     @PostMapping
-    public ResponseDTO<Void> add(@RequestBody AddMenuCommand addCommand) {
+    public ResponseDTO<Void> add(@Valid @RequestBody AddMenuCommand addCommand) {
         menuApplicationService.addMenu(addCommand);
         return ResponseDTO.ok();
     }
@@ -99,7 +100,7 @@ public class SysMenuRest extends BaseController {
     @PreAuthorize("@permission.has('system:menu:edit')")
     @AccessLog(title = "菜单管理", businessType = BusinessTypeEnum.MODIFY)
     @PutMapping("/{menuId}")
-    public ResponseDTO<Void> edit(@PathVariable("menuId") Long menuId, @RequestBody UpdateMenuCommand updateCommand) {
+    public ResponseDTO<Void> edit(@PathVariable("menuId") Long menuId, @Valid @RequestBody UpdateMenuCommand updateCommand) {
         updateCommand.setMenuId(menuId);
         menuApplicationService.updateMenu(updateCommand);
         return ResponseDTO.ok();

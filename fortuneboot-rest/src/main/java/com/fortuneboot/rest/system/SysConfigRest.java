@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.system;
 
+import jakarta.validation.Valid;
 import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -49,7 +50,7 @@ public class SysConfigRest extends BaseController {
     @Operation(summary = "参数列表", description = "分页获取配置参数列表")
     @PreAuthorize("@permission.has('system:config:list')")
     @GetMapping("/configs")
-    public ResponseDTO<PageDTO<ConfigDTO>> list(ConfigQuery query) {
+    public ResponseDTO<PageDTO<ConfigDTO>> list(@Valid ConfigQuery query) {
         PageDTO<ConfigDTO> page = configApplicationService.getConfigList(query);
         return ResponseDTO.ok(page);
     }
@@ -73,7 +74,7 @@ public class SysConfigRest extends BaseController {
     @AccessLog(title = "参数管理", businessType = BusinessTypeEnum.MODIFY)
     @Operation(summary = "配置修改", description = "配置修改")
     @PutMapping(value = "/config/{configId}")
-    public ResponseDTO<Void> edit(@NotNull @Positive @PathVariable Long configId, @RequestBody ConfigUpdateCommand config) {
+    public ResponseDTO<Void> edit(@NotNull @Positive @PathVariable Long configId, @Valid @RequestBody ConfigUpdateCommand config) {
         config.setConfigId(configId);
         configApplicationService.updateConfig(config);
         return ResponseDTO.ok();
@@ -106,7 +107,7 @@ public class SysConfigRest extends BaseController {
     @PreAuthorize("@permission.has('system:config:add')")
     @AccessLog(title = "参数管理", businessType = BusinessTypeEnum.ADD)
     @PostMapping("/config/addSystemConfig")
-    public ResponseDTO<Void> addSystemConfig(@RequestBody ConfigAddCommand configAddCommand)  {
+    public ResponseDTO<Void> addSystemConfig(@Valid @RequestBody ConfigAddCommand configAddCommand)  {
         configApplicationService.addSystemConfig(configAddCommand);
         return ResponseDTO.ok();
     }

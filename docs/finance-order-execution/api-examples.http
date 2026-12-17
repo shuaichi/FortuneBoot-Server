@@ -1,0 +1,236 @@
+### 变量只引用测试环境对象；不要在此文件写密码、Token 或生产连接信息。
+### 登录态由测试工具的临时环境变量或会话注入；本文件不保存 Authorization。
+
+@baseUrl = http://localhost:8080
+@bookId = 901
+@orderId = 1
+@billId = 19
+@accountId = 1001
+@requestId = 11111111-1111-4111-8111-111111111111
+@expectedVersion = 0
+
+### V2 分页：默认页面建议显式传 status=200
+GET {{baseUrl}}/fortune/finance/order/v2/page?bookId={{bookId}}&pageNum=1&pageSize=20&type=2&status=200 HTTP/1.1
+
+### V2 详情
+GET {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}} HTTP/1.1
+
+### V2 明细分页：entryStatus=ACTIVE/VOIDED/ALL
+GET {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries?pageNum=1&pageSize=20&entryStatus=ACTIVE HTTP/1.1
+
+### V2 操作审计分页
+GET {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/audit?pageNum=1&pageSize=20 HTTP/1.1
+
+### V2 全账本 summary
+GET {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/summary HTTP/1.1
+
+### V2 本金选择器：billType=9/10/11/12
+GET {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/options?billType=10&keyword=&pageNum=1&pageSize=20 HTTP/1.1
+
+### V2 历史核对报告
+GET {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/reconciliation?pageNum=1&pageSize=20 HTTP/1.1
+
+### V2 创建债权单
+POST {{baseUrl}}/fortune/finance/order/v2/create HTTP/1.1
+Content-Type: application/json
+
+{
+  "bookId": {{bookId}},
+  "requestId": "{{requestId}}",
+  "title": "张三 · 借款",
+  "type": 2,
+  "counterpartyName": "张三",
+  "dueDate": "2026-10-07",
+  "remark": "测试环境样例"
+}
+
+### V2 修改元数据：空字符串清除 remark，null 清除 dueDate
+PUT {{baseUrl}}/fortune/finance/order/v2/modify HTTP/1.1
+Content-Type: application/json
+
+{
+  "bookId": {{bookId}},
+  "orderId": {{orderId}},
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}},
+  "title": "张三 · 借款",
+  "type": 2,
+  "counterpartyName": "张三",
+  "dueDate": null,
+  "remark": ""
+}
+
+### V2 归档
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/close HTTP/1.1
+Content-Type: application/json
+
+{
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### V2 重开
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/reopen HTTP/1.1
+Content-Type: application/json
+
+{
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### V2 删除空单据
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/remove HTTP/1.1
+Content-Type: application/json
+
+{
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### V2 新增债权收回本金（multipart）
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries HTTP/1.1
+Content-Type: multipart/form-data; boundary=finance-order-boundary
+
+--finance-order-boundary
+Content-Disposition: form-data; name="data"
+Content-Type: application/json
+
+{
+  "bookId": {{bookId}},
+  "orderId": {{orderId}},
+  "title": "收回本金",
+  "tradeTime": "2026-10-02 10:00:00",
+  "accountId": {{accountId}},
+  "billType": 10,
+  "orderComponent": "PRINCIPAL",
+  "confirm": true,
+  "include": false,
+  "amount": "400.00",
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+--finance-order-boundary
+Content-Disposition: form-data; name="files"; filename="receipt.txt"
+Content-Type: text/plain
+
+test receipt
+--finance-order-boundary--
+
+### V2 修改关联流水（multipart，billId 必须与路径一致）
+PUT {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries/{{billId}} HTTP/1.1
+Content-Type: multipart/form-data; boundary=finance-order-boundary
+
+--finance-order-boundary
+Content-Disposition: form-data; name="data"
+Content-Type: application/json
+
+{
+  "bookId": {{bookId}},
+  "orderId": {{orderId}},
+  "billId": {{billId}},
+  "title": "收回本金",
+  "tradeTime": "2026-10-02 10:00:00",
+  "accountId": {{accountId}},
+  "billType": 10,
+  "orderComponent": "PRINCIPAL",
+  "confirm": true,
+  "include": false,
+  "amount": "300.00",
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+--finance-order-boundary--
+
+### V2 确认待确认流水
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries/{{billId}}/confirm HTTP/1.1
+Content-Type: application/json
+
+{
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### V2 取消确认
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries/{{billId}}/unconfirm HTTP/1.1
+Content-Type: application/json
+
+{
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### V2 作废
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries/{{billId}}/void HTTP/1.1
+Content-Type: application/json
+
+{
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### V2 恢复
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries/{{billId}}/restore HTTP/1.1
+Content-Type: application/json
+
+{
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+
+### V2 报销垫付：金额来自 categoryAmountPair 求和
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries HTTP/1.1
+Content-Type: multipart/form-data; boundary=finance-order-boundary
+
+--finance-order-boundary
+Content-Disposition: form-data; name="data"
+Content-Type: application/json
+
+{
+  "bookId": {{bookId}},
+  "orderId": {{orderId}},
+  "title": "垫付出差费用",
+  "tradeTime": "2026-10-01 10:00:00",
+  "accountId": {{accountId}},
+  "billType": 7,
+  "orderComponent": "PRINCIPAL",
+  "confirm": true,
+  "include": false,
+  "categoryAmountPair": [
+    {
+      "categoryId": 1,
+      "amount": "800.00"
+    }
+  ],
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+--finance-order-boundary--
+
+### V2 非现金差额结清：无账户、必须原因、confirm=true
+POST {{baseUrl}}/fortune/finance/order/v2/{{bookId}}/{{orderId}}/entries HTTP/1.1
+Content-Type: multipart/form-data; boundary=finance-order-boundary
+
+--finance-order-boundary
+Content-Disposition: form-data; name="data"
+Content-Type: application/json
+
+{
+  "bookId": {{bookId}},
+  "orderId": {{orderId}},
+  "title": "差额转自付",
+  "tradeTime": "2026-10-02 10:00:00",
+  "billType": 1,
+  "orderComponent": "WRITE_OFF",
+  "confirm": true,
+  "include": true,
+  "categoryAmountPair": [
+    {
+      "categoryId": 1,
+      "amount": "200.00"
+    }
+  ],
+  "remark": "单位不再报销差额",
+  "requestId": "{{requestId}}",
+  "expectedVersion": {{expectedVersion}}
+}
+--finance-order-boundary--

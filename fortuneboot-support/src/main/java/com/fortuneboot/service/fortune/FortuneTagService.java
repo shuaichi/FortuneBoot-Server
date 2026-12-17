@@ -291,12 +291,12 @@ public class FortuneTagService {
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long tagId) {
-        Boolean used = fortuneTagRelationRepo.existByTagId(tagId);
-        if (used) {
-            throw new ApiException(ErrorCode.Business.TAG_ALREADY_USED);
-        }
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
         fortuneTagModel.checkBookId(bookId);
+        Boolean used = fortuneTagRelationRepo.existByTagId(tagId);
+        if (Boolean.TRUE.equals(used)) {
+            throw new ApiException(ErrorCode.Business.TAG_ALREADY_USED);
+        }
         fortuneTagModel.deleteById();
         // 递归删除同账本下的子级标签
         List<FortuneTagEntity> children = fortuneTagRepo.getByParentId(tagId);

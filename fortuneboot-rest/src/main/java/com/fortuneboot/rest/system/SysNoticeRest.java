@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.system;
 
+import jakarta.validation.Valid;
 import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -51,7 +52,7 @@ public class SysNoticeRest extends BaseController {
     @Operation(summary = "公告列表")
     @PreAuthorize("@permission.has('system:notice:list')")
     @GetMapping
-    public ResponseDTO<PageDTO<NoticeDTO>> list(NoticeQuery query) {
+    public ResponseDTO<PageDTO<NoticeDTO>> list(@Valid NoticeQuery query) {
         PageDTO<NoticeDTO> pageDTO = noticeApplicationService.getNoticeList(query);
         return ResponseDTO.ok(pageDTO);
     }
@@ -63,7 +64,7 @@ public class SysNoticeRest extends BaseController {
     @Operation(summary = "公告列表（从数据库从库获取）", description = "演示主从库的例子")
     @PreAuthorize("@permission.has('system:notice:list')")
     @GetMapping("/database/slave")
-    public ResponseDTO<PageDTO<NoticeDTO>> listFromSlave(NoticeQuery query) {
+    public ResponseDTO<PageDTO<NoticeDTO>> listFromSlave(@Valid NoticeQuery query) {
         PageDTO<NoticeDTO> pageDTO = noticeApplicationService.getNoticeList(query);
         return ResponseDTO.ok(pageDTO);
     }
@@ -86,7 +87,7 @@ public class SysNoticeRest extends BaseController {
     @PreAuthorize("@permission.has('system:notice:add')")
     @AccessLog(title = "通知公告", businessType = BusinessTypeEnum.ADD)
     @PostMapping
-    public ResponseDTO<Void> add(@RequestBody NoticeAddCommand addCommand) {
+    public ResponseDTO<Void> add(@Valid @RequestBody NoticeAddCommand addCommand) {
         noticeApplicationService.addNotice(addCommand);
         return ResponseDTO.ok();
     }
@@ -98,7 +99,7 @@ public class SysNoticeRest extends BaseController {
     @PreAuthorize("@permission.has('system:notice:edit')")
     @AccessLog(title = "通知公告", businessType = BusinessTypeEnum.MODIFY)
     @PutMapping("/{noticeId}")
-    public ResponseDTO<Void> edit(@PathVariable Long noticeId, @RequestBody NoticeUpdateCommand updateCommand) {
+    public ResponseDTO<Void> edit(@PathVariable Long noticeId, @Valid @RequestBody NoticeUpdateCommand updateCommand) {
         updateCommand.setNoticeId(noticeId);
         noticeApplicationService.updateNotice(updateCommand);
         return ResponseDTO.ok();

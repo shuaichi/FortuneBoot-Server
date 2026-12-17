@@ -198,4 +198,6 @@ public interface FortuneBillRepo extends IService<FortuneBillEntity> {
     boolean compareAndSetConfirm(Long bookId, Long billId, boolean expectedConfirm, boolean targetConfirm);
 
     int lockBill(Long billId);
+
+    FortuneBillEntity selectByIdForUpdate(Long billId);
 }

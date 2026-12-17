@@ -28,6 +28,11 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
     @Update("UPDATE fortune_bill SET bill_id = bill_id WHERE bill_id = #{billId} AND deleted = 0")
     int lockBill(@Param("billId") Long billId);
 
+    /**
+     * 双库兼容加锁当前读（MySQL 使用 FOR UPDATE 避免 RR 快照读陈旧账单状态）
+     */
+    FortuneBillEntity selectByIdForUpdate(@Param("billId") Long billId);
+
     @Select("select count(*) from fortune_bill where order_id = #{orderId}")
     int countByOrderIdIncludeDeleted(@Param("orderId") Long orderId);
 
@@ -58,8 +63,8 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
             SELECT\n
                 bill.*\n
             FROM fortune_bill AS bill\n
-            LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id\n
-            LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id\n
+            LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id AND fcr.deleted = 0\n
+            LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id AND ftr.deleted = 0\n
             LEFT JOIN fortune_member_relation AS fmr ON bill.bill_id = fmr.bill_id AND fmr.deleted = 0\n
              ${ew.customSqlSegment}
             """)
@@ -77,8 +82,8 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
                     MAX(CASE WHEN bill.bill_type = 1 THEN COALESCE(bill.converted_amount, bill.amount) ELSE 0 END) AS expense,
                     MAX(CASE WHEN bill.bill_type = 2 THEN COALESCE(bill.converted_amount, bill.amount) ELSE 0 END) AS income
                 FROM fortune_bill AS bill
-                LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id
-                LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id
+                LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id AND fcr.deleted = 0
+                LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id AND ftr.deleted = 0
                 LEFT JOIN fortune_member_relation AS fmr ON bill.bill_id = fmr.bill_id AND fmr.deleted = 0
                 ${ew.customSqlSegment}
             ) AS t

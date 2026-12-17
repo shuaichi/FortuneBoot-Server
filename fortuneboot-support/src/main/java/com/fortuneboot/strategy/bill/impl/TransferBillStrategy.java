@@ -99,6 +99,7 @@ public class TransferBillStrategy extends AbstractBillStrategy {
         this.validateDistinctAccounts(billModel);
         FortuneAccountModel fromAccount = context.getFromAccount();
         FortuneAccountModel toAccount = context.getToAccount();
+        // 设计约定（非 BUG）：账单金额允许为负值（如退款/冲正语义），请勿强制限制为正数
         BigDecimal amount = Objects.requireNonNullElse(context.getCommand().getAmount(), BigDecimal.ZERO);
         billModel.setAmount(amount);
         if (Objects.isNull(fromAccount) || Objects.isNull(toAccount)) {

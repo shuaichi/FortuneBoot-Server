@@ -61,7 +61,11 @@ public class FortuneBillAddCommand {
     private List<CategoryAmountDTO> categoryAmountPair;
 
     /**
-     * 金额（由后端从 categoryAmountPair 累加计算，前端传入的值会被忽略）
+     * 金额（非转账场景由后端从 categoryAmountPair 累加计算，转账场景使用该字段）。
+     * <p>
+     * 设计约定（非 BUG，请勿限制为正数）：
+     * 业务上明确允许金额为负值（例如负数支出代表付款后的退款），请勿在此处或策略层拦截负值金额。
+     * </p>
      */
     private BigDecimal amount;
 

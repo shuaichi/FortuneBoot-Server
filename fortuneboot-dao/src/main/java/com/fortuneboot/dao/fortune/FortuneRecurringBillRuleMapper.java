@@ -18,7 +18,8 @@ public interface FortuneRecurringBillRuleMapper extends BaseMapper<FortuneRecurr
      */
     @Update("""
             UPDATE fortune_recurring_bill_rule
-            SET executed_count = executed_count + 1
+            SET executed_count = executed_count + 1,
+                last_executed_time = #{executionTime}
             WHERE rule_id = #{ruleId}
               AND deleted = 0
               AND enable = 1

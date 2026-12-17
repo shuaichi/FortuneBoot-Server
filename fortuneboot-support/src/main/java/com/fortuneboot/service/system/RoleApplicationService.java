@@ -202,15 +202,44 @@ public class RoleApplicationService {
 
 
     public PageDTO<UserDTO> getAllocatedUserList(AllocatedRoleQuery query) {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (!current.isAdmin() && (current.getRoleInfo() == null
+                || current.getRoleInfo().getDataScope() == DataScopeEnum.ONLY_SELF)) {
+            query.setUserId(current.getUserId());
+        }
         Page<SysUserEntity> page = userRepository.getUserListByRole(query);
         List<UserDTO> dtoList = page.getRecords().stream().map(UserDTO::new).collect(Collectors.toList());
         return new PageDTO<>(dtoList, page.getTotal());
     }
 
     public PageDTO<UserDTO> getUnallocatedUserList(UnallocatedRoleQuery query) {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (!current.isAdmin() && (current.getRoleInfo() == null
+                || current.getRoleInfo().getDataScope() == DataScopeEnum.ONLY_SELF)) {
+            query.setUserId(current.getUserId());
+        }
         Page<SysUserEntity> page = userRepository.getUserListByRole(query);
         List<UserDTO> dtoList = page.getRecords().stream().map(UserDTO::new).collect(Collectors.toList());
         return new PageDTO<>(dtoList, page.getTotal());
+    }
+
+    private void checkTargetUserRoleCeiling(UserModel targetUser) {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (current.isAdmin() || targetUser.getRoleId() == null) {
+            return;
+        }
+        SysRoleEntity existingRole = roleRepository.getById(targetUser.getRoleId());
+        if (existingRole == null) {
+            return;
+        }
+        if (Boolean.TRUE.equals(existingRole.getIsAdmin())) {
+            throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
+        }
+        this.checkDataScopeCeiling(existingRole.getDataScope());
+        List<Long> existingMenuIds = roleRepository.getMenuListByRoleId(existingRole.getRoleId()).stream()
+                .map(com.fortuneboot.domain.entity.system.SysMenuEntity::getMenuId)
+                .toList();
+        this.checkMenuPrivilegeCeiling(existingMenuIds);
     }
 
     public void deleteRoleOfUserByBulk(List<Long> userIds) {
@@ -224,6 +253,7 @@ public class RoleApplicationService {
             if (Boolean.TRUE.equals(target.getIsAdmin()) && !current.isAdmin()) {
                 throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
             }
+            this.checkTargetUserRoleCeiling(target);
             LambdaUpdateWrapper<SysUserEntity> updateWrapper = new LambdaUpdateWrapper<>();
             updateWrapper.set(SysUserEntity::getRoleId, null)
                     .set(SysUserEntity::getIsAdmin, Boolean.FALSE)
@@ -248,6 +278,7 @@ public class RoleApplicationService {
             throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
         }
         if (!current.isAdmin()) {
+            this.checkDataScopeCeiling(roleModel.getDataScope());
             List<Long> targetMenuIds = roleRepository.getMenuListByRoleId(roleId).stream()
                     .map(com.fortuneboot.domain.entity.system.SysMenuEntity::getMenuId)
                     .toList();
@@ -262,6 +293,7 @@ public class RoleApplicationService {
             if (Boolean.TRUE.equals(user.getIsAdmin()) && !current.isAdmin()) {
                 throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
             }
+            this.checkTargetUserRoleCeiling(user);
             user.setRoleId(roleId);
             user.setIsAdmin(Boolean.TRUE.equals(roleModel.getIsAdmin()));
             user.updateById();

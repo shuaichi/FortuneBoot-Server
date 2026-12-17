@@ -36,7 +36,10 @@ public class MyBatisConfig {
             @Value("${db.type:sqlite}") String dbType) {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         DbType type = DbType.MYSQL.getDb().equalsIgnoreCase(dbType) ? DbType.MYSQL : DbType.SQLITE;
-        interceptor.addInnerInterceptor(new PaginationInnerInterceptor(type));
+        PaginationInnerInterceptor paginationInterceptor = new PaginationInnerInterceptor(type);
+        // 设置单页硬上限（兼容账单最大导出 10000 条），彻底拦截 pageSize <= 0 或超大值导致的无限制全表扫描
+        paginationInterceptor.setMaxLimit(10000L);
+        interceptor.addInnerInterceptor(paginationInterceptor);
         return interceptor;
     }
 

@@ -230,4 +230,9 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     public int lockBill(Long billId) {
         return fortuneBillMapper.lockBill(billId);
     }
+
+    @Override
+    public FortuneBillEntity selectByIdForUpdate(Long billId) {
+        return fortuneBillMapper.selectByIdForUpdate(billId);
+    }
 }

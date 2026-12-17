@@ -2,7 +2,7 @@ package com.fortuneboot.common.utils.ip;
 
 import cn.hutool.core.util.CharsetUtil;
 import cn.hutool.core.util.StrUtil;
-import cn.hutool.http.HttpUtil;
+import cn.hutool.http.HttpRequest;
 import com.fortuneboot.common.config.FortuneBootConfig;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -31,8 +31,12 @@ public class OnlineIpRegionUtil {
 
         if (FortuneBootConfig.isAddressEnabled()) {
             try {
-                String rspStr = HttpUtil.get(ADDRESS_QUERY_SITE + "?ip=" + ip + "&json=true",
-                    CharsetUtil.CHARSET_GBK);
+                String rspStr = HttpRequest.get(ADDRESS_QUERY_SITE + "?ip=" + ip + "&json=true")
+                    .charset(CharsetUtil.CHARSET_GBK)
+                    .setConnectionTimeout(2000)
+                    .setReadTimeout(3000)
+                    .execute()
+                    .body();
 
                 if (StrUtil.isEmpty(rspStr)) {
                     log.error("获取地理位置异常 {}", ip);

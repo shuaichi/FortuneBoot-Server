@@ -2,6 +2,7 @@ package com.fortuneboot.service.fortune;
 
 import com.fortuneboot.domain.entity.fortune.FortuneCategoryEntity;
 import com.fortuneboot.factory.fortune.factory.FortuneCategoryFactory;
+import com.fortuneboot.repository.fortune.FortuneBillExtraRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
 import org.junit.jupiter.api.DisplayName;
@@ -23,7 +24,7 @@ class FortuneCategoryServiceTest {
     private final FortuneCategoryRepo categoryRepo = mock(FortuneCategoryRepo.class);
     private final FortuneCategoryRelationRepo relationRepo = mock(FortuneCategoryRelationRepo.class);
     private final FortuneCategoryService service =
-            new FortuneCategoryService(categoryRepo, mock(FortuneCategoryFactory.class), relationRepo);
+            new FortuneCategoryService(categoryRepo, mock(FortuneCategoryFactory.class), relationRepo, mock(FortuneBillExtraRepo.class));
 
     @Test
     @DisplayName("7查支出分类，8查收入分类，null查全部，9—12不提供分类")

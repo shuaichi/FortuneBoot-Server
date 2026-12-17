@@ -15,6 +15,9 @@ import com.fortuneboot.domain.query.fortune.FortuneCategoryQuery;
 import com.fortuneboot.domain.vo.fortune.FortuneCategoryVo;
 import com.fortuneboot.factory.fortune.factory.FortuneCategoryFactory;
 import com.fortuneboot.factory.fortune.model.FortuneCategoryModel;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fortuneboot.domain.entity.fortune.FortuneBillExtraEntity;
+import com.fortuneboot.repository.fortune.FortuneBillExtraRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
 import lombok.RequiredArgsConstructor;
@@ -40,6 +43,8 @@ public class FortuneCategoryService {
     private final FortuneCategoryFactory fortuneCategoryFactory;
 
     private final FortuneCategoryRelationRepo fortuneCategoryRelationRepository;
+
+    private final FortuneBillExtraRepo fortuneBillExtraRepo;
     public PageDTO<FortuneCategoryVo> getPage(FortuneCategoryQuery query) {
         // 根据是否条件查询选择不同处理逻辑
         if (!query.conditionQuery()) {
@@ -286,12 +291,16 @@ public class FortuneCategoryService {
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long categoryId) {
-        Boolean used = fortuneCategoryRelationRepository.existByCategoryId(categoryId);
-        if (used) {
-            throw new ApiException(ErrorCode.Business.CATEGORY_ALREADY_USED);
-        }
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
+        Boolean used = fortuneCategoryRelationRepository.existByCategoryId(categoryId);
+        boolean usedInExtra = fortuneBillExtraRepo.exists(
+                new LambdaQueryWrapper<FortuneBillExtraEntity>()
+                        .eq(FortuneBillExtraEntity::getCategoryId, categoryId)
+        );
+        if (Boolean.TRUE.equals(used) || usedInExtra) {
+            throw new ApiException(ErrorCode.Business.CATEGORY_ALREADY_USED);
+        }
         fortuneCategoryModel.deleteById();
         List<FortuneCategoryEntity> children = fortuneCategoryRepo.getByParentId(categoryId);
         for (FortuneCategoryEntity child : children) {

@@ -142,7 +142,9 @@ public class FortuneRecurringBillExecutor {
      */
     private void disableRule(FortuneRecurringBillRuleModel rule) {
         scheduleService.deleteJob(rule.getRuleId());
-        rule.setEnable(Boolean.FALSE);
-        rule.updateById();
+        LambdaUpdateWrapper<FortuneRecurringBillRuleEntity> wrapper = new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
+                .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.FALSE);
+        fortuneRecurringBillRuleRepo.update(null, wrapper);
     }
 }

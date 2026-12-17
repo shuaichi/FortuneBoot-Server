@@ -1,0 +1,65 @@
+[
+  {
+    "stage": "01",
+    "title": "后端数据契约、双库迁移和纯计算器",
+    "path": "prompts/01-backend-schema-calculator.md",
+    "chars": 26708,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "02",
+    "title": "后端统一记账、撤销恢复、幂等并发与余额快照",
+    "path": "prompts/02-backend-ledger-mutations.md",
+    "chars": 26204,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "03",
+    "title": "后端单据生命周期、查询、权限与新旧HTTP适配",
+    "path": "prompts/03-backend-order-api.md",
+    "chars": 25292,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "04",
+    "title": "后端历史核对、导入导出、统计与引用保护",
+    "path": "prompts/04-backend-history-reports.md",
+    "chars": 25343,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "05",
+    "title": "Flutter数据契约、精确金额与流水编辑器",
+    "path": "prompts/05-flutter-contract-editor.md",
+    "chars": 25175,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "06",
+    "title": "Flutter单据列表、详情、草稿、结算和状态反馈",
+    "path": "prompts/06-flutter-management-ui.md",
+    "chars": 24632,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "07",
+    "title": "Vue数据契约、精确金额和流水表单",
+    "path": "prompts/07-vue-contract-editor.md",
+    "chars": 23974,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "08",
+    "title": "Vue单据工作台、详情抽屉、状态操作与统计联动",
+    "path": "prompts/08-vue-management-ui.md",
+    "chars": 23952,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  },
+  {
+    "stage": "09",
+    "title": "三端联调、迁移回归与发布回滚交接",
+    "path": "prompts/09-integration-acceptance.md",
+    "chars": 29389,
+    "contract_sha256": "63df587f5b2d2c69c4ee44e5a0c76a7b8b9a56c7f66c2527f64ea167fe2cb253"
+  }
+]

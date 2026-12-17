@@ -15,15 +15,18 @@ import lombok.EqualsAndHashCode;
 public class UnallocatedRoleQuery extends AbstractPageQuery<SysUserEntity> {
 
     private Long roleId;
+    private Long userId;
     private String username;
     private String phoneNumber;
 
     @Override
     public QueryWrapper<SysUserEntity> addQueryCondition() {
         QueryWrapper<SysUserEntity> queryWrapper = new QueryWrapper<>();
-        queryWrapper.like(StrUtil.isNotEmpty(username),"u.username", username)
+        queryWrapper.eq("u.deleted", 0)
+            .eq(userId != null, "u.user_id", userId)
+            .like(StrUtil.isNotEmpty(username), "u.username", username)
             .like(StrUtil.isNotEmpty(phoneNumber), "u.phone_number", phoneNumber)
-            .and(o-> o.ne("r.role_id", roleId)
+            .and(o -> o.ne("r.role_id", roleId)
                 .or().isNull("u.role_id")
                 .or().eq("u.role_id", 0));
 

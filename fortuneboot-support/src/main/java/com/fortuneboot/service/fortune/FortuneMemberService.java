@@ -67,12 +67,12 @@ public class FortuneMemberService {
     }
 
     public void remove(Long bookId, Long memberId) {
-        Boolean used = fortuneMemberRelationRepo.existByMemberId(memberId);
-        if (used) {
-            throw new ApiException(ErrorCode.Business.MEMBER_ALREADY_USED);
-        }
         FortuneMemberModel model = fortuneMemberFactory.loadById(memberId);
         model.checkBookId(bookId);
+        Boolean used = fortuneMemberRelationRepo.existByMemberId(memberId);
+        if (Boolean.TRUE.equals(used)) {
+            throw new ApiException(ErrorCode.Business.MEMBER_ALREADY_USED);
+        }
         model.deleteById();
     }
 

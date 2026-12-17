@@ -44,6 +44,14 @@ RUN mvn package -Pnative -DskipTests -pl fortuneboot-starter
 # ========== 第三阶段：运行时镜像 ==========
 FROM debian:13-slim
 
+# 安装时区数据和 CA 证书（确保定时任务时区准确以及 HTTPS 汇率接口可正常校验）
+RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates \
+    && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+    && echo "Asia/Shanghai" > /etc/timezone \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV TZ=Asia/Shanghai
+
 WORKDIR /app
 
 # 从构建阶段复制生成的 native image 文件

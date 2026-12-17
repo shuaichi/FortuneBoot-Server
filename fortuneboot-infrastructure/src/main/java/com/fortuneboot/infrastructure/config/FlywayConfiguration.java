@@ -79,7 +79,8 @@ public class FlywayConfiguration {
                     "V1.7.2__account_icon.sql",
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
-                    "V1.8.1__fix_bill_to_account_id_bigint.sql"
+                    "V1.8.1__fix_bill_to_account_id_bigint.sql",
+                    "V1.8.2__fix_group_default_book_id_bigint.sql"
             }
     );
 

@@ -59,10 +59,20 @@ public class FortuneRecurringBillService {
         return fortuneRecurringBillLogRepo.getByRuleId(ruleId);
     }
 
+    private static final long MAX_RULES_PER_BOOK = 100L;
+
     @Transactional(rollbackFor = Exception.class)
     public void addNewRule(FortuneRecurringBillRuleAddCommand addCommand) {
         validateBillRequestBookId(addCommand.getBookId(), addCommand.getBillRequest());
         extraCategoryValidator.validate(addCommand.getBillRequest());
+        long existingCount = fortuneRecurringBillRuleRepo.count(
+                new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
+                        .eq(FortuneRecurringBillRuleEntity::getBookId, addCommand.getBookId())
+        );
+        if (existingCount >= MAX_RULES_PER_BOOK) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "单个账本最多允许创建 " + MAX_RULES_PER_BOOK + " 条周期记账规则");
+        }
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.create();
         rule.loadAddCommand(addCommand);
         rule.checkCronValid();

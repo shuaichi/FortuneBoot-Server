@@ -19,7 +19,7 @@ import java.util.List;
  */
 public interface FortuneAccountMapper extends BaseMapper<FortuneAccountEntity> {
 
-    @Update("UPDATE fortune_account SET balance = balance + #{amount} WHERE account_id = #{accountId}")
+    @Update("UPDATE fortune_account SET balance = balance + #{amount} WHERE account_id = #{accountId} AND deleted = 0")
     int addBalanceAtomic(@Param("accountId") Long accountId, @Param("amount") BigDecimal amount);
 
     /**
@@ -27,4 +27,9 @@ public interface FortuneAccountMapper extends BaseMapper<FortuneAccountEntity> {
      */
     @Update("UPDATE fortune_account SET account_id = account_id WHERE account_id = #{accountId} AND deleted = 0")
     int lockAccount(@Param("accountId") Long accountId);
+
+    /**
+     * 双库兼容加锁当前读（MySQL 使用 FOR UPDATE 避免 RR 快照读陈旧余额，SQLite 配合事务写锁）
+     */
+    FortuneAccountEntity selectByIdForUpdate(@Param("accountId") Long accountId);
 }

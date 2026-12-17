@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.system;
 
+import jakarta.validation.Valid;
 import cn.hutool.core.collection.ListUtil;
 import com.fortuneboot.common.core.validation.AddValidation;
 import com.fortuneboot.common.core.base.BaseController;
@@ -20,6 +21,8 @@ import com.fortuneboot.domain.query.system.SearchUserQuery;
 import com.fortuneboot.infrastructure.user.AuthenticationUtils;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.common.enums.common.BusinessTypeEnum;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.entity.system.SearchUserDO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -56,7 +59,7 @@ public class SysUserRest extends BaseController {
     @Operation(summary = "用户列表")
     @PreAuthorize("@permission.has('system:user:list')")
     @GetMapping
-    public ResponseDTO<PageDTO<UserDTO>> userList(SearchUserQuery<SearchUserDO> query) {
+    public ResponseDTO<PageDTO<UserDTO>> userList(@Valid SearchUserQuery<SearchUserDO> query) {
         PageDTO<UserDTO> page = userApplicationService.getUserList(query);
         return ResponseDTO.ok(page);
     }
@@ -65,7 +68,7 @@ public class SysUserRest extends BaseController {
     @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.EXPORT)
     @PreAuthorize("@permission.has('system:user:export')")
     @GetMapping("/excel")
-    public void exportUserByExcel(HttpServletResponse response, SearchUserQuery<SearchUserDO> query) {
+    public void exportUserByExcel(HttpServletResponse response, @Valid SearchUserQuery<SearchUserDO> query) {
         PageDTO<UserDTO> userList = userApplicationService.getUserList(query);
         CustomExcelUtil.writeToResponse(userList.getRows(), UserDTO.class, response);
     }
@@ -75,12 +78,16 @@ public class SysUserRest extends BaseController {
     @PreAuthorize("@permission.has('system:user:import')")
     @PostMapping("/excel")
     public ResponseDTO<Void> importUserByExcel(MultipartFile file) {
-        List<AddUserCommand> commands = CustomExcelUtil.readFromRequest(AddUserCommand.class, file);
-
-        for (AddUserCommand command : commands) {
-            command.setSource(UserSourceEnum.ADMIN_IMPORT.getValue());
-            userApplicationService.addUser(command);
+        if (file == null || file.isEmpty()) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "导入文件不能为空");
         }
+        List<AddUserCommand> commands = CustomExcelUtil.readFromRequest(AddUserCommand.class, file);
+        for (AddUserCommand command : commands) {
+            if (command != null) {
+                command.setSource(UserSourceEnum.ADMIN_IMPORT.getValue());
+            }
+        }
+        userApplicationService.importUsers(commands);
         return ResponseDTO.ok();
     }
 
@@ -151,7 +158,7 @@ public class SysUserRest extends BaseController {
     @PreAuthorize("@permission.has('system:user:resetPwd') AND @dataScope.checkUserId(#userId)")
     @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.MODIFY, isSaveRequestData = false)
     @PutMapping("/{userId}/password")
-    public ResponseDTO<Void> resetPassword(@PathVariable Long userId, @RequestBody ResetPasswordCommand command) {
+    public ResponseDTO<Void> resetPassword(@PathVariable Long userId, @Valid @RequestBody ResetPasswordCommand command) {
         command.setUserId(userId);
         userApplicationService.resetUserPassword(command);
         return ResponseDTO.ok();
@@ -164,7 +171,7 @@ public class SysUserRest extends BaseController {
     @PreAuthorize("@permission.has('system:user:edit') AND @dataScope.checkUserId(#userId)")
     @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.MODIFY)
     @PutMapping("/{userId}/status")
-    public ResponseDTO<Void> changeStatus(@PathVariable Long userId, @RequestBody ChangeStatusCommand command) {
+    public ResponseDTO<Void> changeStatus(@PathVariable Long userId, @Valid @RequestBody ChangeStatusCommand command) {
         command.setUserId(userId);
         userApplicationService.changeUserStatus(command);
         return ResponseDTO.ok();

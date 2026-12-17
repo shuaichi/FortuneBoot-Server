@@ -48,11 +48,15 @@ public class OnlineUserDTO {
 
 
     public OnlineUserDTO(SystemLoginUser user) {
+        this(null, user);
+    }
+
+    public OnlineUserDTO(Long sessionId, SystemLoginUser user) {
         if (user == null) {
             return;
         }
-        this.setTokenId(user.getCachedKey());
-        this.tokenId = user.getCachedKey();
+        // 仅暴露脱敏会话主键，禁止将用于 JWT 认证缓存的 cachedKey 直接返回给前端
+        this.tokenId = sessionId != null ? String.valueOf(sessionId) : null;
         this.username = user.getUsername();
         this.ipAddress = user.getLoginInfo().getIpAddress();
         this.loginLocation = user.getLoginInfo().getLocation();

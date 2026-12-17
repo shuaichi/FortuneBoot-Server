@@ -4,9 +4,13 @@ import cn.hutool.core.util.StrUtil;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.domain.dto.monitor.OnlineUserDTO;
 import com.fortuneboot.domain.dto.monitor.ServerInfo;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.entity.system.SysLoginTokenEntity;
+import com.fortuneboot.infrastructure.user.AuthenticationUtils;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.repository.system.SysLoginTokenRepo;
+import com.fortuneboot.service.cache.CacheService;
 
 import java.util.Collections;
 import java.util.List;
@@ -26,6 +30,7 @@ import org.springframework.stereotype.Service;
 public class MonitorApplicationService {
 
     private final SysLoginTokenRepo loginTokenRepo;
+    private final CacheService cacheService;
 
     public List<OnlineUserDTO> getOnlineUserList(String username, String ipAddress) {
         List<SysLoginTokenEntity> tokens = loginTokenRepo.listValidTokens();
@@ -34,9 +39,9 @@ public class MonitorApplicationService {
                 .map(token -> {
                     try {
                         SystemLoginUser loginUser = JacksonUtil.from(token.getLoginUserJson(), SystemLoginUser.class);
-                        return loginUser != null ? new OnlineUserDTO(loginUser) : null;
+                        return loginUser != null ? new OnlineUserDTO(token.getId(), loginUser) : null;
                     } catch (Exception e) {
-                        log.warn("解析登录用户信息失败, tokenKey: {}", token.getTokenKey(), e);
+                        log.warn("解析登录用户信息失败, tokenId: {}", token.getId(), e);
                         return null;
                     }
                 })
@@ -47,6 +52,30 @@ public class MonitorApplicationService {
 
         Collections.reverse(onlineUsers);
         return onlineUsers;
+    }
+
+    public void forceLogout(String sessionId) {
+        if (StrUtil.isBlank(sessionId)) {
+            return;
+        }
+        Long id;
+        try {
+            id = Long.parseLong(sessionId.trim());
+        } catch (NumberFormatException e) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "无效的会话编号");
+        }
+        SysLoginTokenEntity tokenEntity = loginTokenRepo.getById(id);
+        if (tokenEntity == null) {
+            return;
+        }
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (!current.isAdmin()) {
+            SystemLoginUser target = JacksonUtil.from(tokenEntity.getLoginUserJson(), SystemLoginUser.class);
+            if (target != null && target.isAdmin()) {
+                throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+            }
+        }
+        cacheService.removeLoginUser(tokenEntity.getTokenKey());
     }
 
     public ServerInfo getServerInfo() {

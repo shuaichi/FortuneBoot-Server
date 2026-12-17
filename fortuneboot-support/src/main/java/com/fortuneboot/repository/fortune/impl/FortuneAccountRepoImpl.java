@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fortuneboot.common.utils.mybatis.WrapperUtil;
 import com.fortuneboot.dao.fortune.FortuneAccountMapper;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
 import com.fortuneboot.domain.vo.fortune.include.FortuneAssetsLiabilitiesVo;
 import com.fortuneboot.domain.vo.fortune.include.FortunePieVo;
@@ -48,12 +50,20 @@ public class FortuneAccountRepoImpl extends ServiceImpl<FortuneAccountMapper, Fo
 
     @Override
     public void addBalanceAtomic(Long accountId, BigDecimal amount) {
-        baseMapper.addBalanceAtomic(accountId, amount);
+        int updated = baseMapper.addBalanceAtomic(accountId, amount);
+        if (updated != 1) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, accountId, "账户");
+        }
     }
 
     @Override
     public int lockAccount(Long accountId) {
         return baseMapper.lockAccount(accountId);
+    }
+
+    @Override
+    public FortuneAccountEntity selectByIdForUpdate(Long accountId) {
+        return baseMapper.selectByIdForUpdate(accountId);
     }
 
 }

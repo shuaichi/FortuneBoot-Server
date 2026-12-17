@@ -63,14 +63,23 @@ public abstract class AbstractQuery<T> {
 
     public void addTimeCondition(QueryWrapper<T> queryWrapper) {
         if (queryWrapper != null
-            && StrUtil.isNotEmpty(this.timeRangeColumn)) {
-            if (!this.timeRangeColumn.matches("^[a-zA-Z0-9_]+$")) {
+            && StrUtil.isNotEmpty(this.timeRangeColumn)
+            && (beginTime != null || endTime != null)) {
+            if (!this.timeRangeColumn.matches("^([a-zA-Z0-9_]+\.)?[a-zA-Z0-9_]+$")) {
                 throw new IllegalArgumentException("非法的时间筛选参数");
             }
+            String column;
+            int dotIndex = this.timeRangeColumn.indexOf('.');
+            if (dotIndex > 0) {
+                String alias = this.timeRangeColumn.substring(0, dotIndex);
+                String field = this.timeRangeColumn.substring(dotIndex + 1);
+                column = alias + "." + StrUtil.toUnderlineCase(field);
+            } else {
+                column = StrUtil.toUnderlineCase(this.timeRangeColumn);
+            }
             queryWrapper
-                .ge(beginTime != null, StrUtil.toUnderlineCase(timeRangeColumn),
-                    DatePickUtil.getBeginOfTheDay(beginTime))
-                .le(endTime != null, StrUtil.toUnderlineCase(timeRangeColumn), DatePickUtil.getEndOfTheDay(endTime));
+                .ge(beginTime != null, column, DatePickUtil.getBeginOfTheDay(beginTime))
+                .le(endTime != null, column, DatePickUtil.getEndOfTheDay(endTime));
         }
     }
 

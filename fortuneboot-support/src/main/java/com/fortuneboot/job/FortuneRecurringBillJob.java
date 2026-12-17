@@ -33,7 +33,11 @@ public class FortuneRecurringBillJob implements Job {
 
         try {
             log.info("开始执行周期记账任务，规则ID: {}", ruleId);
-            billExecutor.executeRecurringBill(ruleId, LocalDateTime.now());
+            java.util.Date scheduledFireTime = context.getScheduledFireTime();
+            LocalDateTime executionTime = scheduledFireTime != null
+                    ? scheduledFireTime.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+                    : LocalDateTime.now();
+            billExecutor.executeRecurringBill(ruleId, executionTime);
             log.info("周期记账任务执行完成，规则ID: {}", ruleId);
         } catch (Exception e) {
             log.error("周期记账任务执行失败，规则ID: {}", ruleId, e);

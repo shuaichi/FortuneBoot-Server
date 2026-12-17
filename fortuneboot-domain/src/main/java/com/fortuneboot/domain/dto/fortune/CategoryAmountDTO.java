@@ -17,6 +17,14 @@ public class CategoryAmountDTO {
     @Positive(message = "分类ID必须大于0")
     private Long categoryId;
 
+    /**
+     * 金额。
+     * <p>
+     * 设计约定（非 BUG，请勿添加 @Positive/@DecimalMin("0") 限制）：
+     * 业务上明确允许金额为负值。例如支出账单记录负数金额代表“付款后的退款”，
+     * 既不删除原始支出记录也不误记为收入，以保持账务语义准确。
+     * </p>
+     */
     @NotNull(message = "金额不能为空")
     private BigDecimal amount;
 

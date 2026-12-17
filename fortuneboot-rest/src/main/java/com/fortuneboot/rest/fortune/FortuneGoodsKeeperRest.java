@@ -38,7 +38,7 @@ public class FortuneGoodsKeeperRest {
     @Operation(summary = "分页查询")
     @GetMapping("/getPage")
     @PreAuthorize("@fortune.bookVisitorPermission(#query.getBookId())")
-    public ResponseDTO<PageDTO<FortuneGoodsKeeperVo>> getPage(FortuneGoodsKeeperQuery query) {
+    public ResponseDTO<PageDTO<FortuneGoodsKeeperVo>> getPage(@Valid FortuneGoodsKeeperQuery query) {
         return ResponseDTO.ok(fortuneGoodsKeeperService.getPage(query));
     }
 

@@ -42,4 +42,6 @@ public interface FortuneAccountRepo extends IService<FortuneAccountEntity> {
 
     int lockAccount(Long accountId);
 
+    FortuneAccountEntity selectByIdForUpdate(Long accountId);
+
 }

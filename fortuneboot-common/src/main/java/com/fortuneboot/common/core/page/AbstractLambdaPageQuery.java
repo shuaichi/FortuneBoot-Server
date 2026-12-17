@@ -4,6 +4,7 @@ import cn.hutool.core.util.ObjectUtil;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -49,15 +50,23 @@ public abstract class AbstractLambdaPageQuery <T> extends AbstractLambdaQuery<T>
         return null;
     }
 
+    @Min(1)
     @Max(MAX_PAGE_NUM)
     protected Integer pageNum;
 
+    @Min(1)
     @Max(MAX_PAGE_SIZE)
     protected Integer pageSize;
 
     public Page<T> toPage() {
         pageNum = ObjectUtil.defaultIfNull(pageNum, DEFAULT_PAGE_NUM);
         pageSize = ObjectUtil.defaultIfNull(pageSize, DEFAULT_PAGE_SIZE);
+        if (pageNum < 1) {
+            pageNum = DEFAULT_PAGE_NUM;
+        }
+        if (pageSize < 1) {
+            pageSize = DEFAULT_PAGE_SIZE;
+        }
         return new Page<>(pageNum, pageSize);
     }
 }
