@@ -1,6 +1,8 @@
 package com.fortuneboot.strategy.bill.impl;
 
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.factory.fortune.model.FortuneAccountModel;
 import com.fortuneboot.factory.fortune.model.FortuneBillModel;
@@ -37,6 +39,7 @@ public class TransferBillStrategy extends AbstractBillStrategy {
                 || Objects.isNull(billModel.getToAccountId())) {
             return;
         }
+        this.validateDistinctAccounts(billModel);
         FortuneAccountModel fromAccount = context.getFromAccount();
         FortuneAccountModel toAccount = context.getToAccount();
 
@@ -91,6 +94,7 @@ public class TransferBillStrategy extends AbstractBillStrategy {
     @Override
     public void convertRate(BillStrategyContext context) {
         FortuneBillModel billModel = context.getBillModel();
+        this.validateDistinctAccounts(billModel);
         FortuneAccountModel fromAccount = context.getFromAccount();
         FortuneAccountModel toAccount = context.getToAccount();
         BigDecimal amount = Objects.requireNonNullElse(context.getCommand().getAmount(), BigDecimal.ZERO);
@@ -105,6 +109,13 @@ public class TransferBillStrategy extends AbstractBillStrategy {
         );
 
         billModel.setConvertedAmount(convertedAmount);
+    }
+
+    private void validateDistinctAccounts(FortuneBillModel billModel) {
+        if (Objects.nonNull(billModel.getAccountId())
+                && Objects.equals(billModel.getAccountId(), billModel.getToAccountId())) {
+            throw new ApiException(ErrorCode.Business.BILL_TRANSFER_PARAMETER_ERROR);
+        }
     }
 
     @Override

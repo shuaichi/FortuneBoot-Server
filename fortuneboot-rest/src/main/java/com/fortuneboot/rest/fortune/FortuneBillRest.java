@@ -65,11 +65,11 @@ public class FortuneBillRest {
     @PostMapping("/add")
     @AccessLog(title = "好记-账单管理", businessType = BusinessTypeEnum.ADD)
     @PreAuthorize("@fortune.bookActorPermission(#addCommand.getBookId())")
-    public ResponseDTO<Void> add(@RequestPart("data") @Valid FortuneBillAddCommand addCommand,
+    public ResponseDTO<Long> add(@RequestPart("data") @Valid FortuneBillAddCommand addCommand,
                                  @RequestPart(name = "files", required = false) List<MultipartFile> fileList) {
         addCommand.setFileList(fileList);
-        fortuneBillService.add(addCommand);
-        return ResponseDTO.ok();
+        Long billId = fortuneBillService.add(addCommand);
+        return ResponseDTO.ok(billId);
     }
 
     @Operation(summary = "修改账单")
