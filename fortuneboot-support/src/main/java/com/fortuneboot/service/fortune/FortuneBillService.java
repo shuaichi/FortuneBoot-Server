@@ -1,5 +1,6 @@
 package com.fortuneboot.service.fortune;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.exception.ApiException;
@@ -604,6 +605,8 @@ public class FortuneBillService {
         fortuneTagRelationRepo.removeByBillId(billId);
         // 删除分类
         fortuneCategoryRelationRepo.removeByBillId(billId);
+        // 删除成员关联
+        fortuneMemberRelationRepo.removeByBillId(billId);
         // 物理删除附加费用（手续费/优惠）
         fortuneBillExtraService.phyRemoveByBillId(billId);
         // 删除账单
@@ -705,22 +708,37 @@ public class FortuneBillService {
         if (CollectionUtils.isEmpty(billList)) {
             return;
         }
+        for (FortuneBillEntity billEntity : billList) {
+            if (Boolean.TRUE.equals(billEntity.getConfirm())
+                    && Objects.nonNull(billEntity.getAccountId())
+                    && Objects.nonNull(billEntity.getAmount())) {
+                this.refundBalance(new FortuneBillModel(billEntity, fortuneBillRepo));
+            }
+        }
         List<Long> billIds = billList.stream().map(FortuneBillEntity::getBillId).toList();
-        fortuneBillRepo.removeBatchByIds(billIds);
-        fortuneCategoryRelationRepo.removeByBillIds(billIds);
-        fortuneTagRelationRepo.removeByBillIds(billIds);
+        this.cascadeRemoveBills(billIds);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void removeByBookIds(List<Long> bookIds) {
+        if (CollectionUtils.isEmpty(bookIds)) {
+            return;
+        }
         List<FortuneBillEntity> billList = fortuneBillRepo.getByBookIds(bookIds);
         if (CollectionUtils.isEmpty(billList)) {
             return;
         }
         List<Long> billIds = billList.stream().map(FortuneBillEntity::getBillId).toList();
+        this.cascadeRemoveBills(billIds);
+    }
+
+    private void cascadeRemoveBills(List<Long> billIds) {
         fortuneBillRepo.removeBatchByIds(billIds);
         fortuneCategoryRelationRepo.removeByBillIds(billIds);
         fortuneTagRelationRepo.removeByBillIds(billIds);
+        fortuneMemberRelationRepo.removeByBillIds(billIds);
+        fortuneBillExtraRepo.removeByBillIds(billIds);
+        fortuneFileRepo.remove(new LambdaQueryWrapper<FortuneFileEntity>().in(FortuneFileEntity::getBillId, billIds));
     }
 
     @Transactional(rollbackFor = Exception.class)

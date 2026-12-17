@@ -13,6 +13,11 @@ import com.fortuneboot.domain.command.fortune.FortuneGroupModifyCommand;
 import com.fortuneboot.domain.command.fortune.FortuneUserGroupRelationAddCommand;
 import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneGroupEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneBalanceSnapshotEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderAuditEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderRequestEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneUserGroupRelationEntity;
 import com.fortuneboot.domain.entity.system.SysUserEntity;
 import com.fortuneboot.domain.query.fortune.FortuneGroupQuery;
@@ -25,6 +30,10 @@ import com.fortuneboot.infrastructure.user.AuthenticationUtils;
 import com.fortuneboot.repository.fortune.FortuneAccountRepo;
 import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.fortune.FortuneGroupRepo;
+import com.fortuneboot.repository.fortune.FortuneBalanceSnapshotRepo;
+import com.fortuneboot.repository.fortune.FortuneFinanceOrderAuditRepo;
+import com.fortuneboot.repository.fortune.FortuneFinanceOrderRepo;
+import com.fortuneboot.repository.fortune.FortuneFinanceOrderRequestRepo;
 import com.fortuneboot.repository.fortune.FortuneUserGroupRelationRepo;
 import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
 import com.fortuneboot.repository.system.SysUserRepo;
@@ -85,13 +94,24 @@ public class FortuneGroupService {
     private final SysUserRepo sysUserRepo;
     private final FortuneBookFactory fortuneBookFactory;
     private final FortuneAccountRepo fortuneAccountRepo;
+    private final FortuneBalanceSnapshotRepo fortuneBalanceSnapshotRepo;
+    private final FortuneFinanceOrderRepo fortuneFinanceOrderRepo;
+    private final FortuneFinanceOrderRequestRepo fortuneFinanceOrderRequestRepo;
+    private final FortuneFinanceOrderAuditRepo fortuneFinanceOrderAuditRepo;
 
 
     public FortuneGroupVo getByGroupId(Long groupId) {
         FortuneGroupEntity fortuneGroupEntity = fortuneGroupRepo.getById(groupId);
+        if (Objects.isNull(fortuneGroupEntity)) {
+            return null;
+        }
         FortuneGroupVo fortuneGroupVo = BeanUtil.copyProperties(fortuneGroupEntity, FortuneGroupVo.class);
-        FortuneBookEntity bookEntity = fortuneBookService.getBookById(fortuneGroupEntity.getDefaultBookId());
-        fortuneGroupVo.setDefaultBookName(bookEntity.getBookName());
+        if (Objects.nonNull(fortuneGroupEntity.getDefaultBookId())) {
+            FortuneBookEntity bookEntity = fortuneBookService.getBookById(fortuneGroupEntity.getDefaultBookId());
+            if (Objects.nonNull(bookEntity)) {
+                fortuneGroupVo.setDefaultBookName(bookEntity.getBookName());
+            }
+        }
         return fortuneGroupVo;
     }
 
@@ -126,14 +146,45 @@ public class FortuneGroupService {
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long groupId) {
+        this.removeGroupInternal(groupId, true);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void removeForAccountDeletion(Long groupId) {
+        this.removeGroupInternal(groupId, false);
+    }
+
+    private void removeGroupInternal(Long groupId, boolean checkOrderHistory) {
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupId);
         financeOrderReferenceGuard.lockGroupScope(groupId);
         List<FortuneBookEntity> bookList = fortuneBookService.getByGroupId(groupId);
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
-        financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+        if (checkOrderHistory) {
+            financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+        } else if (CollectionUtils.isNotEmpty(bookIds)) {
+            fortuneFinanceOrderAuditRepo.remove(
+                    new LambdaQueryWrapper<FortuneFinanceOrderAuditEntity>()
+                            .in(FortuneFinanceOrderAuditEntity::getBookId, bookIds));
+            fortuneFinanceOrderRequestRepo.remove(
+                    new LambdaQueryWrapper<FortuneFinanceOrderRequestEntity>()
+                            .in(FortuneFinanceOrderRequestEntity::getBookId, bookIds));
+            fortuneFinanceOrderRepo.remove(
+                    new LambdaQueryWrapper<FortuneFinanceOrderEntity>()
+                            .in(FortuneFinanceOrderEntity::getBookId, bookIds));
+        }
         fortuneGroupModel.deleteById();
         fortuneUserGroupRelationRepo.removeByGroupId(groupId);
-        fortuneBookService.removeByGroupId(groupId);
+        if (checkOrderHistory) {
+            fortuneBookService.removeByGroupId(groupId);
+        } else {
+            fortuneBookService.removeByGroupIdForAccountDeletion(groupId);
+        }
+        fortuneBalanceSnapshotRepo.remove(
+                new LambdaQueryWrapper<FortuneBalanceSnapshotEntity>()
+                        .eq(FortuneBalanceSnapshotEntity::getGroupId, groupId));
+        fortuneAccountRepo.remove(
+                new LambdaQueryWrapper<FortuneAccountEntity>()
+                        .eq(FortuneAccountEntity::getGroupId, groupId));
     }
 
     public PageDTO<FortuneGroupVo> getFortuneGroupPage(FortuneGroupQuery query) {

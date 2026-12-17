@@ -1,5 +1,6 @@
 package com.fortuneboot.service.fortune.recurringBill;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.domain.command.fortune.FortuneRecurringBillRuleAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneRecurringBillRuleModifyCommand;
@@ -13,6 +14,7 @@ import com.fortuneboot.service.fortune.FortuneBillExtraCategoryValidator;
 import com.fortuneboot.repository.fortune.FortuneRecurringBillRuleRepo;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.CollectionUtils;
 import org.quartz.*;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -126,6 +128,27 @@ public class FortuneRecurringBillService {
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
         rule.setLastRecoveryCheck(checkTime);
         rule.updateById();
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void removeByBookIds(List<Long> bookIds) {
+        if (CollectionUtils.isEmpty(bookIds)) {
+            return;
+        }
+        List<FortuneRecurringBillRuleEntity> rules = fortuneRecurringBillRuleRepo.list(
+                new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
+                        .in(FortuneRecurringBillRuleEntity::getBookId, bookIds));
+        if (CollectionUtils.isEmpty(rules)) {
+            return;
+        }
+        List<Long> ruleIds = rules.stream().map(FortuneRecurringBillRuleEntity::getRuleId).toList();
+        for (Long ruleId : ruleIds) {
+            scheduleService.deleteJob(ruleId);
+        }
+        fortuneRecurringBillLogRepo.remove(
+                new LambdaQueryWrapper<FortuneRecurringBillLogEntity>()
+                        .in(FortuneRecurringBillLogEntity::getRuleId, ruleIds));
+        fortuneRecurringBillRuleRepo.removeBatchByIds(ruleIds);
     }
 
     public Boolean checkCronExpression(String cronExpression) {

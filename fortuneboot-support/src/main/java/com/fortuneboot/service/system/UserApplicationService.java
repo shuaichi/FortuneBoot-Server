@@ -156,19 +156,25 @@ public class UserApplicationService {
                     && Objects.equals(userId, members.get(0).getUserId());
 
             if (soleMember) {
-                // 仅本人使用的分组 直接删除分组及其账本等关联数据
-                fortuneGroupService.remove(relation.getGroupId());
+                // 仅本人使用的分组 直接删除分组及其账本、账户、单据等关联数据
+                fortuneGroupService.removeForAccountDeletion(relation.getGroupId());
                 continue;
             }
 
-            // 共享分组保留给其他成员 如本人是 OWNER 则将权限移交给其他成员 避免分组无管理者
-            members.stream()
-                    .filter(member -> !Objects.equals(userId, member.getUserId()))
-                    .findFirst()
-                    .ifPresent(member -> {
-                        member.setRoleType(RoleTypeEnum.OWNER.getValue());
-                        fortuneUserGroupRelationRepo.updateById(member);
-                    });
+            // 共享分组保留给其他成员；仅当本人是 OWNER 且分组内无其他 OWNER 时才将 OWNER 移交给其他成员
+            boolean isOwnerLeaving = Objects.equals(RoleTypeEnum.OWNER.getValue(), relation.getRoleType());
+            boolean hasOtherOwner = members.stream()
+                    .anyMatch(member -> !Objects.equals(userId, member.getUserId())
+                            && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
+            if (isOwnerLeaving && !hasOtherOwner) {
+                members.stream()
+                        .filter(member -> !Objects.equals(userId, member.getUserId()))
+                        .findFirst()
+                        .ifPresent(member -> {
+                            member.setRoleType(RoleTypeEnum.OWNER.getValue());
+                            fortuneUserGroupRelationRepo.updateById(member);
+                        });
+            }
 
             fortuneUserGroupRelationRepo.removeById(relation.getUserGroupRelationId());
         }

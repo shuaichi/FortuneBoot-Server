@@ -1,6 +1,7 @@
 package com.fortuneboot.service.fortune;
 
 import cn.hutool.core.bean.BeanUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.domain.bo.fortune.*;
@@ -11,6 +12,7 @@ import com.fortuneboot.domain.bo.fortune.tenplate.TagTemplateBo;
 import com.fortuneboot.domain.command.fortune.*;
 import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.domain.query.fortune.FortuneBookQuery;
 import com.fortuneboot.domain.vo.fortune.FortuneBookVo;
 import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
@@ -21,6 +23,7 @@ import com.fortuneboot.factory.fortune.model.FortuneGroupModel;
 import com.fortuneboot.factory.fortune.model.FortuneTagModel;
 import com.fortuneboot.repository.fortune.*;
 import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
+import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -69,6 +72,12 @@ public class FortuneBookService {
     private final FortuneAccountRepo fortuneAccountRepo;
 
     private final FinanceOrderReferenceGuard financeOrderReferenceGuard;
+
+    private final FortuneMemberRepo fortuneMemberRepo;
+
+    private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
+
+    private final FortuneRecurringBillService fortuneRecurringBillService;
 
     public PageDTO<FortuneBookVo> getPage(FortuneBookQuery query) {
         IPage<FortuneBookEntity> page = fortuneBookRepo.page(query.toPage(), query.addQueryCondition());
@@ -229,13 +238,19 @@ public class FortuneBookService {
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId) {
         FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+        fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
         financeOrderReferenceGuard.lockGroupScope(fortuneBookModel.getGroupId());
         financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookId);
+        // 先删除并回滚账单余额（需在删除账本前完成，以便回滚上下文加载账本）
+        fortuneBillService.removeByBookId(bookId);
         fortuneBookModel.deleteById();
         fortuneTagRepo.removeByBookId(bookId);
         fortuneCategoryRepo.removeByBookId(bookId);
         fortunePayeeRepo.removeByBookId(bookId);
-        fortuneBillService.removeByBookId(bookId);
+        fortuneMemberRepo.removeByBookId(bookId);
+        fortuneGoodsKeeperRepo.remove(
+                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>().eq(FortuneGoodsKeeperEntity::getBookId, bookId));
+        fortuneRecurringBillService.removeByBookIds(List.of(bookId));
     }
 
     public void moveToRecycleBin(Long bookId) {
@@ -271,15 +286,33 @@ public class FortuneBookService {
 
     @Transactional(rollbackFor = Exception.class)
     public void removeByGroupId(Long groupId) {
+        this.removeBooksByGroupId(groupId, true);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public void removeByGroupIdForAccountDeletion(Long groupId) {
+        this.removeBooksByGroupId(groupId, false);
+    }
+
+    private void removeBooksByGroupId(Long groupId, boolean checkOrderHistory) {
         financeOrderReferenceGuard.lockGroupScope(groupId);
         List<FortuneBookEntity> bookList = this.getByGroupId(groupId);
+        if (CollectionUtils.isEmpty(bookList)) {
+            return;
+        }
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
-        financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+        if (checkOrderHistory) {
+            financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+        }
+        fortuneBillService.removeByBookIds(bookIds);
         fortuneBookRepo.removeBatchByIds(bookIds);
         fortuneTagRepo.removeByBookIds(bookIds);
         fortuneCategoryRepo.removeByBookIds(bookIds);
         fortunePayeeRepo.removeByBookIds(bookIds);
-        fortuneBillService.removeByBookIds(bookIds);
+        fortuneMemberRepo.removeByBookIds(bookIds);
+        fortuneGoodsKeeperRepo.remove(
+                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>().in(FortuneGoodsKeeperEntity::getBookId, bookIds));
+        fortuneRecurringBillService.removeByBookIds(bookIds);
     }
 
     public FortuneBookEntity getBookById(Long bookId) {

@@ -102,7 +102,7 @@ class UserApplicationServiceTest {
 
         userApplicationService.deleteAccountBySelf(buildLoginUser(2L), buildCommand("user123"));
 
-        verify(fortuneGroupService).remove(100L);
+        verify(fortuneGroupService).removeForAccountDeletion(100L);
         verify(relationRepo, never()).removeById(any(Long.class));
         verify(userModel).anonymizeForDeletion();
         verify(userModel).updateById();
@@ -124,11 +124,33 @@ class UserApplicationServiceTest {
         userApplicationService.deleteAccountBySelf(buildLoginUser(2L), buildCommand("user123"));
 
         verify(fortuneGroupService, never()).remove(anyLong());
+        verify(fortuneGroupService, never()).removeForAccountDeletion(anyLong());
         Assertions.assertEquals(RoleTypeEnum.OWNER.getValue(), otherRelation.getRoleType());
         verify(relationRepo).updateById(otherRelation);
         verify(relationRepo).removeById(10L);
         verify(userModel).deleteById();
         verify(cacheService).removeLoginUserByUserId(2L);
+    }
+
+    @Test
+    void testDeleteAccountBySelfWhenNonOwnerLeavesSharedGroup() {
+        when(userModelFactory.loadById(2L)).thenReturn(userModel);
+        when(loginService.decryptPassword("user123")).thenReturn("user-plain-password");
+        FortuneUserGroupRelationEntity ownRelation = buildRelation(10L, 100L, 2L, RoleTypeEnum.VISITOR.getValue());
+        FortuneUserGroupRelationEntity ownerRelation = buildRelation(11L, 100L, 1L, RoleTypeEnum.OWNER.getValue());
+        FortuneUserGroupRelationEntity actorRelation = buildRelation(12L, 100L, 3L, RoleTypeEnum.ACTOR.getValue());
+        when(relationRepo.getByUserId(2L)).thenReturn(List.of(ownRelation));
+        when(relationRepo.getByGroupId(100L)).thenReturn(List.of(ownRelation, actorRelation, ownerRelation));
+        CacheCenter.userCache = mock(InMemoryCacheTemplate.class);
+
+        userApplicationService.deleteAccountBySelf(buildLoginUser(2L), buildCommand("user123"));
+
+        verify(fortuneGroupService, never()).remove(anyLong());
+        verify(fortuneGroupService, never()).removeForAccountDeletion(anyLong());
+        Assertions.assertEquals(RoleTypeEnum.ACTOR.getValue(), actorRelation.getRoleType());
+        verify(relationRepo, never()).updateById(any());
+        verify(relationRepo).removeById(10L);
+        verify(userModel).deleteById();
     }
 
     private SystemLoginUser buildLoginUser(Long userId) {
