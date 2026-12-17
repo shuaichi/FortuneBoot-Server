@@ -260,7 +260,9 @@ public class FortuneIncludeService {
         if (query.getStartDate() == null || query.getEndDate() == null) {
             return;
         }
-        validateRange(new DateRange(query.getStartDate(), query.getEndDate()));
+        if (query.getEndDate().isBefore(query.getStartDate())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "结束日期不能早于开始日期");
+        }
         if (Objects.equals(query.getCompareType(), 2)) {
             int years = query.getEndDate().getYear() - query.getStartDate().getYear() + 1;
             if (years > MAX_YEAR_RANGE) {

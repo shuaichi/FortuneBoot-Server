@@ -7,19 +7,19 @@
         <choose>
             <!-- 1-周：按天分组 -->
             <when test="billTrendsQuery.timeGranularity == 1">
-                SELECT DATE(trade_time) AS name, SUM(amount) AS value
+                SELECT DATE(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
             <!-- 2-月：按天分组 -->
             <when test="billTrendsQuery.timeGranularity == 2">
-                SELECT DATE(trade_time) AS name, SUM(amount) AS value
+                SELECT DATE(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
             <!-- 3-年中的月份 -->
             <when test="billTrendsQuery.timeGranularity == 3">
-                SELECT DATE_FORMAT(trade_time, '%Y-%m') AS name, SUM(amount) AS value
+                SELECT DATE_FORMAT(trade_time, '%Y-%m') AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
             <!-- 4-年：年份 -->
             <when test="billTrendsQuery.timeGranularity == 4">
-                SELECT YEAR(trade_time) AS name, SUM(amount) AS value
+                SELECT YEAR(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
         </choose>
         FROM fortune_bill
@@ -51,16 +51,16 @@
     <select id="getBillTrends" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
         <choose>
             <when test="billTrendsQuery.timeGranularity == 1">
-                SELECT date(trade_time) AS name, SUM(amount) AS value
+                SELECT date(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 2">
-                SELECT date(trade_time) AS name, SUM(amount) AS value
+                SELECT date(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 3">
-                SELECT strftime('%Y-%m', trade_time) AS name, SUM(amount) AS value
+                SELECT strftime('%Y-%m', trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 4">
-                SELECT strftime('%Y', trade_time) AS name, SUM(amount) AS value
+                SELECT strftime('%Y', trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
         </choose>
         FROM fortune_bill
@@ -110,7 +110,7 @@
         </if>
         <if test='query.tagIds != null and query.tagIds.size() > 0'>
             AND EXISTS (SELECT 1 FROM fortune_tag_relation tr
-             WHERE tr.bill_id = b.bill_id AND tr.tag_id IN
+             WHERE tr.bill_id = b.bill_id AND tr.deleted = 0 AND tr.tag_id IN
              <foreach collection='query.tagIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>)
         </if>
     </sql>
@@ -204,12 +204,12 @@
         </if>
         <if test='query.categoryIds != null and query.categoryIds.size() > 0'>
             AND EXISTS (SELECT 1 FROM fortune_category_relation cr
-              WHERE cr.bill_id = b.bill_id AND cr.category_id IN
+              WHERE cr.bill_id = b.bill_id AND cr.deleted = 0 AND cr.category_id IN
               <foreach collection='query.categoryIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>)
         </if>
         <if test='query.tagIds != null and query.tagIds.size() > 0'>
             AND EXISTS (SELECT 1 FROM fortune_tag_relation tr
-              WHERE tr.bill_id = b.bill_id AND tr.tag_id IN
+              WHERE tr.bill_id = b.bill_id AND tr.deleted = 0 AND tr.tag_id IN
               <foreach collection='query.tagIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>)
         </if>
     </sql>
@@ -218,44 +218,44 @@
     <select id="getTagInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
         SELECT
           COALESCE(ft.tag_name, '未设置标签') AS name,
-          SUM(b.amount) AS value
+          SUM(COALESCE(b.converted_amount, b.amount)) AS value
         FROM fortune_bill b
-        LEFT JOIN fortune_tag_relation btr ON b.bill_id = btr.bill_id
-        LEFT JOIN fortune_tag ft ON btr.tag_id = ft.tag_id
+        LEFT JOIN fortune_tag_relation btr ON b.bill_id = btr.bill_id AND btr.deleted = 0
+        LEFT JOIN fortune_tag ft ON btr.tag_id = ft.tag_id AND ft.deleted = 0
         WHERE b.include = TRUE
             AND b.bill_type = #{billType}
             AND b.deleted = 0
           <include refid="tagPayeeBaseFilter"/>
           <if test='query.title != null'> AND b.title LIKE CONCAT('%', #{query.title}, '%') </if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59') </if>
-        GROUP BY ft.tag_id
+        GROUP BY ft.tag_id, ft.tag_name
     </select>
 
     <!-- ==================== getTagInclude - SQLite 版本 ==================== -->
     <select id="getTagInclude" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
         SELECT
           COALESCE(ft.tag_name, '未设置标签') AS name,
-          SUM(b.amount) AS value
+          SUM(COALESCE(b.converted_amount, b.amount)) AS value
         FROM fortune_bill b
-        LEFT JOIN fortune_tag_relation btr ON b.bill_id = btr.bill_id
-        LEFT JOIN fortune_tag ft ON btr.tag_id = ft.tag_id
+        LEFT JOIN fortune_tag_relation btr ON b.bill_id = btr.bill_id AND btr.deleted = 0
+        LEFT JOIN fortune_tag ft ON btr.tag_id = ft.tag_id AND ft.deleted = 0
         WHERE b.include = 1
             AND b.bill_type = #{billType}
             AND b.deleted = 0
           <include refid="tagPayeeBaseFilter"/>
           <if test='query.title != null'> AND b.title LIKE '%' || #{query.title} || '%' </if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day') </if>
-        GROUP BY ft.tag_id
+        GROUP BY ft.tag_id, ft.tag_name
     </select>
 
     <!-- ==================== getPayeeInclude - MySQL 版本 ==================== -->
     <select id="getPayeeInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortunePieVo">
         SELECT
             COALESCE(p.payee_name, '未设置交易对象') AS name,
-            SUM(b.amount) AS value,
-            (SUM(b.amount) / SUM(SUM(b.amount)) OVER ()) * 100 AS percent
+            SUM(COALESCE(b.converted_amount, b.amount)) AS value,
+            CASE WHEN SUM(SUM(COALESCE(b.converted_amount, b.amount))) OVER () = 0 THEN 0 ELSE (SUM(COALESCE(b.converted_amount, b.amount)) / SUM(SUM(COALESCE(b.converted_amount, b.amount))) OVER ()) * 100 END AS percent
         FROM fortune_bill b
-        LEFT JOIN fortune_payee p ON b.payee_id = p.payee_id
+        LEFT JOIN fortune_payee p ON b.payee_id = p.payee_id AND p.deleted = 0
         WHERE b.include = TRUE
             AND b.bill_type = #{billType}
             AND b.deleted = 0
@@ -266,7 +266,7 @@
         <if test='query.endDate != null'>
             AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')
         </if>
-        GROUP BY b.payee_id
+        GROUP BY b.payee_id, p.payee_name
     </select>
 
     <!-- ==================== getPayeeInclude - SQLite 版本 ==================== -->
@@ -274,9 +274,9 @@
         WITH payee_totals AS (
             SELECT
                 COALESCE(p.payee_name, '未设置交易对象') AS name,
-                SUM(b.amount) AS value
+                SUM(COALESCE(b.converted_amount, b.amount)) AS value
             FROM fortune_bill b
-            LEFT JOIN fortune_payee p ON b.payee_id = p.payee_id
+            LEFT JOIN fortune_payee p ON b.payee_id = p.payee_id AND p.deleted = 0
             WHERE b.include = 1
                 AND b.bill_type = #{billType}
                 AND b.deleted = 0
@@ -287,7 +287,7 @@
             <if test='query.endDate != null'>
                 AND b.trade_time &lt; date(#{query.endDate}, '+1 day')
             </if>
-            GROUP BY b.payee_id
+            GROUP BY b.payee_id, p.payee_name
         ),
         total AS (SELECT SUM(value) AS total_amount FROM payee_totals)
         SELECT pt.name,
@@ -367,7 +367,7 @@
 
     <!-- ==================== getDateInclude ==================== -->
     <select id="getDateInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
-        SELECT DATE(b.trade_time) AS name, COALESCE(SUM(b.amount), 0) AS value
+        SELECT DATE(b.trade_time) AS name, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -380,7 +380,7 @@
     </select>
 
     <select id="getDateInclude" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
-        SELECT date(b.trade_time) AS name, COALESCE(SUM(b.amount), 0) AS value
+        SELECT date(b.trade_time) AS name, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -394,7 +394,7 @@
 
     <!-- ==================== getMemberInclude ==================== -->
     <select id="getMemberInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(b.amount), 0) AS value
+        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS value
         FROM fortune_bill b
         LEFT JOIN fortune_member_relation mr ON b.bill_id = mr.bill_id AND mr.deleted = 0
         LEFT JOIN fortune_member m ON mr.member_id = m.member_id AND m.deleted = 0
@@ -409,7 +409,7 @@
     </select>
 
     <select id="getMemberInclude" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(b.amount), 0) AS value
+        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS value
         FROM fortune_bill b
         LEFT JOIN fortune_member_relation mr ON b.bill_id = mr.bill_id AND mr.deleted = 0
         LEFT JOIN fortune_member m ON mr.member_id = m.member_id AND m.deleted = 0
@@ -430,8 +430,8 @@
             <when test="query.compareType == 2">DATE_FORMAT(b.trade_time, '%Y') AS name,</when>
             <otherwise>DATE_FORMAT(b.trade_time, '%Y-%m') AS name,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN b.amount ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN b.amount ELSE 0 END), 0) AS expense
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS expense
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -449,8 +449,8 @@
             <when test="query.compareType == 2">strftime('%Y', b.trade_time) AS name,</when>
             <otherwise>strftime('%Y-%m', b.trade_time) AS name,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN b.amount ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN b.amount ELSE 0 END), 0) AS expense
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS expense
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -509,7 +509,7 @@
 
     <!-- ==================== getBillRank ==================== -->
     <select id="getBillRank" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(NULLIF(b.title, ''), CONCAT('账单#', b.bill_id)) AS name, b.amount AS value
+        SELECT COALESCE(NULLIF(b.title, ''), CONCAT('账单#', b.bill_id)) AS name, COALESCE(b.converted_amount, b.amount) AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -517,12 +517,12 @@
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')</if>
-        ORDER BY b.amount DESC, b.trade_time DESC
+        ORDER BY COALESCE(b.converted_amount, b.amount) DESC, b.trade_time DESC
         LIMIT #{query.topN}
     </select>
 
     <select id="getBillRank" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(NULLIF(b.title, ''), '账单#' || b.bill_id) AS name, b.amount AS value
+        SELECT COALESCE(NULLIF(b.title, ''), '账单#' || b.bill_id) AS name, COALESCE(b.converted_amount, b.amount) AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -530,13 +530,13 @@
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
-        ORDER BY b.amount DESC, b.trade_time DESC
+        ORDER BY COALESCE(b.converted_amount, b.amount) DESC, b.trade_time DESC
         LIMIT #{query.topN}
     </select>
 
     <!-- ==================== getCalendarHeatmap ==================== -->
     <select id="getCalendarHeatmap" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.HeatmapVo">
-        SELECT DATE(b.trade_time) AS date, COALESCE(SUM(b.amount), 0) AS amount, COUNT(1) AS count
+        SELECT DATE(b.trade_time) AS date, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS amount, COUNT(1) AS count
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -550,7 +550,7 @@
     </select>
 
     <select id="getCalendarHeatmap" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.HeatmapVo">
-        SELECT date(b.trade_time) AS date, COALESCE(SUM(b.amount), 0) AS amount, COUNT(1) AS count
+        SELECT date(b.trade_time) AS date, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS amount, COUNT(1) AS count
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -569,7 +569,7 @@
             SELECT a.account_id AS accountId,
                    a.account_name AS accountName,
                    a.account_type AS accountType,
-                   COALESCE(SUM(b.amount), 0) AS amount
+                   COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS amount
             FROM fortune_bill b
             INNER JOIN fortune_account a ON b.account_id = a.account_id AND a.deleted = 0
             WHERE b.deleted = 0
@@ -592,7 +592,7 @@
             SELECT a.account_id AS accountId,
                    a.account_name AS accountName,
                    a.account_type AS accountType,
-                   COALESCE(SUM(b.amount), 0) AS amount
+                   COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS amount
             FROM fortune_bill b
             INNER JOIN fortune_account a ON b.account_id = a.account_id AND a.deleted = 0
             WHERE b.deleted = 0
@@ -613,7 +613,7 @@
     <!-- ==================== getBillTypeDistribution ==================== -->
     <select id="getBillTypeDistribution" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.BillTypeDistributionVo">
         WITH type_amount AS (
-            SELECT b.bill_type AS billType, COALESCE(SUM(b.amount), 0) AS value
+            SELECT b.bill_type AS billType, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS value
             FROM fortune_bill b
             WHERE b.deleted = 0
               AND b.include = TRUE
@@ -632,7 +632,7 @@
 
     <select id="getBillTypeDistribution" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.BillTypeDistributionVo">
         WITH type_amount AS (
-            SELECT b.bill_type AS billType, COALESCE(SUM(b.amount), 0) AS value
+            SELECT b.bill_type AS billType, COALESCE(SUM(COALESCE(b.converted_amount, b.amount)), 0) AS value
             FROM fortune_bill b
             WHERE b.deleted = 0
               AND b.include = 1
@@ -650,7 +650,7 @@
     </select>
 
     <select id="getMaxSingleExpense" databaseId="mysql" resultType="java.math.BigDecimal">
-        SELECT COALESCE(MAX(b.amount), 0)
+        SELECT COALESCE(MAX(COALESCE(b.converted_amount, b.amount)), 0)
         FROM fortune_bill b
         WHERE b.deleted = 0 AND b.include = TRUE AND b.bill_type = 1
           <include refid="billIncludeBaseFilter"/>
@@ -659,7 +659,7 @@
     </select>
 
     <select id="getMaxSingleExpense" databaseId="sqlite" resultType="java.math.BigDecimal">
-        SELECT COALESCE(MAX(b.amount), 0)
+        SELECT COALESCE(MAX(COALESCE(b.converted_amount, b.amount)), 0)
         FROM fortune_bill b
         WHERE b.deleted = 0 AND b.include = 1 AND b.bill_type = 1
           <include refid="billIncludeBaseFilter"/>
