@@ -1,6 +1,8 @@
 package com.fortuneboot.service.fortune;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.fortuneboot.common.enums.fortune.AccountTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
@@ -90,14 +92,24 @@ public class FortuneAccountService {
         }
         fortuneAccountModel.loadModifyCommand(modifyCommand);
         fortuneAccountModel.checkAccountType();
+        // 显式置空 balance，防止全字段 updateById 将旧余额回写覆盖并发原子更新
+        fortuneAccountModel.setBalance(null);
         fortuneAccountModel.updateById();
     }
 
-    public void moveToRecycleBin(Long groupId, Long accountId) {
+    private <T> void updateAccountField(Long groupId, Long accountId,
+                                        SFunction<FortuneAccountEntity, T> column, T value) {
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
         fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setRecycleBin(Boolean.TRUE);
-        fortuneAccountModel.updateById();
+        LambdaUpdateWrapper<FortuneAccountEntity> wrapper = new LambdaUpdateWrapper<FortuneAccountEntity>()
+                .eq(FortuneAccountEntity::getAccountId, accountId)
+                .eq(FortuneAccountEntity::getGroupId, groupId)
+                .set(column, value);
+        fortuneAccountRepo.update(null, wrapper);
+    }
+
+    public void moveToRecycleBin(Long groupId, Long accountId) {
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getRecycleBin, Boolean.TRUE);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -113,94 +125,55 @@ public class FortuneAccountService {
     }
 
     public void putBack(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setRecycleBin(Boolean.FALSE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getRecycleBin, Boolean.FALSE);
     }
 
     public void canExpense(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanExpense(Boolean.TRUE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanExpense, Boolean.TRUE);
     }
 
     public void cannotExpense(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanExpense(Boolean.FALSE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanExpense, Boolean.FALSE);
     }
 
     public void canIncome(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanIncome(Boolean.TRUE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanIncome, Boolean.TRUE);
     }
 
     public void cannotIncome(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanIncome(Boolean.FALSE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanIncome, Boolean.FALSE);
     }
 
     public void canTransferOut(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanTransferOut(Boolean.TRUE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanTransferOut, Boolean.TRUE);
     }
 
     public void cannotTransferOut(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanTransferOut(Boolean.FALSE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanTransferOut, Boolean.FALSE);
     }
 
     public void canTransferIn(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanTransferIn(Boolean.TRUE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanTransferIn, Boolean.TRUE);
     }
 
     public void cannotTransferIn(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setCanTransferIn(Boolean.FALSE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getCanTransferIn, Boolean.FALSE);
     }
 
     public void includeAccount(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setInclude(Boolean.TRUE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getInclude, Boolean.TRUE);
     }
 
     public void excludeAccount(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setInclude(Boolean.FALSE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getInclude, Boolean.FALSE);
     }
 
     public void enable(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setEnable(Boolean.TRUE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getEnable, Boolean.TRUE);
     }
 
     public void disable(Long groupId, Long accountId) {
-        FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
-        fortuneAccountModel.checkGroupId(groupId);
-        fortuneAccountModel.setEnable(Boolean.FALSE);
-        fortuneAccountModel.updateById();
+        this.updateAccountField(groupId, accountId, FortuneAccountEntity::getEnable, Boolean.FALSE);
     }
 
     public List<FortunePieVo> getTotalAssets(Long groupId) {
@@ -476,12 +449,14 @@ public class FortuneAccountService {
     @Transactional(rollbackFor = Exception.class)
     public void balanceAdjust(FortuneAccountAdjustCommand adjustCommand) {
         FortuneBookModel bookModel = fortuneBookFactory.loadById(adjustCommand.getBookId());
+        if (adjustCommand.getAccountId() == null || fortuneAccountRepo.lockAccount(adjustCommand.getAccountId()) != 1) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, adjustCommand.getAccountId(), "账户");
+        }
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(adjustCommand.getAccountId());
         fortuneAccountModel.checkGroupId(bookModel.getGroupId());
         FortuneBillAddCommand fortuneBillAddCommand = fortuneAccountModel.loadAdjustCommand(adjustCommand);
         fortuneBillService.addAdjustBill(fortuneBillAddCommand);
-        fortuneAccountModel.setBalance(adjustCommand.getBalance());
-        fortuneAccountModel.updateById();
+        fortuneAccountModel.addBalanceAtomic(fortuneBillAddCommand.getAmount());
     }
 
 }

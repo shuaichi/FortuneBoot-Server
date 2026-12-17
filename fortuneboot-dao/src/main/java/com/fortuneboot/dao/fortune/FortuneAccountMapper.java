@@ -21,4 +21,10 @@ public interface FortuneAccountMapper extends BaseMapper<FortuneAccountEntity> {
 
     @Update("UPDATE fortune_account SET balance = balance + #{amount} WHERE account_id = #{accountId}")
     int addBalanceAtomic(@Param("accountId") Long accountId, @Param("amount") BigDecimal amount);
+
+    /**
+     * 双库兼容锁定账户记录，用于余额调整等强一致余额操作
+     */
+    @Update("UPDATE fortune_account SET account_id = account_id WHERE account_id = #{accountId} AND deleted = 0")
+    int lockAccount(@Param("accountId") Long accountId);
 }

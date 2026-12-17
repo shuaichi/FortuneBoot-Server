@@ -40,4 +40,6 @@ public interface FortuneAccountRepo extends IService<FortuneAccountEntity> {
      */
     void addBalanceAtomic(Long accountId, BigDecimal amount);
 
+    int lockAccount(Long accountId);
+
 }

@@ -51,4 +51,9 @@ public class FortuneAccountRepoImpl extends ServiceImpl<FortuneAccountMapper, Fo
         baseMapper.addBalanceAtomic(accountId, amount);
     }
 
+    @Override
+    public int lockAccount(Long accountId) {
+        return baseMapper.lockAccount(accountId);
+    }
+
 }
