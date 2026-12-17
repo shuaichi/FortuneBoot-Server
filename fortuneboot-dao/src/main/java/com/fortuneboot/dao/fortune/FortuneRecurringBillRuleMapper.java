@@ -2,6 +2,8 @@ package com.fortuneboot.dao.fortune;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Update;
 
 /**
  * 周期记账规则
@@ -10,4 +12,17 @@ import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
  * @date 2025/6/30 20:39
  **/
 public interface FortuneRecurringBillRuleMapper extends BaseMapper<FortuneRecurringBillRuleEntity> {
+
+    /**
+     * 条件原子递增执行次数并锁定规则行，防止并发重复入账或突破 max_executions
+     */
+    @Update("""
+            UPDATE fortune_recurring_bill_rule
+            SET executed_count = executed_count + 1
+            WHERE rule_id = #{ruleId}
+              AND deleted = 0
+              AND enable = 1
+              AND (max_executions IS NULL OR max_executions <= 0 OR executed_count < max_executions)
+            """)
+    int tryAcquireExecutionSlot(@Param("ruleId") Long ruleId);
 }

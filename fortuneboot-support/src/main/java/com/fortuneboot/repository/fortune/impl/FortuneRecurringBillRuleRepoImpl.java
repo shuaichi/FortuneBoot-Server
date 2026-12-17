@@ -25,4 +25,9 @@ public class FortuneRecurringBillRuleRepoImpl extends ServiceImpl<FortuneRecurri
         queryWrapper.eq(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE);
         return this.list(queryWrapper);
     }
+
+    @Override
+    public boolean tryAcquireExecutionSlot(Long ruleId) {
+        return baseMapper.tryAcquireExecutionSlot(ruleId) == 1;
+    }
 }

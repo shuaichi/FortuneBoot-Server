@@ -5,6 +5,7 @@ import com.fortuneboot.customize.recurringBillLog.RecurringBillLog;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
 import com.fortuneboot.factory.fortune.factory.FortuneRecurringBillRuleFactory;
 import com.fortuneboot.factory.fortune.model.FortuneRecurringBillRuleModel;
+import com.fortuneboot.repository.fortune.FortuneRecurringBillRuleRepo;
 import com.fortuneboot.service.fortune.FortuneBillService;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +27,7 @@ import java.util.Objects;
 public class FortuneRecurringBillExecutor {
 
     private final FortuneRecurringBillRuleFactory fortuneRecurringBillRuleFactory;
+    private final FortuneRecurringBillRuleRepo fortuneRecurringBillRuleRepo;
     private final FortuneBillService fortuneBillService;
     private final FortuneRecurringBillScheduleService scheduleService;
 
@@ -37,13 +39,19 @@ public class FortuneRecurringBillExecutor {
     public Long executeRecurringBill(Long ruleId, LocalDateTime executionTime) {
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
 
-        if (!rule.getEnable()) {
+        if (!Boolean.TRUE.equals(rule.getEnable())) {
             log.warn("规则已禁用，规则ID: {}", ruleId);
             return null;
         }
 
         // 检查执行条件
         if (!checkExecutionConditions(rule, executionTime)) {
+            return null;
+        }
+
+        // 原子占槽并递增 executed_count，避免并发重复建单或超过 maxExecutions
+        if (!fortuneRecurringBillRuleRepo.tryAcquireExecutionSlot(ruleId)) {
+            log.warn("规则未能获取执行名额（可能已禁用或达到最大次数），规则ID: {}", ruleId);
             return null;
         }
 
@@ -57,7 +65,7 @@ public class FortuneRecurringBillExecutor {
         // 执行记账逻辑
         Long billId = fortuneBillService.add(billRequest);
 
-        // 更新执行记录
+        // 更新执行时间记录（executedCount 已在占槽时原子递增）
         updateExecutionRecord(rule, executionTime);
 
         log.info("周期记账执行成功，规则ID: {}, 执行时间: {}", ruleId, executionTime);
@@ -95,15 +103,12 @@ public class FortuneRecurringBillExecutor {
      * 更新执行记录
      */
     private void updateExecutionRecord(FortuneRecurringBillRuleModel rule, LocalDateTime executionTime) {
-        rule.setExecutedCount(rule.getExecutedCount() + 1);
-        rule.setLastExecutedTime(executionTime);
-
-        // 计算下次执行时间
         LocalDateTime nextTime = scheduleService.calculateNextExecutionTime(rule.getCronExpression());
+        rule.setExecutedCount(null);
+        rule.setLastExecutedTime(executionTime);
         if (Objects.nonNull(nextTime)) {
             rule.setNextExecutionTime(nextTime);
         }
-
         rule.updateById();
     }
 

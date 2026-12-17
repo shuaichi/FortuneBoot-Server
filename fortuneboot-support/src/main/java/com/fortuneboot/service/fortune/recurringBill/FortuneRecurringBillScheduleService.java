@@ -105,12 +105,16 @@ public class FortuneRecurringBillScheduleService {
 
         JobDetail jobDetail = createJobDetail(jobName, rule.getRuleId());
 
-        // 计算startDate当天的第一次执行时间
-        LocalDateTime startDateTime = rule.getStartDate().atStartOfDay();
+        // 从 startDate 00:00:00 的前一秒开始计算，避免零点 cron 跳过 startDate 当天
+        LocalDateTime startDateTime = rule.getStartDate().atStartOfDay().minusSeconds(1);
         CronExpression cronExpr = new CronExpression(rule.getCronExpression());
         Date firstExecutionAfterStart = cronExpr.getNextValidTimeAfter(
                 Date.from(startDateTime.atZone(ZoneId.systemDefault()).toInstant())
         );
+        if (firstExecutionAfterStart == null) {
+            log.warn("规则在 startDate 之后无有效触发时间，跳过调度，规则ID: {}", rule.getRuleId());
+            return;
+        }
 
         Trigger trigger = TriggerBuilder.newTrigger()
                 .withIdentity(jobName + "_Trigger", GROUP_NAME)

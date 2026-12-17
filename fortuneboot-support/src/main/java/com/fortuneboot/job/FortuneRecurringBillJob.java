@@ -7,6 +7,7 @@ import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillService
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.Job;
+import org.quartz.DisallowConcurrentExecution;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.springframework.stereotype.Component;
@@ -19,6 +20,7 @@ import java.time.LocalDateTime;
  **/
 @Slf4j
 @Component
+@DisallowConcurrentExecution
 @AllArgsConstructor
 public class FortuneRecurringBillJob implements Job {
 

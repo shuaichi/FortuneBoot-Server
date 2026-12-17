@@ -17,4 +17,6 @@ public interface FortuneRecurringBillRuleRepo extends IService<FortuneRecurringB
      */
     List<FortuneRecurringBillRuleEntity> getAllEnable();
 
+    boolean tryAcquireExecutionSlot(Long ruleId);
+
 }

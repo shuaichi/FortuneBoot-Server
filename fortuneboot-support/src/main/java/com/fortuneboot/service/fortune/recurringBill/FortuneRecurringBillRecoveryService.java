@@ -102,8 +102,14 @@ public class FortuneRecurringBillRecoveryService {
                 }
             }
 
+            int maxCalculateLimit = 1000;
+            if (rule.getMaxExecutions() != null && rule.getMaxExecutions() > 0) {
+                long executed = Objects.requireNonNullElse(rule.getExecutedCount(), 0L);
+                long remaining = Math.max(0L, rule.getMaxExecutions() - executed);
+                maxCalculateLimit = (int) Math.min(maxCalculateLimit, remaining);
+            }
             LocalDateTime current = effectiveFrom;
-            while (current.isBefore(effectiveTo)) {
+            while (current.isBefore(effectiveTo) && missed.size() < maxCalculateLimit) {
                 Date nextTime = cronExpr.getNextValidTimeAfter(Date.from(current.atZone(ZoneId.systemDefault()).toInstant()));
                 if (Objects.isNull(nextTime)) {
                     break;
@@ -136,10 +142,12 @@ public class FortuneRecurringBillRecoveryService {
     private List<LocalDateTime> filterRecoveryExecutions(List<LocalDateTime> missed, RecoveryStrategyEnum strategy, Long maxCount) {
         if (Objects.equals(strategy, RecoveryStrategyEnum.FULL_RECOVERY)) {
             return missed;
-        } else if (Objects.equals(strategy, RecoveryStrategyEnum.RECENT_N_RECOVERY) && Objects.nonNull(maxCount)) {
+        } else if (Objects.equals(strategy, RecoveryStrategyEnum.RECENT_N_RECOVERY) && Objects.nonNull(maxCount) && maxCount > 0) {
             return missed.stream()
                     .sorted(Comparator.reverseOrder())
                     .limit(maxCount)
+                    // 截断最近 N 次后必须重新按时间升序执行，确保 lastExecutedTime 单调推进
+                    .sorted(Comparator.naturalOrder())
                     .collect(Collectors.toList());
         }
         return Collections.emptyList();

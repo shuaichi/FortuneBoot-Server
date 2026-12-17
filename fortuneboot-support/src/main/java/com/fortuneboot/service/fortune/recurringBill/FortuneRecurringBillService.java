@@ -66,7 +66,9 @@ public class FortuneRecurringBillService {
         rule.loadAddCommand(addCommand);
         rule.checkCronValid();
         rule.insert();
-        scheduleService.scheduleJob(rule);
+        if (Boolean.TRUE.equals(rule.getEnable())) {
+            scheduleService.scheduleJob(rule);
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -78,7 +80,11 @@ public class FortuneRecurringBillService {
         rule.loadModifyCommand(modifyCommand);
         rule.checkCronValid();
         rule.updateById();
-        scheduleService.scheduleJob(rule);
+        if (Boolean.TRUE.equals(rule.getEnable())) {
+            scheduleService.scheduleJob(rule);
+        } else {
+            scheduleService.deleteJob(rule.getRuleId());
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -120,10 +126,19 @@ public class FortuneRecurringBillService {
 
         for (FortuneRecurringBillRuleModel rule : rules) {
             try {
-                // 单条规则隔离：单条补偿失败不影响其余规则补偿与定时任务注册
-                recoveryService.performRecovery(rule);
-                updateRecoveryCheckTime(rule.getRuleId(), LocalDateTime.now());
-                scheduleService.scheduleJob(rule);
+                // 补偿与调度异常隔离：补偿失败不应阻断正常定时任务注册
+                try {
+                    recoveryService.performRecovery(rule);
+                    updateRecoveryCheckTime(rule.getRuleId(), LocalDateTime.now());
+                } catch (Exception recoveryEx) {
+                    log.error("周期记账补偿失败，仍继续尝试注册定时任务，规则ID: {}", rule.getRuleId(), recoveryEx);
+                }
+                FortuneRecurringBillRuleModel latest = fortuneRecurringBillRuleFactory.loadById(rule.getRuleId());
+                if (Boolean.TRUE.equals(latest.getEnable())) {
+                    scheduleService.scheduleJob(latest);
+                } else {
+                    scheduleService.deleteJob(latest.getRuleId());
+                }
                 successCount++;
             } catch (Exception e) {
                 log.error("初始化周期记账规则失败，规则ID: {}", rule.getRuleId(), e);
