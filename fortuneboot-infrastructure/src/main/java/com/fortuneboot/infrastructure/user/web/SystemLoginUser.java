@@ -1,6 +1,7 @@
 package com.fortuneboot.infrastructure.user.web;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fortuneboot.infrastructure.user.base.BaseLoginUser;
 import lombok.Data;
@@ -35,6 +36,11 @@ public class SystemLoginUser extends BaseLoginUser {
         this.username = username;
         this.password = password;
         this.roleInfo = roleInfo;
+    }
+
+    @JsonIgnore
+    public boolean isAdmin() {
+        return Boolean.TRUE.equals(this.isAdmin);
     }
 
     public Long getRoleId() {
