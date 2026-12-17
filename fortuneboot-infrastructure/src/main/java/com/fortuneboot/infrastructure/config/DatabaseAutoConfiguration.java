@@ -73,12 +73,21 @@ public class DatabaseAutoConfiguration {
             return reg;
         }
 
+        boolean statViewEnabled = Boolean.parseBoolean(
+                env.getProperty("spring.datasource.druid.statViewServlet.enabled", "false"));
+        String loginUsername = env.getProperty("spring.datasource.druid.statViewServlet.login-username", "");
+        String loginPassword = env.getProperty("spring.datasource.druid.statViewServlet.login-password", "");
+        if (!statViewEnabled || loginUsername.isBlank() || loginPassword.isBlank()) {
+            ServletRegistrationBean<StatViewServlet> reg = new ServletRegistrationBean<>();
+            reg.setServlet(new DruidUnavailableServlet());
+            reg.addUrlMappings("/druid/*");
+            log.info(">>> Druid StatViewServlet 未启用或未配置凭据，已禁用监控台");
+            return reg;
+        }
+
         ServletRegistrationBean<StatViewServlet> reg = new ServletRegistrationBean<>();
         reg.setServlet(new StatViewServlet());
         reg.addUrlMappings(env.getProperty("spring.datasource.druid.statViewServlet.url-pattern", "/druid/*"));
-
-        String loginUsername = env.getProperty("spring.datasource.druid.statViewServlet.login-username", "admin");
-        String loginPassword = env.getProperty("spring.datasource.druid.statViewServlet.login-password", "admin");
         reg.addInitParameter("loginUsername", loginUsername);
         reg.addInitParameter("loginPassword", loginPassword);
 

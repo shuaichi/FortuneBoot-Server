@@ -3,8 +3,8 @@ spring:
   datasource:
     druid:
       url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:fortune_boot}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&useSSL=true&serverTimezone=GMT%2B8
-      username: ${DB_USERNAME:root}
-      password: ${DB_PASSWORD:Jk9Lm2XqPvZt8N7e}
+      username: ${DB_USERNAME}
+      password: ${DB_PASSWORD}
       # 初始连接数
       initialSize: 5
       # 最小连接池数量
@@ -24,12 +24,13 @@ spring:
       testWhileIdle: true
       testOnBorrow: false
       testOnReturn: false
-      # Druid 监控控制台
+      # Druid 监控控制台（生产默认关闭，启用时必须显式提供非空凭据与 allow 白名单）
       statViewServlet:
+        enabled: ${DRUID_STAT_VIEW_ENABLED:false}
         url-pattern: /druid/*
-        # 控制台管理用户名和密码
-        login-username: ${DRUID_USERNAME:fortuneboot}
-        login-password: ${DRUID_PASSWORD:123456}
+        login-username: ${DRUID_USERNAME:}
+        login-password: ${DRUID_PASSWORD:}
+        allow: ${DRUID_ALLOW:127.0.0.1}
       # Druid 过滤器
       filter:
         stat:
@@ -39,7 +40,7 @@ spring:
           merge-sql: true
         wall:
           config:
-            multi-statement-allow: true
+            multi-statement-allow: false
 
 logging:
   file:
@@ -51,8 +52,8 @@ logging:
 
 springdoc:
   swagger-ui:
-    # ***注意*** 开启Swagger UI界面  **安全考虑的话生产环境需要关掉**
-    enabled: ${SWAGGER_ENABLE:true}
+    # 生产环境默认关闭 Swagger UI
+    enabled: ${SWAGGER_ENABLE:false}
     url: ${fortuneboot.api-prefix}/v3/api-docs
     config-url: ${fortuneboot.api-prefix}/v3/api-docs/swagger-config
 
@@ -64,3 +65,9 @@ fortuneboot:
   # 前端url请求转发前缀
   api-prefix: /prod-api
   demo-enabled: false
+  # 生产环境强制通过环境变量注入密钥，缺失时启动快速失败（请同步轮换历史泄露密钥）
+  rsaPrivateKey: ${RSA_PRIVATE_KEY}
+  rsaPublicKey: ${RSA_PUBLIC_KEY}
+
+token:
+  secret: ${TOKEN_SECRET}

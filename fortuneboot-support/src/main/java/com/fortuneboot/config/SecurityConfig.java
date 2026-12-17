@@ -153,13 +153,8 @@ public class SecurityConfig {
                         // 完全公开的接口，不管是否有token都可以访问
                         .requestMatchers("/getApiVersion").permitAll()
                         .requestMatchers("/getIcp").permitAll()
-                        // TODO this is danger.
-                        .requestMatchers("/swagger-ui.html").anonymous()
-                        .requestMatchers("/swagger-resources/**").anonymous()
-                        .requestMatchers("/webjars/**").anonymous()
-                        .requestMatchers("/*/api-docs", "/*/api-docs/swagger-config").anonymous()
-                        .requestMatchers("/**/api-docs.yaml").anonymous()
-                        .requestMatchers("/druid/**").anonymous()
+                        // Druid 监控台及接口文档不再匿名暴露
+                        .requestMatchers("/druid/**").authenticated()
                         // 除上面外的所有请求全部需要鉴权认证
                         .anyRequest().authenticated())
                 // 禁用 X-Frame-Options 响应头。下面是具体解释：
