@@ -2,6 +2,7 @@ package com.fortuneboot.service.fortune.recurringBill;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
@@ -178,6 +179,9 @@ public class FortuneRecurringBillService {
     private void validateBillRequestBookId(Long ruleBookId, FortuneBillAddCommand billRequest) {
         if (Objects.isNull(billRequest)) {
             return;
+        }
+        if (BillTypeEnum.isOrderManagedValue(billRequest.getBillType()) || Objects.nonNull(billRequest.getOrderId())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "周期记账不支持单据类流水");
         }
         if (Objects.isNull(billRequest.getBookId())) {
             billRequest.setBookId(ruleBookId);

@@ -196,13 +196,19 @@ public class FortuneIncludeService {
 
     public void exportReport(HttpServletResponse response, ReportExportQuery query) {
         query.setInclude(Boolean.TRUE);
+        BillCompareQuery compareQuery = toCompareQuery(query);
+        validateCompareRange(compareQuery);
+        LocalDate now = LocalDate.now();
+        DateRange exportRange = new DateRange(
+                Objects.requireNonNullElse(query.getStartDate(), now.withDayOfMonth(1)),
+                Objects.requireNonNullElse(query.getEndDate(), now));
         List<ReportExportRowVo> rows = new ArrayList<>();
-        BillStatisticsVo statistics = normalize(fortuneBillService.getBillStatistics(toFortuneBillQuery(query)));
+        BillStatisticsVo statistics = normalize(fortuneBillService.getBillStatistics(toFortuneBillQuery(query, exportRange)));
         rows.add(row("收支汇总", "收入", statistics.getIncome(), null, null, null));
         rows.add(row("收支汇总", "支出", null, statistics.getExpense(), null, null));
         rows.add(row("收支汇总", "结余", null, null, statistics.getSurplus(), null));
 
-        getBillCompare(toCompareQuery(query)).forEach(item -> {
+        getBillCompare(compareQuery).forEach(item -> {
             ReportExportRowVo row = row("收支对比", item.getName(), item.getIncome(), item.getExpense(), null, null);
             rows.add(row);
         });
@@ -418,6 +424,7 @@ public class FortuneIncludeService {
         billQuery.setTitle(query.getTitle());
         billQuery.setConfirm(query.getConfirm());
         billQuery.setInclude(Boolean.TRUE);
+        billQuery.setRecycleBin(Boolean.FALSE);
         billQuery.setTradeTimeStartTime(DAY_FORMATTER.format(range.startDate()));
         billQuery.setTradeTimeEndTime(DAY_FORMATTER.format(range.endDate()));
         return billQuery;

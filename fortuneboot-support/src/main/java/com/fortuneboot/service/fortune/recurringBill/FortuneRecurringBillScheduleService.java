@@ -116,12 +116,19 @@ public class FortuneRecurringBillScheduleService {
             return;
         }
 
+        Date endAt = rule.getEndDate() != null
+                ? Date.from(rule.getEndDate().atTime(23, 59, 59).atZone(ZoneId.systemDefault()).toInstant())
+                : null;
+        if (endAt != null && firstExecutionAfterStart.after(endAt)) {
+            log.info("规则在 [startDate, endDate] 区间内无有效触发时间，跳过调度，规则ID: {}", rule.getRuleId());
+            return;
+        }
+
         TriggerBuilder<CronTrigger> triggerBuilder = TriggerBuilder.newTrigger()
                 .withIdentity(jobName + "_Trigger", GROUP_NAME)
                 .startAt(firstExecutionAfterStart)
                 .withSchedule(CronScheduleBuilder.cronSchedule(rule.getCronExpression()));
-        if (rule.getEndDate() != null) {
-            Date endAt = Date.from(rule.getEndDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant());
+        if (endAt != null) {
             triggerBuilder.endAt(endAt);
         }
         Trigger trigger = triggerBuilder.build();
@@ -132,16 +139,25 @@ public class FortuneRecurringBillScheduleService {
     /**
      * 创建立即启动的任务
      */
-    private void createImmediateJob(FortuneRecurringBillRuleModel rule) throws SchedulerException {
+    private void createImmediateJob(FortuneRecurringBillRuleModel rule) throws SchedulerException, ParseException {
         String jobName = JOB_NAME_PREFIX + rule.getRuleId();
+
+        Date endAt = rule.getEndDate() != null
+                ? Date.from(rule.getEndDate().atTime(23, 59, 59).atZone(ZoneId.systemDefault()).toInstant())
+                : null;
+        CronExpression cronExpr = new CronExpression(rule.getCronExpression());
+        Date nextFire = cronExpr.getNextValidTimeAfter(new Date());
+        if (nextFire == null || (endAt != null && nextFire.after(endAt))) {
+            log.info("规则在结束日期前已无有效触发时间，跳过调度，规则ID: {}", rule.getRuleId());
+            return;
+        }
 
         JobDetail jobDetail = createJobDetail(jobName, rule.getRuleId());
 
         TriggerBuilder<CronTrigger> triggerBuilder = TriggerBuilder.newTrigger()
                 .withIdentity(jobName + "_Trigger", GROUP_NAME)
                 .withSchedule(CronScheduleBuilder.cronSchedule(rule.getCronExpression()));
-        if (rule.getEndDate() != null) {
-            Date endAt = Date.from(rule.getEndDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant());
+        if (endAt != null) {
             triggerBuilder.endAt(endAt);
         }
         Trigger trigger = triggerBuilder.build();

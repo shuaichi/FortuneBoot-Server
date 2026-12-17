@@ -156,6 +156,7 @@ public class LoginRest {
     }
 
     @Operation(summary = "检查用户名是否重复", description = "用于APP注册时检查用户名是否重复")
+    @RateLimit(key = "check_repeat:", time = 60, maxCount = 30, limitType = LimitType.IP)
     @PostMapping("/{userName}/checkRepeat")
     public ResponseDTO<Boolean> checkUserNameRepeat(@PathVariable String userName) {
         return ResponseDTO.ok(userApplicationService.checkRepeat(userName));
@@ -169,6 +170,7 @@ public class LoginRest {
     }
 
     @Operation(summary = "注册接口", description = "注册功能")
+    @RateLimit(key = "register:", time = 300, maxCount = 10, limitType = LimitType.IP)
     @PostMapping("/register")
     public ResponseDTO<Void> register(@Validated(AddValidation.class) @RequestBody AddUserCommand command) {
         // 校验是否允许注册

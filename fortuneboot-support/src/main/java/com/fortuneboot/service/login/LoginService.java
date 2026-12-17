@@ -70,8 +70,8 @@ public class LoginService {
         }
         // 用户验证
         Authentication authentication;
-        String decryptPassword = decryptPassword(loginCommand.getPassword());
         try {
+            String decryptPassword = decryptPassword(loginCommand.getPassword());
             // 该方法会去调用UserDetailsServiceImpl#loadUserByUsername  校验用户名和密码  认证鉴权
             authentication = authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(
                 loginCommand.getUsername(), decryptPassword));
@@ -153,15 +153,14 @@ public class LoginService {
      * @param captchaCodeKey 验证码对应的缓存key
      */
     public void validateCaptcha(String username, String captchaCode, String captchaCodeKey) {
-        String captcha = cacheService.captchaCache.getObjectOnlyInCacheById(captchaCodeKey);
-        cacheService.captchaCache.delete(captchaCodeKey);
+        String captcha = cacheService.captchaCache.getAndDelete(captchaCodeKey);
 
         if (captcha == null) {
             ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(username, LoginStatusEnum.LOGIN_FAIL,
                     ErrorCode.Business.LOGIN_CAPTCHA_CODE_EXPIRE.message()));
             throw new ApiException(ErrorCode.Business.LOGIN_CAPTCHA_CODE_EXPIRE);
         }
-        if (!captchaCode.equalsIgnoreCase(captcha)) {
+        if (StrUtil.isBlank(captchaCode) || !captchaCode.equalsIgnoreCase(captcha)) {
             ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(username, LoginStatusEnum.LOGIN_FAIL,
                     ErrorCode.Business.LOGIN_CAPTCHA_CODE_WRONG.message()));
             throw new ApiException(ErrorCode.Business.LOGIN_CAPTCHA_CODE_WRONG);

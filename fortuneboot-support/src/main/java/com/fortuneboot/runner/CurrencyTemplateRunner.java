@@ -23,7 +23,7 @@ public class CurrencyTemplateRunner implements ApplicationRunner {
         fortuneCurrencyService.loadCurrencyTemplate();
         // 初始化调度
         fortuneCurrencyService.scheduleDailyTask();
-        // 启动后立刻刷新一次汇率
-        fortuneCurrencyService.refreshCurrency();
+        // 启动后异步刷新一次汇率，避免外网抖动阻塞应用启动
+        fortuneCurrencyService.refreshCurrencyAsync();
     }
 }

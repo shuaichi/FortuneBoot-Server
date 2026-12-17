@@ -1,5 +1,6 @@
 package com.fortuneboot.service.fortune.recurringBill;
 
+import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.customize.recurringBillLog.RecurringBillLog;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
@@ -66,6 +67,16 @@ public class FortuneRecurringBillExecutor {
         // 解析账单参数并执行
         String billRequestJson = rule.getBillRequest();
         FortuneBillAddCommand billRequest = JacksonUtil.from(billRequestJson, FortuneBillAddCommand.class);
+        if (billRequest == null || BillTypeEnum.isOrderManagedValue(billRequest.getBillType()) || Objects.nonNull(billRequest.getOrderId())) {
+            log.error("周期记账规则包含不支持的单据类流水配置，自动停用规则，规则ID: {}", rule.getRuleId());
+            long rollbackCount = Math.max(0L, Objects.requireNonNullElse(rule.getExecutedCount(), 1L) - 1L);
+            fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                    .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
+                    .set(FortuneRecurringBillRuleEntity::getExecutedCount, rollbackCount)
+                    .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.FALSE));
+            scheduleService.deleteJob(rule.getRuleId());
+            return null;
+        }
         // 强制绑定规则所属账本，防止历史或异常规则跨账本/跨分组注入账单
         billRequest.setBookId(rule.getBookId());
         billRequest.setTradeTime(executionTime);

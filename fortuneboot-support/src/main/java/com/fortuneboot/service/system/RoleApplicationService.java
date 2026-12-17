@@ -138,6 +138,7 @@ public class RoleApplicationService {
         roleModel.checkRoleKeyUnique();
 
         roleModel.insert();
+        CacheCenter.roleCache.delete(roleModel.getRoleId());
     }
 
     public void deleteRoleByBulk(List<Long> roleIds) {

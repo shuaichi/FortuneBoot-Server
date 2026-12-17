@@ -1,6 +1,7 @@
 package com.fortuneboot.service.cache;
 
 import cn.hutool.extra.spring.SpringUtil;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.domain.entity.system.SysLoginTokenEntity;
 import com.fortuneboot.domain.entity.system.SysRoleEntity;
@@ -108,6 +109,28 @@ public class CacheService {
             loginTokenRepo.save(entity);
         } catch (Exception e) {
             log.error("持久化登录令牌失败, tokenKey: {}", tokenKey, e);
+        }
+    }
+
+    /**
+     * 原地刷新登录用户会话（仅当 DB 记录仍存在时更新，防止已失效会话被并发续期复活）
+     */
+    public void refreshLoginUser(String tokenKey, SystemLoginUser loginUser) {
+        if (tokenKey == null || loginUser == null) {
+            return;
+        }
+        try {
+            boolean updated = loginTokenRepo.update(null, new LambdaUpdateWrapper<SysLoginTokenEntity>()
+                    .eq(SysLoginTokenEntity::getTokenKey, tokenKey)
+                    .set(SysLoginTokenEntity::getLoginUserJson, JacksonUtil.to(loginUser))
+                    .set(SysLoginTokenEntity::getExpireTime, LocalDateTime.now().plusDays(30)));
+            if (updated) {
+                loginUserCache.set(tokenKey, loginUser);
+            } else {
+                loginUserCache.delete(tokenKey);
+            }
+        } catch (Exception e) {
+            log.error("刷新登录令牌失败, tokenKey: {}", tokenKey, e);
         }
     }
 

@@ -85,6 +85,9 @@ public class TokenService {
                 Claims claims = parseToken(token);
                 // 解析对应的权限以及用户信息
                 String uuid = (String) claims.get(Token.LOGIN_USER_KEY);
+                if (StrUtil.isBlank(uuid)) {
+                    throw new ApiException(ErrorCode.Client.INVALID_TOKEN);
+                }
                 SystemLoginUser loginUser = cacheService.loginUserCache.getObjectById(uuid);
 
                 // 如果 loginUser 为 null，说明缓存过期或用户登出
@@ -110,6 +113,8 @@ public class TokenService {
             } catch (io.jsonwebtoken.ExpiredJwtException expiredEx) {
                 log.warn("token expired.", expiredEx);
                 throw new ApiException(expiredEx, ErrorCode.Client.INVALID_TOKEN);
+            } catch (ApiException e) {
+                throw e;
             } catch (SignatureException | MalformedJwtException | UnsupportedJwtException |
                      IllegalArgumentException jwtException) {
                 log.error("parse token failed.", jwtException);
@@ -143,12 +148,17 @@ public class TokenService {
      * @param loginUser 登录用户
      */
     public void refreshToken(SystemLoginUser loginUser) {
-        long currentTime = System.currentTimeMillis();
-        Long refreshTime = loginUser.getAutoRefreshCacheTime();
-        if (currentTime > refreshTime) {
-            loginUser.setAutoRefreshCacheTime(currentTime + TimeUnit.MINUTES.toMillis(autoRefreshTime));
-            // 根据uuid将loginUser存入缓存
-            cacheService.saveLoginUser(loginUser.getCachedKey(), loginUser);
+        if (loginUser == null) {
+            return;
+        }
+        synchronized (loginUser) {
+            long currentTime = System.currentTimeMillis();
+            Long refreshTime = loginUser.getAutoRefreshCacheTime();
+            if (refreshTime == null || currentTime > refreshTime) {
+                loginUser.setAutoRefreshCacheTime(currentTime + TimeUnit.MINUTES.toMillis(autoRefreshTime));
+                // 仅原地刷新仍存在的会话记录，避免已登出/被强制下线的会话被重新写回复活
+                cacheService.refreshLoginUser(loginUser.getCachedKey(), loginUser);
+            }
         }
     }
 

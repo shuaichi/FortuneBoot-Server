@@ -77,8 +77,9 @@ public class SysProfileRest extends BaseController {
      */
     @Operation(summary = "重置个人密码")
     @AccessLog(title = "个人信息", businessType = BusinessTypeEnum.MODIFY, isSaveRequestData = false)
+    @RateLimit(key = "update_password:", time = 300, maxCount = 10, limitType = LimitType.SYSTEM_USER)
     @PutMapping("/password")
-    public ResponseDTO<Void> updatePassword(@RequestBody UpdateUserPasswordCommand command) {
+    public ResponseDTO<Void> updatePassword(@Validated @RequestBody UpdateUserPasswordCommand command) {
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
         command.setUserId(loginUser.getUserId());
         userApplicationService.updatePasswordBySelf(loginUser, command);

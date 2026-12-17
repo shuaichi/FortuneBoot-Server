@@ -21,6 +21,9 @@
             <when test="billTrendsQuery.timeGranularity == 4">
                 SELECT YEAR(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
+            <otherwise>
+                SELECT DATE(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+            </otherwise>
         </choose>
         FROM fortune_bill
         WHERE deleted = 0
@@ -62,6 +65,9 @@
             <when test="billTrendsQuery.timeGranularity == 4">
                 SELECT strftime('%Y', trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
             </when>
+            <otherwise>
+                SELECT date(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+            </otherwise>
         </choose>
         FROM fortune_bill
         WHERE deleted = 0
@@ -478,10 +484,10 @@
             <when test="query.granularity == 2">DATE_FORMAT(b.trade_time, '%Y-%m') AS period,</when>
             <otherwise>DATE_FORMAT(b.trade_time, '%Y') AS period,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN b.converted_amount ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN b.converted_amount ELSE 0 END), 0) AS expense,
-               SUM(CASE WHEN b.bill_type = 2 AND b.converted_amount IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
-               SUM(CASE WHEN b.bill_type = 1 AND b.converted_amount IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS expense,
+               SUM(CASE WHEN b.bill_type = 2 AND COALESCE(b.converted_amount, b.amount) IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
+               SUM(CASE WHEN b.bill_type = 1 AND COALESCE(b.converted_amount, b.amount) IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -500,10 +506,10 @@
             <when test="query.granularity == 2">strftime('%Y-%m', b.trade_time) AS period,</when>
             <otherwise>strftime('%Y', b.trade_time) AS period,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN b.converted_amount ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN b.converted_amount ELSE 0 END), 0) AS expense,
-               SUM(CASE WHEN b.bill_type = 2 AND b.converted_amount IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
-               SUM(CASE WHEN b.bill_type = 1 AND b.converted_amount IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS expense,
+               SUM(CASE WHEN b.bill_type = 2 AND COALESCE(b.converted_amount, b.amount) IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
+               SUM(CASE WHEN b.bill_type = 1 AND COALESCE(b.converted_amount, b.amount) IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1

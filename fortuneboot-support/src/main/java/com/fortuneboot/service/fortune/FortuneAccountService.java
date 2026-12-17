@@ -441,8 +441,15 @@ public class FortuneAccountService {
             return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         }
         String defaultCurrency = fortuneGroupFactory.loadById(groupId).getDefaultCurrency();
+        return convertToGroupCurrency(defaultCurrency, account, balance);
+    }
+
+    public BigDecimal convertToGroupCurrency(String groupDefaultCurrency, FortuneAccountEntity account, BigDecimal balance) {
+        if (balance == null) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
         List<CurrencyTemplateBo> rateList = applicationScopeBo.getCurrencyTemplateBoList();
-        return convertCurrency(balance, account.getCurrencyCode(), defaultCurrency, rateList)
+        return convertCurrency(balance, account.getCurrencyCode(), groupDefaultCurrency, rateList)
                 .setScale(2, RoundingMode.HALF_UP);
     }
 

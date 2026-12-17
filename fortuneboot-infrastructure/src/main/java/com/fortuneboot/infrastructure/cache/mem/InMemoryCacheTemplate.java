@@ -1,10 +1,7 @@
 package com.fortuneboot.infrastructure.cache.mem;
 
+import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
-import com.google.common.cache.CacheLoader;
-import com.google.common.cache.LoadingCache;
-import java.util.Optional;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 
@@ -19,7 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class InMemoryCacheTemplate<T> {
 
-    private final LoadingCache<String, Optional<T>> guavaCache;
+    private final Cache<String, T> guavaCache;
     private final String keyPrefix;
 
     public InMemoryCacheTemplate(String keyPrefix, int expiration, TimeUnit timeUnit) {
@@ -33,34 +30,36 @@ public class InMemoryCacheTemplate<T> {
                 .expireAfterWrite(expiration, timeUnit)
                 .concurrencyLevel(64)
                 .initialCapacity(128)
-                .build(new CacheLoader<>() {
-                    @Override
-                    public Optional<T> load(String cachedKey) {
-                        T cacheObject = getObjectFromDb(extractId(cachedKey));
-                        log.debug("load cache from db, key: {} , value: {}", cachedKey, cacheObject);
-                        return Optional.ofNullable(cacheObject);
-                    }
-                });
+                .build();
     }
 
     /**
-     * 从缓存中获取对象，如果获取不到则从 DB 层面获取
+     * 从缓存中获取对象，如果获取不到则从 DB 层面获取（不缓存 null，避免负缓存锁定新创建实体）
      */
     public T getObjectById(Object id) {
-        String cachedKey = generateKey(id);
-        try {
-            Optional<T> optional = guavaCache.get(cachedKey);
-            return optional.orElse(null);
-        } catch (ExecutionException e) {
-            log.error("从缓存中获取对象失败", e);
+        if (id == null) {
             return null;
         }
+        String cachedKey = generateKey(id);
+        T cached = guavaCache.getIfPresent(cachedKey);
+        if (cached != null) {
+            return cached;
+        }
+        T cacheObject = getObjectFromDb(id);
+        log.debug("load cache from db, key: {} , value: {}", cachedKey, cacheObject);
+        if (cacheObject != null) {
+            guavaCache.put(cachedKey, cacheObject);
+        }
+        return cacheObject;
     }
 
     /**
      * 仅从缓存获取对象，不回源 DB
      */
     public T getObjectOnlyInCacheById(Object id) {
+        if (id == null) {
+            return null;
+        }
         String cachedKey = generateKey(id);
         return getObjectOnlyInCacheByKey(cachedKey);
     }
@@ -69,22 +68,37 @@ public class InMemoryCacheTemplate<T> {
      * 通过完整 key 仅从缓存获取对象
      */
     public T getObjectOnlyInCacheByKey(String cachedKey) {
-        Optional<T> optional = guavaCache.getIfPresent(cachedKey);
-        return optional == null ? null : optional.orElse(null);
+        return cachedKey == null ? null : guavaCache.getIfPresent(cachedKey);
+    }
+
+    /**
+     * 原子读取并删除缓存项（适用于一次性验证码消费，避免并发重放）
+     */
+    public T getAndDelete(Object id) {
+        if (id == null) {
+            return null;
+        }
+        return guavaCache.asMap().remove(generateKey(id));
     }
 
     public void set(Object id, T obj) {
-        if (obj != null) {
-            guavaCache.put(generateKey(id), Optional.of(obj));
+        if (id != null && obj != null) {
+            guavaCache.put(generateKey(id), obj);
         }
     }
 
     public void delete(Object id) {
-        guavaCache.invalidate(generateKey(id));
+        if (id != null) {
+            guavaCache.invalidate(generateKey(id));
+        }
     }
 
     public void refresh(Object id) {
-        guavaCache.refresh(generateKey(id));
+        if (id == null) {
+            return;
+        }
+        delete(id);
+        getObjectById(id);
     }
 
     public String generateKey(Object id) {

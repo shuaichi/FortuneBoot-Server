@@ -72,7 +72,7 @@ public class FortuneIncludeRest {
     @Operation(summary = "统计收入折线图")
     @GetMapping("/getIncomeTrends")
     @PreAuthorize("@fortune.bookVisitorPermission(#billTrendsQuery.getBookId())")
-    public ResponseDTO<List<FortuneLineVo>> getIncomeTrends(BillTrendsQuery billTrendsQuery){
+    public ResponseDTO<List<FortuneLineVo>> getIncomeTrends(@Valid BillTrendsQuery billTrendsQuery){
         billTrendsQuery.setBillType(BillTypeEnum.INCOME.getValue());
         return ResponseDTO.ok(fortuneBillService.getIncomeTrends(billTrendsQuery));
     }
@@ -80,7 +80,7 @@ public class FortuneIncludeRest {
     @Operation(summary = "统计支出折线图")
     @GetMapping("/getExpenseTrends")
     @PreAuthorize("@fortune.bookVisitorPermission(#billTrendsQuery.getBookId())")
-    public ResponseDTO<List<FortuneLineVo>> getExpenseTrends(BillTrendsQuery billTrendsQuery){
+    public ResponseDTO<List<FortuneLineVo>> getExpenseTrends(@Valid BillTrendsQuery billTrendsQuery){
         billTrendsQuery.setBillType(BillTypeEnum.EXPENSE.getValue());
         return ResponseDTO.ok(fortuneBillService.getExpenseTrends(billTrendsQuery));
     }

@@ -907,6 +907,7 @@ public class FortuneBillService {
 
     public BillStatisticsVo getBillStatistics(FortuneBillQuery query) {
         query.setInclude(Boolean.TRUE);
+        query.setRecycleBin(Boolean.FALSE);
         BillStatisticsVo statistics = fortuneBillRepo.getBillStatistics(query);
         if (statistics == null) {
             statistics = new BillStatisticsVo();

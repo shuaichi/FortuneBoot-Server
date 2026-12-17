@@ -42,9 +42,13 @@ public class FortuneBalanceSnapshotJob {
         }
         try {
             if (!"mysql".equalsIgnoreCase(dbType)) {
-                log.info("开始重算账户余额每日快照");
-                fortuneBalanceSnapshotService.rebuildDailySnapshots();
-                log.info("账户余额每日快照重算完成");
+                try {
+                    log.info("开始重算账户余额每日快照");
+                    fortuneBalanceSnapshotService.rebuildDailySnapshots();
+                    log.info("账户余额每日快照重算完成");
+                } catch (Exception e) {
+                    log.error("账户余额每日快照重算失败", e);
+                }
                 return;
             }
             // MySQL GET_LOCK / RELEASE_LOCK 为会话级锁，必须固定在同一条 JDBC Connection 上加锁与释放

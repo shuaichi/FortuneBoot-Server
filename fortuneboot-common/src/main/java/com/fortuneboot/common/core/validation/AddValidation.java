@@ -1,4 +1,6 @@
 package com.fortuneboot.common.core.validation;
 
-public interface AddValidation {
+import jakarta.validation.groups.Default;
+
+public interface AddValidation extends Default {
 }

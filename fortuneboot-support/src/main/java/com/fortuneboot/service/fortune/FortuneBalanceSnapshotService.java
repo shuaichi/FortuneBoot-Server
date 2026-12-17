@@ -8,6 +8,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneBalanceSnapshotEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBillExtraEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneGroupEntity;
 import com.fortuneboot.repository.fortune.FortuneAccountRepo;
 import com.fortuneboot.repository.fortune.FortuneBalanceSnapshotRepo;
 import com.fortuneboot.repository.fortune.FortuneBillExtraRepo;
@@ -78,13 +79,20 @@ public class FortuneBalanceSnapshotService {
 
     @Transactional(rollbackFor = Exception.class)
     public void rebuildDailySnapshots(LocalDate anchorDate) {
-        List<Long> groupIds = fortuneGroupRepo.list().stream()
-                .map(entity -> entity.getGroupId())
-                .filter(Objects::nonNull)
+        List<FortuneGroupEntity> activeGroups = fortuneGroupRepo.list();
+        Map<Long, String> groupCurrencyMap = activeGroups.stream()
+                .filter(group -> group.getGroupId() != null)
+                .collect(Collectors.toMap(FortuneGroupEntity::getGroupId,
+                        group -> Objects.requireNonNullElse(group.getDefaultCurrency(), ""),
+                        (left, right) -> left));
+        List<Long> groupIds = groupCurrencyMap.keySet().stream()
                 .sorted()
                 .toList();
         groupIds.forEach(financeOrderScopeLock::lockGroup);
-        List<FortuneAccountEntity> accounts = listSnapshotAccounts();
+        // 仅纳入有效分组下的账户，避免孤儿账户（所属分组已软删）拖垮全量重算
+        List<FortuneAccountEntity> accounts = listSnapshotAccounts().stream()
+                .filter(account -> groupCurrencyMap.containsKey(account.getGroupId()))
+                .toList();
         if (accounts.isEmpty()) {
             fortuneBalanceSnapshotRepo.removeAllSnapshots();
             log.info("账户余额每日快照重算完成：无可纳入快照的账户，已清空旧快照，锚点日期: {}", anchorDate);
@@ -103,7 +111,7 @@ public class FortuneBalanceSnapshotService {
         fortuneBalanceSnapshotRepo.removeAllSnapshots();
         long snapshotCount = 0L;
         for (LocalDate date = anchorDate; !date.isBefore(startDate); date = date.minusDays(1)) {
-            List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(date, accounts, balanceMap, bookMap);
+            List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(date, accounts, balanceMap, bookMap, groupCurrencyMap);
             if (!snapshots.isEmpty()) {
                 fortuneBalanceSnapshotRepo.saveBatch(snapshots, SNAPSHOT_BATCH_SIZE);
                 snapshotCount += snapshots.size();
@@ -129,12 +137,24 @@ public class FortuneBalanceSnapshotService {
         if (targetAccounts.isEmpty()) {
             return;
         }
-        Set<Long> groupIds = targetAccounts.stream()
+        List<Long> sortedGroupIds = targetAccounts.stream()
                 .map(FortuneAccountEntity::getGroupId)
-                .collect(Collectors.toSet());
-        List<FortuneAccountEntity> groupAccounts = listSnapshotAccounts().stream()
-                .filter(account -> groupIds.contains(account.getGroupId()))
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
                 .toList();
+        sortedGroupIds.forEach(financeOrderScopeLock::lockGroup);
+        Map<Long, String> groupCurrencyMap = fortuneGroupRepo.listByIds(sortedGroupIds).stream()
+                .filter(group -> group.getGroupId() != null)
+                .collect(Collectors.toMap(FortuneGroupEntity::getGroupId,
+                        group -> Objects.requireNonNullElse(group.getDefaultCurrency(), ""),
+                        (left, right) -> left));
+        List<FortuneAccountEntity> groupAccounts = listSnapshotAccounts().stream()
+                .filter(account -> groupCurrencyMap.containsKey(account.getGroupId()))
+                .toList();
+        if (groupAccounts.isEmpty()) {
+            return;
+        }
         LocalDate rebuildStartDate = maxDate(startDate, anchorDate.minusYears(REBUILD_YEARS));
         ChangeLoadResult changeLoadResult = loadChanges(anchorDate, rebuildStartDate,
                 groupAccounts.stream().map(FortuneAccountEntity::getAccountId).toList());
@@ -150,7 +170,7 @@ public class FortuneBalanceSnapshotService {
                 groupAccountIds, rebuildStartDate, anchorDate);
         for (LocalDate date = anchorDate; !date.isBefore(rebuildStartDate); date = date.minusDays(1)) {
             List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(
-                    date, groupAccounts, balanceMap, bookMap);
+                    date, groupAccounts, balanceMap, bookMap, groupCurrencyMap);
             if (!snapshots.isEmpty()) {
                 fortuneBalanceSnapshotRepo.saveBatch(snapshots, SNAPSHOT_BATCH_SIZE);
             }
@@ -177,6 +197,12 @@ public class FortuneBalanceSnapshotService {
         FortuneAccountService fortuneAccountService = fortuneAccountServiceProvider.getIfAvailable();
         return fortuneAccountService == null ? balance
                 : fortuneAccountService.convertToGroupCurrency(groupId, account, balance);
+    }
+
+    private BigDecimal convertToGroupCurrency(String groupDefaultCurrency, FortuneAccountEntity account, BigDecimal balance) {
+        FortuneAccountService fortuneAccountService = fortuneAccountServiceProvider.getIfAvailable();
+        return fortuneAccountService == null ? balance
+                : fortuneAccountService.convertToGroupCurrency(groupDefaultCurrency, account, balance);
     }
 
     private ChangeLoadResult loadAllChanges(LocalDate anchorDate, LocalDate windowStartDate) {
@@ -270,12 +296,14 @@ public class FortuneBalanceSnapshotService {
     private List<FortuneBalanceSnapshotEntity> buildSnapshots(LocalDate snapshotDate,
                                                               List<FortuneAccountEntity> accounts,
                                                               Map<Long, BigDecimal> balanceMap,
-                                                              Map<Long, FortuneBookEntity> bookMap) {
+                                                              Map<Long, FortuneBookEntity> bookMap,
+                                                              Map<Long, String> groupCurrencyMap) {
         List<FortuneBalanceSnapshotEntity> snapshots = new ArrayList<>();
         for (Map.Entry<Long, List<FortuneAccountEntity>> entry : accounts.stream()
                 .collect(Collectors.groupingBy(FortuneAccountEntity::getGroupId, TreeMap::new, Collectors.toList()))
                 .entrySet()) {
             Long groupId = entry.getKey();
+            String groupDefaultCurrency = groupCurrencyMap.get(groupId);
             BigDecimal totalAssets = BigDecimal.ZERO;
             BigDecimal totalLiabilities = BigDecimal.ZERO;
             List<FortuneBalanceSnapshotEntity> groupSnapshots = new ArrayList<>();
@@ -284,7 +312,7 @@ public class FortuneBalanceSnapshotService {
                     continue;
                 }
                 BigDecimal balance = balanceMap.getOrDefault(account.getAccountId(), BigDecimal.ZERO);
-                BigDecimal converted = convertToGroupCurrency(groupId, account, balance);
+                BigDecimal converted = convertToGroupCurrency(groupDefaultCurrency, account, balance);
                 if (converted.compareTo(BigDecimal.ZERO) >= 0) {
                     totalAssets = totalAssets.add(converted);
                 } else {

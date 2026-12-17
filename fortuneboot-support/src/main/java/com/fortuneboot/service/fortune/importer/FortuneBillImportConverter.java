@@ -272,7 +272,13 @@ public class FortuneBillImportConverter {
             extra.setAmount(parsePositiveAmount(row, parts[1], "附加费用金额"));
             extra.setAccountSide(parts.length > 2 && StringUtils.isNotBlank(parts[2]) ? parseAccountSide(row, parts[2]) : BillExtraAccountSideEnum.FROM.getValue());
             if (parts.length > 3 && StringUtils.isNotBlank(parts[3])) {
-                FortuneCategoryEntity category = context.getCategory(command.getBillType(), StringUtils.trim(parts[3]));
+                Integer categoryLookupBillType = command.getBillType();
+                if (Objects.equals(categoryLookupBillType, BillTypeEnum.TRANSFER.getValue())) {
+                    categoryLookupBillType = Objects.equals(extra.getExtraType(), BillExtraTypeEnum.DISCOUNT.getValue())
+                            ? BillTypeEnum.INCOME.getValue()
+                            : BillTypeEnum.EXPENSE.getValue();
+                }
+                FortuneCategoryEntity category = context.getCategory(categoryLookupBillType, StringUtils.trim(parts[3]));
                 if (Objects.isNull(category)) {
                     row.addError("第" + row.getRowNum() + "行：附加费用分类【" + StringUtils.trim(parts[3]) + "】不存在或未启用");
                 } else {

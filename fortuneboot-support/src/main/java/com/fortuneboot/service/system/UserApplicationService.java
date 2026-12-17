@@ -255,6 +255,7 @@ public class UserApplicationService {
 
         // 3. 新增用户入库
         model.insert();
+        CacheCenter.userCache.delete(model.getUserId());
 
         // 4. 发布用户注册成功事件
         // 注意：此处不会阻塞，真实的异步逻辑会在当前事务 commit 之后，由我们的自定义线程池接管执行
@@ -292,11 +293,13 @@ public class UserApplicationService {
         cacheService.removeLoginUserByUserId(model.getUserId());
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void deleteUsers(SystemLoginUser loginUser, BulkOperationCommand<Long> command) {
         for (Long id : command.getIds()) {
             UserModel userModel = userModelFactory.loadById(id);
             userModel.checkCanBeDelete(loginUser);
             userModel.deleteById();
+            CacheCenter.userCache.delete(id);
             // 用户被删除，同步清除其登录会话
             cacheService.removeLoginUserByUserId(id);
         }

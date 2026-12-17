@@ -20,10 +20,10 @@ public class ApplicationScopeBo {
     /**
      * 账本模板
      */
-    private List<BookTemplateBo> bookTemplateBoList;
+    private volatile List<BookTemplateBo> bookTemplateBoList;
 
     /**
      * 货币模板
      */
-    private List<CurrencyTemplateBo> currencyTemplateBoList;
+    private volatile List<CurrencyTemplateBo> currencyTemplateBoList;
 }

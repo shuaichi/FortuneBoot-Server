@@ -16,18 +16,21 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 汇率服务类.
@@ -46,6 +49,8 @@ public class FortuneCurrencyService {
     private final TaskScheduler taskScheduler;
 
     private ScheduledFuture<?> scheduledFuture;
+
+    private final AtomicBoolean refreshing = new AtomicBoolean(false);
 
     /**
      * 初始化货币
@@ -72,30 +77,64 @@ public class FortuneCurrencyService {
 
 
     /**
+     * 异步触发汇率刷新（避免应用启动阶段被外网请求阻塞）
+     */
+    public void refreshCurrencyAsync() {
+        taskScheduler.schedule(this::refreshCurrency, Instant.now());
+    }
+
+    /**
      * 刷新汇率
      */
     public void refreshCurrency() {
+        if (!refreshing.compareAndSet(false, true)) {
+            log.info("汇率正在刷新中，跳过重复触发");
+            return;
+        }
         try {
+            SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+            requestFactory.setConnectTimeout(Duration.ofSeconds(5));
+            requestFactory.setReadTimeout(Duration.ofSeconds(10));
             // 刷新汇率
             String res = RestClient.builder()
+                    .requestFactory(requestFactory)
                     .baseUrl("https://api.exchangerate-api.com")
                     .build()
                     .get()
                     .uri("/v4/latest/USD")
                     .retrieve()
                     .body(String.class);
+            if (StringUtils.isBlank(res)) {
+                log.warn("汇率接口返回空响应，跳过本次刷新");
+                return;
+            }
             ObjectMapper mapper = new ObjectMapper();
             JsonNode root = mapper.readTree(res);
-            JsonNode rates = root.get("rates");
+            JsonNode rates = root != null ? root.get("rates") : null;
+            if (rates == null || !rates.isObject()) {
+                log.warn("汇率接口返回格式异常（缺少 rates 对象），跳过本次刷新");
+                return;
+            }
             Map<String, BigDecimal> rateMap = new HashMap<>();
-            // 转成map
+            // 转成map，过滤非数字或 <= 0 的非法汇率
             rates.properties().forEach(property -> {
                 String key = property.getKey();
                 JsonNode valueNode = property.getValue();
-                BigDecimal value = valueNode.decimalValue();
-                rateMap.put(key, value);
+                if (valueNode != null && valueNode.isNumber()) {
+                    BigDecimal value = valueNode.decimalValue();
+                    if (value != null && value.compareTo(BigDecimal.ZERO) > 0) {
+                        rateMap.put(key, value);
+                    }
+                }
             });
+            if (rateMap.isEmpty()) {
+                log.warn("汇率接口未返回任何有效正数汇率，跳过本次刷新");
+                return;
+            }
             List<CurrencyTemplateBo> currentList = applicationScopeBo.getCurrencyTemplateBoList();
+            if (CollectionUtils.isEmpty(currentList)) {
+                return;
+            }
             // 构建新的不可变快照列表并整体替换，避免并发读期间原地修改共享对象
             List<CurrencyTemplateBo> refreshedList = currentList.stream().map(item -> {
                 CurrencyTemplateBo copy = new CurrencyTemplateBo();
@@ -105,12 +144,14 @@ public class FortuneCurrencyService {
                 copy.setRate(updatedRate != null ? updatedRate : item.getRate());
                 return copy;
             }).toList();
-            applicationScopeBo.setCurrencyTemplateBoList(refreshedList);
-            // 持久化到数据库
+            // 先持久化到数据库，成功后再切换内存快照，避免 DB 失败导致内存与库不一致
             List<FortuneCurrencyEntity> list = refreshedList.stream().map(FortuneCurrencyEntity::new).toList();
             fortuneCurrencyRepo.saveOrUpdateBatch(list);
+            applicationScopeBo.setCurrencyTemplateBoList(refreshedList);
         } catch (Exception e) {
             log.error("刷新汇率失败: {}", e.getMessage(), e);
+        } finally {
+            refreshing.set(false);
         }
     }
 

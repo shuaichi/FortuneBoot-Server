@@ -49,9 +49,12 @@ class FortuneBillImportContextLoader {
                 .collect(Collectors.toMap(FortuneFinanceOrderEntity::getOrderId, Function.identity())));
         for (Integer billType : SUPPORTED_BILL_TYPES) {
             String billTypeName = BillTypeEnum.getDescByValue(billType);
-            context.putCategories(billType, toUniqueMap(
-                    fortuneCategoryRepo.getEnableCategoryList(bookModel.getBookId(), categoryType(billType)),
-                    FortuneCategoryEntity::getCategoryName, billTypeName + "分类"));
+            Integer resolvedCategoryType = categoryType(billType);
+            if (Objects.nonNull(resolvedCategoryType)) {
+                context.putCategories(billType, toUniqueMap(
+                        fortuneCategoryRepo.getEnableCategoryList(bookModel.getBookId(), resolvedCategoryType),
+                        FortuneCategoryEntity::getCategoryName, billTypeName + "分类"));
+            }
             context.putTags(billType, toUniqueMap(fortuneTagRepo.getEnableTagList(bookModel.getBookId(), billType), FortuneTagEntity::getTagName, billTypeName + "标签"));
             context.putPayees(billType, toUniqueMap(fortunePayeeRepo.getEnablePayeeList(bookModel.getBookId(), billType), FortunePayeeEntity::getPayeeName, billTypeName + "交易对象"));
         }

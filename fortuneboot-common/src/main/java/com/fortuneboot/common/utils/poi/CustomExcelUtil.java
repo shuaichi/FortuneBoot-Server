@@ -18,7 +18,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 自定义Excel 导入导出工具
@@ -27,6 +30,8 @@ import java.util.List;
  */
 @Slf4j
 public class CustomExcelUtil {
+
+    private static final int DEFAULT_MAX_IMPORT_ROWS = 10000;
 
     private CustomExcelUtil() {
     }
@@ -41,7 +46,7 @@ public class CustomExcelUtil {
 
     public static <T> List<T> readFromRequest(Class<T> clazz, MultipartFile file) {
         try {
-            return readFromInputStream(clazz, file.getInputStream());
+            return readFromInputStream(clazz, file.getInputStream(), DEFAULT_MAX_IMPORT_ROWS);
         } catch (IOException e) {
             // 注意如果是捕获到的错误 一定要放进ApiException当中
             throw new ApiException(e, Internal.EXCEL_PROCESS_ERROR, e.getMessage());
@@ -62,67 +67,101 @@ public class CustomExcelUtil {
     }
 
     public static <T> void writeToOutputStream(List<T> list, Class<T> clazz, OutputStream outputStream) {
+        // 通过工具类创建writer，使用 try-with-resources 避免工作簿内存泄漏
+        try (ExcelWriter writer = ExcelUtil.getWriter(true)) {
+            ExcelSheet sheetAnno = clazz.getAnnotation(ExcelSheet.class);
 
-        // 通过工具类创建writer
-        ExcelWriter writer = ExcelUtil.getWriter(true);
-
-        ExcelSheet sheetAnno = clazz.getAnnotation(ExcelSheet.class);
-
-        if (sheetAnno != null) {
-            // 默认的sheetName是 sheet1
-            writer.renameSheet(sheetAnno.name());
-        }
-
-        Field[] fields = clazz.getDeclaredFields();
-
-        //自定义标题别名
-        for (Field field : fields) {
-            ExcelColumn annotation = field.getAnnotation(ExcelColumn.class);
-            if (annotation != null) {
-                writer.addHeaderAlias(field.getName(), annotation.name());
+            if (sheetAnno != null) {
+                // 默认的sheetName是 sheet1
+                writer.renameSheet(sheetAnno.name());
             }
+
+            Field[] fields = clazz.getDeclaredFields();
+            List<Field> aliasedFields = new ArrayList<>();
+
+            //自定义标题别名
+            for (Field field : fields) {
+                ExcelColumn annotation = field.getAnnotation(ExcelColumn.class);
+                if (annotation != null) {
+                    writer.addHeaderAlias(field.getName(), annotation.name());
+                    field.setAccessible(true);
+                    aliasedFields.add(field);
+                }
+            }
+
+            // 默认的，未添加alias的属性也会写出，如果想只写出加了别名的字段，可以调用此方法排除之
+            writer.setOnlyAlias(true);
+
+            // 对字符串单元格进行公式注入防护（不修改调用方原始对象）
+            List<Map<String, Object>> sanitizedRows = new ArrayList<>();
+            if (list != null) {
+                for (T item : list) {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    for (Field field : aliasedFields) {
+                        Object value;
+                        try {
+                            value = field.get(item);
+                        } catch (IllegalAccessException e) {
+                            throw new ApiException(e, Internal.EXCEL_PROCESS_ERROR, e.getMessage());
+                        }
+                        if (value instanceof String str) {
+                            value = sanitizeFormulaCell(str);
+                        }
+                        row.put(field.getName(), value);
+                    }
+                    sanitizedRows.add(row);
+                }
+            }
+
+            writer.write(sanitizedRows, true);
+            writer.flush(outputStream, true);
         }
-
-        // 默认的，未添加alias的属性也会写出，如果想只写出加了别名的字段，可以调用此方法排除之
-        writer.setOnlyAlias(true);
-
-        // 合并单元格后的标题行，使用默认标题样式
-        // writer.merge(4, "一班成绩单"); 一次性写出内容，使用默认样式，强制输出标题
-        writer.write(list, true);
-        writer.flush(outputStream, true);
     }
 
-
+    private static String sanitizeFormulaCell(String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        char first = value.charAt(0);
+        if (first == '=' || first == '+' || first == '@' || first == '	' || first == '') {
+            return "'" + value;
+        }
+        if (first == '-' && !value.matches("^-\d+(\.\d+)?$")) {
+            return "'" + value;
+        }
+        return value;
+    }
 
     public static <T> List<T> readFromInputStream(Class<T> clazz, InputStream inputStream) {
-        return readFromInputStream(clazz, inputStream, 0);
+        return readFromInputStream(clazz, inputStream, DEFAULT_MAX_IMPORT_ROWS);
     }
 
     public static <T> List<T> readFromInputStream(Class<T> clazz, InputStream inputStream, int maxRows) {
-        ZipSecureFile.setMinInflateRatio(0.01d);
-        ZipSecureFile.setMaxEntrySize(100 * 1024 * 1024L);
-        ExcelReader reader = ExcelUtil.getReader(inputStream);
-        if (maxRows > 0 && reader.getRowCount() - 1 > maxRows) {
-            throw new ApiException(Internal.EXCEL_PROCESS_ERROR, "导入数据不能超过" + maxRows + "行");
-        }
-        // 去除掉excel中的html标签语言  避免xss攻击
-        reader.setCellEditor(new TrimXssEditor());
-
-        Field[] fields = clazz.getDeclaredFields();
-
-        //自定义标题别名
-        for (Field field : fields) {
-            ExcelColumn annotation = field.getAnnotation(ExcelColumn.class);
-            if (annotation != null) {
-                reader.addHeaderAlias(annotation.name(), field.getName());
-                String simpleHeaderName = annotation.name().replaceFirst("[（(].*$", "");
-                reader.addHeaderAlias(simpleHeaderName, field.getName());
-                String legacyHeaderName = annotation.name().replace("/true/false/1/0", "");
-                reader.addHeaderAlias(legacyHeaderName, field.getName());
+        ZipSecureFile.setMinInflateRatio(0.02d);
+        ZipSecureFile.setMaxEntrySize(16 * 1024 * 1024L);
+        try (ExcelReader reader = ExcelUtil.getReader(inputStream)) {
+            if (maxRows > 0 && reader.getRowCount() - 1 > maxRows) {
+                throw new ApiException(Internal.EXCEL_PROCESS_ERROR, "导入数据不能超过" + maxRows + "行");
             }
-        }
+            // 去除掉excel中的html标签语言  避免xss攻击
+            reader.setCellEditor(new TrimXssEditor());
 
-        return reader.read(0, 1, clazz);
+            Field[] fields = clazz.getDeclaredFields();
+
+            //自定义标题别名
+            for (Field field : fields) {
+                ExcelColumn annotation = field.getAnnotation(ExcelColumn.class);
+                if (annotation != null) {
+                    reader.addHeaderAlias(annotation.name(), field.getName());
+                    String simpleHeaderName = annotation.name().replaceFirst("[（(].*$", "");
+                    reader.addHeaderAlias(simpleHeaderName, field.getName());
+                    String legacyHeaderName = annotation.name().replace("/true/false/1/0", "");
+                    reader.addHeaderAlias(legacyHeaderName, field.getName());
+                }
+            }
+
+            return reader.read(0, 1, clazz);
+        }
     }
 
 
