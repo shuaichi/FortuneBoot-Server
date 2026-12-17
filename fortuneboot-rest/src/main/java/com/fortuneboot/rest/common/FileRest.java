@@ -26,6 +26,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -46,6 +48,7 @@ public class FileRest {
      * @param fileName 文件名称
      */
     @Operation(summary = "下载文件")
+    @PreAuthorize("@permission.has('*:*:*')")
     @GetMapping("/download")
     public ResponseEntity<byte[]> fileDownload(String fileName, HttpServletResponse response) {
         try {
@@ -72,6 +75,7 @@ public class FileRest {
      * 通用上传请求（单个）
      */
     @Operation(summary = "单个上传文件")
+    @RateLimit(key = "file_upload:", time = 60, maxCount = 30, limitType = RateLimit.LimitType.SYSTEM_USER)
     @PostMapping("/upload")
     public ResponseDTO<UploadDTO> uploadFile(MultipartFile file) {
         if (file == null) {
@@ -100,6 +104,7 @@ public class FileRest {
      * 通用上传请求（多个）
      */
     @Operation(summary = "多个上传文件")
+    @RateLimit(key = "file_uploads:", time = 60, maxCount = 15, limitType = RateLimit.LimitType.SYSTEM_USER)
     @PostMapping("/uploads")
     public ResponseDTO<List<UploadDTO>> uploadFiles(List<MultipartFile> files) {
         if (CollUtil.isEmpty(files)) {

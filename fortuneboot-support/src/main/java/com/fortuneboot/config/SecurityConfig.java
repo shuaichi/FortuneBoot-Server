@@ -147,9 +147,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico",
                                 "/*.html", "/**/*.html", "/**/*.css", "/**/*.js", "/**/*.json",
                                 "/assets/**", "/static/**",
-                                "/**/*.png", "/**/*.jpg", "/**/*.gif", "/**/*.svg",
                                 "/**/*.ico", "/**/*.woff", "/**/*.woff2", "/**/*.ttf", "/**/*.eot",
-                          "/profile/avatar/**").permitAll()
+                                "/profile/avatar/**").permitAll()
                         // 完全公开的接口，不管是否有token都可以访问
                         .requestMatchers("/getApiVersion").permitAll()
                         .requestMatchers("/getIcp").permitAll()

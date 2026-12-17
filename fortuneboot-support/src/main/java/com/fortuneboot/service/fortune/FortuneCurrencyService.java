@@ -95,16 +95,19 @@ public class FortuneCurrencyService {
                 BigDecimal value = valueNode.decimalValue();
                 rateMap.put(key, value);
             });
-            List<CurrencyTemplateBo> currencyTemplateBoList = applicationScopeBo.getCurrencyTemplateBoList();
-            // 刷新内存中数据
-            rateMap.forEach((key, value) -> {
-                Optional<CurrencyTemplateBo> currencyTemplateOptional = currencyTemplateBoList.stream()
-                        .filter(user -> user.getCurrencyName().equals(key))
-                        .findFirst();
-                currencyTemplateOptional.ifPresent(currencyTemplateBo -> currencyTemplateBo.setRate(value));
-            });
+            List<CurrencyTemplateBo> currentList = applicationScopeBo.getCurrencyTemplateBoList();
+            // 构建新的不可变快照列表并整体替换，避免并发读期间原地修改共享对象
+            List<CurrencyTemplateBo> refreshedList = currentList.stream().map(item -> {
+                CurrencyTemplateBo copy = new CurrencyTemplateBo();
+                copy.setCurrencyId(item.getCurrencyId());
+                copy.setCurrencyName(item.getCurrencyName());
+                BigDecimal updatedRate = rateMap.get(item.getCurrencyName());
+                copy.setRate(updatedRate != null ? updatedRate : item.getRate());
+                return copy;
+            }).toList();
+            applicationScopeBo.setCurrencyTemplateBoList(refreshedList);
             // 持久化到数据库
-            List<FortuneCurrencyEntity> list = currencyTemplateBoList.stream().map(FortuneCurrencyEntity::new ).toList();
+            List<FortuneCurrencyEntity> list = refreshedList.stream().map(FortuneCurrencyEntity::new).toList();
             fortuneCurrencyRepo.saveOrUpdateBatch(list);
         } catch (Exception e) {
             log.error("刷新汇率失败: {}", e.getMessage(), e);
@@ -186,8 +189,12 @@ public class FortuneCurrencyService {
 
     private CurrencyTemplateBo createAdjustedCurrency(CurrencyTemplateBo original, BigDecimal baseRate) {
         CurrencyTemplateBo adjustedCurrency = new CurrencyTemplateBo();
+        adjustedCurrency.setCurrencyId(original.getCurrencyId());
         adjustedCurrency.setCurrencyName(original.getCurrencyName());
-        // 复制其他必要属性（根据实际类结构补充）
+        if (baseRate == null || baseRate.compareTo(BigDecimal.ZERO) <= 0 || original.getRate() == null) {
+            adjustedCurrency.setRate(original.getRate());
+            return adjustedCurrency;
+        }
         BigDecimal newRate = original.getRate().divide(baseRate, 6, RoundingMode.HALF_UP);
         adjustedCurrency.setRate(newRate);
         return adjustedCurrency;

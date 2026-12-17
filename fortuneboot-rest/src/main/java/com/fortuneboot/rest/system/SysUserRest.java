@@ -97,7 +97,7 @@ public class SysUserRest extends BaseController {
      * 根据用户编号获取详细信息
      */
     @Operation(summary = "用户详情")
-    @PreAuthorize("@permission.has('system:user:query')")
+    @PreAuthorize("@permission.has('system:user:query') AND @dataScope.checkUserId(#userId)")
     @GetMapping("/{userId}")
     public ResponseDTO<UserDetailDTO> getUserDetailInfo(@PathVariable(value = "userId", required = false) Long userId) {
         UserDetailDTO userDetailInfo = userApplicationService.getUserDetailInfo(userId);

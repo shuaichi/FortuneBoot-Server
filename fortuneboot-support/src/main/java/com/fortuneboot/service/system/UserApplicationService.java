@@ -289,6 +289,8 @@ public class UserApplicationService {
         userModel.updateById();
 
         CacheCenter.userCache.delete(userModel.getUserId());
+        // 改密后强制吊销旧登录会话，防止已泄露 Token 继续使用
+        cacheService.removeLoginUserByUserId(userModel.getUserId());
     }
 
     public void resetUserPassword(ResetPasswordCommand command) {

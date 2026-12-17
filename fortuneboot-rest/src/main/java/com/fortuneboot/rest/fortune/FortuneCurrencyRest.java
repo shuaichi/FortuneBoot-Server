@@ -6,6 +6,8 @@ import com.fortuneboot.domain.query.fortune.FortuneCurrencyQuery;
 import com.fortuneboot.domain.vo.fortune.FortuneCurrencyVo;
 import com.fortuneboot.service.fortune.FortuneCurrencyService;
 import io.swagger.v3.oas.annotations.Operation;
+import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit;
+import org.springframework.security.access.prepost.PreAuthorize;
 import lombok.AllArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,6 +30,8 @@ public class FortuneCurrencyRest {
     private final FortuneCurrencyService fortuneCurrencyService;
 
     @Operation(summary = "刷新汇率")
+    @PreAuthorize("@permission.has('*:*:*')")
+    @RateLimit(key = "currency_refresh:", time = 60, maxCount = 3, limitType = RateLimit.LimitType.GLOBAL)
     @PostMapping("/refresh")
     public ResponseDTO<Void> refresh() {
         fortuneCurrencyService.refreshCurrency();
