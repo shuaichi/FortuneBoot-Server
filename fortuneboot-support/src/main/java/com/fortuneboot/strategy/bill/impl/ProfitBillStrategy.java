@@ -35,18 +35,14 @@ public class ProfitBillStrategy extends AbstractBillStrategy {
         fromAccount.checkCanIncome();
 
         BigDecimal amount = context.getBillModel().getAmount();
-        fromAccount.setBalance(fromAccount.getBalance().add(amount));
-
-        fromAccount.updateById();
+        fromAccount.addBalanceAtomic(amount);
     }
 
     @Override
     public void refuseBalance(BillStrategyContext context) {
         FortuneAccountModel fromAccount = context.getFromAccount();
         FortuneBillModel billModel = context.getBillModel();
-        BigDecimal newBalance = fromAccount.getBalance().subtract(billModel.getAmount());
-        fromAccount.setBalance(newBalance);
-        fromAccount.updateById();
+        fromAccount.addBalanceAtomic(billModel.getAmount().negate());
     }
 
     @Override
