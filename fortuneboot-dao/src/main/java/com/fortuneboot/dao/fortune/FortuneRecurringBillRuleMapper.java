@@ -14,7 +14,7 @@ import org.apache.ibatis.annotations.Update;
 public interface FortuneRecurringBillRuleMapper extends BaseMapper<FortuneRecurringBillRuleEntity> {
 
     /**
-     * 条件原子递增执行次数并锁定规则行，防止并发重复入账或突破 max_executions
+     * 条件原子递增执行次数并按 executionTime 去重占槽，防止并发重复入账或突破 max_executions
      */
     @Update("""
             UPDATE fortune_recurring_bill_rule
@@ -23,6 +23,7 @@ public interface FortuneRecurringBillRuleMapper extends BaseMapper<FortuneRecurr
               AND deleted = 0
               AND enable = 1
               AND (max_executions IS NULL OR max_executions <= 0 OR executed_count < max_executions)
+              AND (last_executed_time IS NULL OR last_executed_time < #{executionTime})
             """)
-    int tryAcquireExecutionSlot(@Param("ruleId") Long ruleId);
+    int tryAcquireExecutionSlot(@Param("ruleId") Long ruleId, @Param("executionTime") java.time.LocalDateTime executionTime);
 }

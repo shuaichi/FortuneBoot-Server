@@ -27,7 +27,7 @@ public class FortuneRecurringBillRuleRepoImpl extends ServiceImpl<FortuneRecurri
     }
 
     @Override
-    public boolean tryAcquireExecutionSlot(Long ruleId) {
-        return baseMapper.tryAcquireExecutionSlot(ruleId) == 1;
+    public boolean tryAcquireExecutionSlot(Long ruleId, java.time.LocalDateTime executionTime) {
+        return baseMapper.tryAcquireExecutionSlot(ruleId, executionTime) == 1;
     }
 }

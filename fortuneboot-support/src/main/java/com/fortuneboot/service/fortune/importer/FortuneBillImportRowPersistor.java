@@ -48,6 +48,9 @@ class FortuneBillImportRowPersistor {
                 persistThroughOrderPipeline(row, command, billIds);
                 return;
             }
+            if (Objects.nonNull(command.getOrderId())) {
+                throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "非单据类型账单禁止携带单据ID");
+            }
             FortuneBillModel billModel = fortuneBillFactory.create();
             billModel.loadAddCommand(command);
             BillStrategyContext context = strategyContextBuilder.build(command, billModel, importContext);

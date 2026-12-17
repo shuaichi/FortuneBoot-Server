@@ -422,9 +422,18 @@ public class FortuneBillImportConverter {
                 && Objects.isNull(command.getOrderId())) {
             row.addError("第" + row.getRowNum() + "行：垫付和报销必须填写单据ID");
         }
-        if (Objects.equals(command.getBillType(), BillTypeEnum.ADVANCE.getValue())
-                || Objects.equals(command.getBillType(), BillTypeEnum.REIMBURSE.getValue())) {
+        boolean isOrderType = Objects.equals(command.getBillType(), BillTypeEnum.ADVANCE.getValue())
+                || Objects.equals(command.getBillType(), BillTypeEnum.REIMBURSE.getValue());
+        if (isOrderType) {
             validateOrderForImport(row, context, command);
+        } else if (Objects.nonNull(command.getOrderId())) {
+            row.addError("第" + row.getRowNum() + "行：仅垫付和报销类型允许关联单据ID");
+            command.setOrderId(null);
+        }
+        if (!Objects.equals(command.getBillType(), BillTypeEnum.TRANSFER.getValue())
+                && Objects.nonNull(command.getToAccountId())) {
+            row.addError("第" + row.getRowNum() + "行：仅转账类型允许填写转入账户");
+            command.setToAccountId(null);
         }
         if (StringUtils.isNotBlank(source.getFiles())) {
             row.addError("第" + row.getRowNum() + "行：账单Excel导入暂不支持附件，请清空后重试");

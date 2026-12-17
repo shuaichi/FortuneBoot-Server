@@ -6,6 +6,8 @@ import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
 import com.fortuneboot.factory.fortune.factory.FortuneRecurringBillRuleFactory;
 import com.fortuneboot.factory.fortune.model.FortuneRecurringBillRuleModel;
 import com.fortuneboot.repository.fortune.FortuneRecurringBillRuleRepo;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
 import com.fortuneboot.service.fortune.FortuneBillService;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,22 +39,22 @@ public class FortuneRecurringBillExecutor {
     @RecurringBillLog(value = "执行周期记账")
     @Transactional(rollbackFor = Exception.class)
     public Long executeRecurringBill(Long ruleId, LocalDateTime executionTime) {
+        // 先原子占槽（按 executionTime 去重并锁定规则行），再读取最新规则，避免并发重入或旧快照判断
+        if (!fortuneRecurringBillRuleRepo.tryAcquireExecutionSlot(ruleId, executionTime)) {
+            log.warn("规则未能获取执行名额（可能已禁用、已执行过该时间点或达到最大次数），规则ID: {}", ruleId);
+            return null;
+        }
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
 
-        if (!Boolean.TRUE.equals(rule.getEnable())) {
-            log.warn("规则已禁用，规则ID: {}", ruleId);
-            return null;
+        // 检查执行条件（注意 executedCount 已被当前事务 +1，这里校验日期边界）
+        if (rule.checkOverEndDate(executionTime.toLocalDate())) {
+            log.info("规则已超过结束日期，停止执行，规则ID: {}", rule.getRuleId());
+            disableRule(rule);
+            throw new IllegalStateException("规则已超过结束日期");
         }
-
-        // 检查执行条件
-        if (!checkExecutionConditions(rule, executionTime)) {
-            return null;
-        }
-
-        // 原子占槽并递增 executed_count，避免并发重复建单或超过 maxExecutions
-        if (!fortuneRecurringBillRuleRepo.tryAcquireExecutionSlot(ruleId)) {
-            log.warn("规则未能获取执行名额（可能已禁用或达到最大次数），规则ID: {}", ruleId);
-            return null;
+        if (rule.checkBeforeStartDate(executionTime.toLocalDate())) {
+            log.info("规则尚未到开始日期，跳过执行，规则ID: {}", rule.getRuleId());
+            throw new IllegalStateException("规则尚未到开始日期");
         }
 
         // 解析账单参数并执行
@@ -104,12 +106,11 @@ public class FortuneRecurringBillExecutor {
      */
     private void updateExecutionRecord(FortuneRecurringBillRuleModel rule, LocalDateTime executionTime) {
         LocalDateTime nextTime = scheduleService.calculateNextExecutionTime(rule.getCronExpression());
-        rule.setExecutedCount(null);
-        rule.setLastExecutedTime(executionTime);
-        if (Objects.nonNull(nextTime)) {
-            rule.setNextExecutionTime(nextTime);
-        }
-        rule.updateById();
+        LambdaUpdateWrapper<FortuneRecurringBillRuleEntity> wrapper = new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
+                .set(FortuneRecurringBillRuleEntity::getLastExecutedTime, executionTime)
+                .set(Objects.nonNull(nextTime), FortuneRecurringBillRuleEntity::getNextExecutionTime, nextTime);
+        fortuneRecurringBillRuleRepo.update(null, wrapper);
     }
 
     /**
