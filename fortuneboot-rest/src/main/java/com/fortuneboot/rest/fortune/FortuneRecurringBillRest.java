@@ -102,7 +102,7 @@ public class FortuneRecurringBillRest {
 
     @Operation(summary = "启用周期记账")
     @PatchMapping("/{bookId}/{ruleId}/enableRule")
-    @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
+    @PreAuthorize("@fortune.bookActorPermission(#bookId)")
     public ResponseDTO<Boolean> enableRule(@PathVariable @Positive Long bookId, @PathVariable @Positive Long ruleId) {
         fortuneRecurringBillService.enableRule(bookId, ruleId);
         return ResponseDTO.ok(Boolean.TRUE);
@@ -110,7 +110,7 @@ public class FortuneRecurringBillRest {
 
     @Operation(summary = "禁用周期记账")
     @PatchMapping("/{bookId}/{ruleId}/disableRule")
-    @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
+    @PreAuthorize("@fortune.bookActorPermission(#bookId)")
     public ResponseDTO<Boolean> disableRule(@PathVariable @Positive Long bookId, @PathVariable @Positive Long ruleId) {
         fortuneRecurringBillService.disableRule(bookId, ruleId);
         return ResponseDTO.ok(Boolean.TRUE);

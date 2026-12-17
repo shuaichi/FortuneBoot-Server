@@ -14,7 +14,9 @@ import tools.jackson.databind.*;
 import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.cfg.EnumFeature;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import java.util.regex.Pattern;
 import tools.jackson.databind.type.CollectionType;
 import tools.jackson.databind.type.MapType;
 
@@ -518,4 +520,47 @@ public class JacksonUtil {
         }
     }
 
+
+    private static final Pattern SENSITIVE_FIELD_PATTERN =
+            Pattern.compile("(?i).*(password|passwd|pwd|secret|token|cachedKey).*");
+
+    /**
+     * 序列化对象为脱敏后的 JSON 字符串，用于安全日志输出
+     */
+    public static String toSanitizedJson(Object o) {
+        if (o == null) {
+            return "null";
+        }
+        try {
+            String raw = to(o);
+            if (raw == null) {
+                return "null";
+            }
+            JsonNode root = mapper.readTree(raw);
+            sanitizeNode(root);
+            return mapper.writeValueAsString(root);
+        } catch (Exception e) {
+            return o.getClass().getSimpleName();
+        }
+    }
+
+    private static void sanitizeNode(JsonNode node) {
+        if (node == null) {
+            return;
+        }
+        if (node instanceof ObjectNode objectNode) {
+            List<String> keys = new ArrayList<>(objectNode.propertyNames());
+            for (String key : keys) {
+                if (SENSITIVE_FIELD_PATTERN.matcher(key).matches()) {
+                    objectNode.put(key, "***");
+                } else {
+                    sanitizeNode(objectNode.get(key));
+                }
+            }
+        } else if (node instanceof ArrayNode arrayNode) {
+            for (int i = 0; i < arrayNode.size(); i++) {
+                sanitizeNode(arrayNode.get(i));
+            }
+        }
+    }
 }

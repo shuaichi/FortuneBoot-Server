@@ -43,11 +43,15 @@ public class FileUploadUtils {
     /**
      * 允许上传和下载的文件类型
      */
+    public static final String[] IMAGE_EXTENSIONS = {
+            "bmp", "gif", "jpg", "jpeg", "png", "webp"
+    };
+
     private static final String[] ALLOWED_EXTENSIONS = {
             // 图片
-            "bmp", "gif", "jpg", "jpeg", "png",
+            "bmp", "gif", "jpg", "jpeg", "png", "webp",
             // word excel powerpoint
-            "doc", "docx", "xls", "xlsx", "ppt", "pptx", "html", "htm", "txt",
+            "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt",
             // 压缩文件
             "rar", "zip", "gz", "bz2",
             // 视频格式
@@ -69,6 +73,16 @@ public class FileUploadUtils {
     public static String upload(String subDir, MultipartFile file) {
         try {
             return upload(subDir, file, ALLOWED_EXTENSIONS);
+        } catch (Exception e) {
+            throw new ApiException(Business.UPLOAD_FILE_FAILED, e.getMessage());
+        }
+    }
+
+    public static String uploadImage(String subDir, MultipartFile file) {
+        try {
+            return upload(subDir, file, IMAGE_EXTENSIONS);
+        } catch (ApiException e) {
+            throw e;
         } catch (Exception e) {
             throw new ApiException(Business.UPLOAD_FILE_FAILED, e.getMessage());
         }
@@ -162,7 +176,7 @@ public class FileUploadUtils {
         // 禁止目录上跳级别
         return !StrUtil.contains(resource, "..") &&
             // 检查允许下载的文件规则
-            StrUtil.containsAnyIgnoreCase(FileNameUtil.getSuffix(resource), ALLOWED_EXTENSIONS);
+            isExtensionAllowed(FileNameUtil.getSuffix(resource), ALLOWED_EXTENSIONS);
     }
 
     /**
@@ -172,7 +186,15 @@ public class FileUploadUtils {
         if (allowedExtension == null || allowedExtension.length == 0) {
             return true;
         }
-        return StrUtil.containsAnyIgnoreCase(extension, allowedExtension);
+        if (StrUtil.isBlank(extension)) {
+            return false;
+        }
+        for (String allowed : allowedExtension) {
+            if (extension.equalsIgnoreCase(allowed)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

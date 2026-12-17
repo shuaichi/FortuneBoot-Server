@@ -15,7 +15,9 @@ import com.fortuneboot.domain.vo.fortune.include.CreditCardVo;
 import com.fortuneboot.domain.vo.fortune.include.FortuneAssetsLiabilitiesVo;
 import com.fortuneboot.domain.vo.fortune.include.FortunePieVo;
 import com.fortuneboot.factory.fortune.factory.FortuneAccountFactory;
+import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
 import com.fortuneboot.factory.fortune.factory.FortuneGroupFactory;
+import com.fortuneboot.factory.fortune.model.FortuneBookModel;
 import com.fortuneboot.factory.fortune.model.FortuneAccountModel;
 import com.fortuneboot.repository.fortune.FortuneAccountRepo;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
@@ -55,6 +57,8 @@ public class FortuneAccountService {
     private final FortuneBillService fortuneBillService;
 
     private final FortuneGroupFactory fortuneGroupFactory;
+
+    private final FortuneBookFactory fortuneBookFactory;
 
     private final ApplicationScopeBo applicationScopeBo;
 
@@ -462,7 +466,9 @@ public class FortuneAccountService {
 
     @Transactional(rollbackFor = Exception.class)
     public void balanceAdjust(FortuneAccountAdjustCommand adjustCommand) {
+        FortuneBookModel bookModel = fortuneBookFactory.loadById(adjustCommand.getBookId());
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(adjustCommand.getAccountId());
+        fortuneAccountModel.checkGroupId(bookModel.getGroupId());
         FortuneBillAddCommand fortuneBillAddCommand = fortuneAccountModel.loadAdjustCommand(adjustCommand);
         fortuneBillService.add(fortuneBillAddCommand);
         fortuneAccountModel.setBalance(adjustCommand.getBalance());

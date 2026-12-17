@@ -9,6 +9,7 @@ import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
 import com.fortuneboot.domain.vo.fortune.include.CreditCardVo;
 import com.fortuneboot.factory.fortune.factory.FortuneAccountFactory;
+import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
 import com.fortuneboot.factory.fortune.factory.FortuneGroupFactory;
 import com.fortuneboot.repository.fortune.FortuneAccountRepo;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
@@ -34,6 +35,7 @@ class FortuneAccountServiceCreditCardIconTest {
         mock(FinanceOrderReferenceGuard.class),
         mock(FortuneBillService.class),
         mock(FortuneGroupFactory.class),
+        mock(FortuneBookFactory.class),
         mock(ApplicationScopeBo.class));
 
     @Test

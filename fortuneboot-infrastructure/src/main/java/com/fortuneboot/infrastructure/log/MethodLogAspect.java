@@ -67,17 +67,7 @@ public class MethodLogAspect {
         if (o == null) {
             return "null";
         }
-        String json = null;
-        try {
-            json = JacksonUtil.to(o);
-        } catch (Exception e) {
-            json = JacksonUtil.to(o);
-        } finally {
-            if (json == null) {
-                json = o.toString();
-            }
-        }
-        return json;
+        return JacksonUtil.toSanitizedJson(o);
     }
 
 

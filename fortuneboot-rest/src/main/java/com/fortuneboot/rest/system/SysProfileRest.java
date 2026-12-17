@@ -76,7 +76,7 @@ public class SysProfileRest extends BaseController {
      * 重置密码
      */
     @Operation(summary = "重置个人密码")
-    @AccessLog(title = "个人信息", businessType = BusinessTypeEnum.MODIFY)
+    @AccessLog(title = "个人信息", businessType = BusinessTypeEnum.MODIFY, isSaveRequestData = false)
     @PutMapping("/password")
     public ResponseDTO<Void> updatePassword(@RequestBody UpdateUserPasswordCommand command) {
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
@@ -96,7 +96,7 @@ public class SysProfileRest extends BaseController {
             throw new ApiException(ErrorCode.Business.USER_UPLOAD_FILE_FAILED);
         }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
-        String avatarUrl = FileUploadUtils.upload(UploadSubDir.AVATAR_PATH, file);
+        String avatarUrl = FileUploadUtils.uploadImage(UploadSubDir.AVATAR_PATH, file);
 
         userApplicationService.updateUserAvatar(new UpdateUserAvatarCommand(loginUser.getUserId(), avatarUrl));
         return ResponseDTO.ok(new UploadFileDTO(avatarUrl));
@@ -106,7 +106,7 @@ public class SysProfileRest extends BaseController {
      * 注销当前登录账号 (App Store 要求账号可自助注销)
      */
     @Operation(summary = "注销账号", description = "当前登录用户自助注销 需要验证登录密码")
-    @AccessLog(title = "个人信息", businessType = BusinessTypeEnum.DELETE)
+    @AccessLog(title = "个人信息", businessType = BusinessTypeEnum.DELETE, isSaveRequestData = false)
     @RateLimit(key = RateLimitKey.ACCOUNT_DELETE_KEY, time = 3600, maxCount = 10,
             cacheType = CacheType.MEMORY, limitType = LimitType.SYSTEM_USER)
     @DeleteMapping

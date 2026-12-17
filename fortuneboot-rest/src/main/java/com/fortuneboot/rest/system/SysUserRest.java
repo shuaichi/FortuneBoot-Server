@@ -109,7 +109,7 @@ public class SysUserRest extends BaseController {
      */
     @Operation(summary = "新增用户")
     @PreAuthorize("@permission.has('system:user:add')")
-    @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.ADD)
+    @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.ADD, isSaveRequestData = false)
     @PostMapping
     public ResponseDTO<Void> add(@Validated(AddValidation.class) @RequestBody AddUserCommand command) {
         command.setSource(UserSourceEnum.ADMIN_ADD.getValue());
@@ -148,7 +148,7 @@ public class SysUserRest extends BaseController {
      */
     @Operation(summary = "重置用户密码")
     @PreAuthorize("@permission.has('system:user:resetPwd') AND @dataScope.checkUserId(#userId)")
-    @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.MODIFY)
+    @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.MODIFY, isSaveRequestData = false)
     @PutMapping("/{userId}/password")
     public ResponseDTO<Void> resetPassword(@PathVariable Long userId, @RequestBody ResetPasswordCommand command) {
         command.setUserId(userId);

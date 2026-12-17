@@ -121,8 +121,7 @@ public class OperationLogModel extends SysOperationLogEntity {
             for (Object o : paramsArray) {
                 if (o != null && !isCanNotBeParseToJson(o)) {
                     try {
-                        Object jsonObj = JacksonUtil.from(JacksonUtil.to(o), JsonNode.class);
-                        params.append(jsonObj).append(",");
+                        params.append(JacksonUtil.toSanitizedJson(o)).append(",");
                     } catch (Exception e) {
                         log.info("参数拼接错误", e);
                     }

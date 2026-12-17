@@ -2,6 +2,8 @@ package com.fortuneboot.service.fortune;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.enums.fortune.CategoryTypeEnum;
 import com.fortuneboot.domain.bo.fortune.FortuneBillBo;
@@ -315,6 +317,9 @@ public class FortuneBillService {
         if (Objects.nonNull(addCommand.getPayeeId())) {
             FortunePayeeModel payee = fortunePayeeFactory.loadById(addCommand.getPayeeId());
             fortuneBillModel.checkPayeeExist(payee);
+            if (!Objects.equals(payee.getBookId(), fortuneBillModel.getBookId())) {
+                throw new ApiException(ErrorCode.Business.BILL_PAYEE_NOT_EXIST);
+            }
             fortuneBillModel.checkPayeeEnable(payee);
         }
 
@@ -350,7 +355,8 @@ public class FortuneBillService {
 
         fortuneFileService.batchAdd(fortuneBillModel.getBillId(), addCommand.getFileList());
 
-        // 保存附加费用（手续费/优惠）
+        // 校验并保存附加费用（手续费/优惠）
+        this.validateExtraCategories(addCommand.getExtras(), fortuneBillModel);
         fortuneBillExtraService.batchAdd(fortuneBillModel.getBillId(), addCommand.getExtras());
 
         return fortuneBillModel.getBillId();
@@ -364,7 +370,12 @@ public class FortuneBillService {
         if (CollectionUtils.isEmpty(tagIds)) {
             return;
         }
-        List<FortuneTagModel> fortuneTagModels = fortuneTagFactory.loadByIds(tagIds);
+        List<Long> distinctTagIds = tagIds.stream().distinct().toList();
+        List<FortuneTagModel> fortuneTagModels = fortuneTagFactory.loadByIds(distinctTagIds);
+        if (fortuneTagModels.size() != distinctTagIds.size()
+                || fortuneTagModels.stream().anyMatch(tag -> !Objects.equals(tag.getBookId(), fortuneBillModel.getBookId()))) {
+            throw new ApiException(ErrorCode.Business.BILL_TAG_NOT_EXIST);
+        }
         // 校验标签启用
         fortuneBillModel.checkTagListEnable(fortuneTagModels);
         // 构建新增command
@@ -385,8 +396,13 @@ public class FortuneBillService {
         List<Long> categoryIds = categories.stream().
                 map(CategoryAmountDTO::getCategoryId)
                 .toList();
+        List<Long> distinctCategoryIds = categoryIds.stream().distinct().toList();
         // 加载分类
-        List<FortuneCategoryModel> fortuneCategoryModels = fortuneCategoryFactory.loadByIds(categoryIds);
+        List<FortuneCategoryModel> fortuneCategoryModels = fortuneCategoryFactory.loadByIds(distinctCategoryIds);
+        if (fortuneCategoryModels.size() != distinctCategoryIds.size()
+                || fortuneCategoryModels.stream().anyMatch(cat -> !Objects.equals(cat.getBookId(), fortuneBillModel.getBookId()))) {
+            throw new ApiException(ErrorCode.Business.BILL_CATEGORY_NOT_EXIST);
+        }
         // 校验分类启用
         fortuneBillModel.checkCategoryListEnable(fortuneCategoryModels);
         // 构建分类-账单关系
@@ -397,9 +413,35 @@ public class FortuneBillService {
         fortuneCategoryRelationService.batchAdd(commands);
     }
 
+    private void validateExtraCategories(List<com.fortuneboot.domain.command.fortune.FortuneBillExtraAddCommand> extras,
+                                         FortuneBillModel fortuneBillModel) {
+        if (CollectionUtils.isEmpty(extras)) {
+            return;
+        }
+        List<Long> extraCategoryIds = extras.stream()
+                .map(com.fortuneboot.domain.command.fortune.FortuneBillExtraAddCommand::getCategoryId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (CollectionUtils.isEmpty(extraCategoryIds)) {
+            return;
+        }
+        List<FortuneCategoryModel> extraCategories = fortuneCategoryFactory.loadByIds(extraCategoryIds);
+        if (extraCategories.size() != extraCategoryIds.size()
+                || extraCategories.stream().anyMatch(cat -> !Objects.equals(cat.getBookId(), fortuneBillModel.getBookId()))) {
+            throw new ApiException(ErrorCode.Business.BILL_CATEGORY_NOT_EXIST);
+        }
+        fortuneBillModel.checkCategoryListEnable(extraCategories);
+    }
+
     private void processMemberRelations(List<Long> memberIds, FortuneBillModel fortuneBillModel) {
         if (org.apache.commons.collections4.CollectionUtils.isEmpty(memberIds)) return;
-        List<com.fortuneboot.factory.fortune.model.FortuneMemberModel> memberModels = fortuneMemberFactory.loadByIds(memberIds);
+        List<Long> distinctMemberIds = memberIds.stream().distinct().toList();
+        List<com.fortuneboot.factory.fortune.model.FortuneMemberModel> memberModels = fortuneMemberFactory.loadByIds(distinctMemberIds);
+        if (memberModels.size() != distinctMemberIds.size()
+                || memberModels.stream().anyMatch(m -> !Objects.equals(m.getBookId(), fortuneBillModel.getBookId()))) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, distinctMemberIds, "家庭成员");
+        }
         fortuneBillModel.checkMemberListEnable(memberModels);
         List<com.fortuneboot.domain.command.fortune.FortuneMemberRelationAddCommand> commands = memberIds.stream()
                 .map(memberId -> new com.fortuneboot.domain.command.fortune.FortuneMemberRelationAddCommand(fortuneBillModel.getBillId(), memberId))
@@ -445,6 +487,9 @@ public class FortuneBillService {
         if (Objects.nonNull(modifyCommand.getPayeeId())) {
             FortunePayeeModel payee = fortunePayeeFactory.loadById(modifyCommand.getPayeeId());
             originalBill.checkPayeeExist(payee);
+            if (!Objects.equals(payee.getBookId(), originalBill.getBookId())) {
+                throw new ApiException(ErrorCode.Business.BILL_PAYEE_NOT_EXIST);
+            }
             originalBill.checkPayeeEnable(payee);
         }
         // 重新构建上下文(上面回滚账户余额后，需要使用新的入参重新操作资金/单据)
@@ -485,7 +530,8 @@ public class FortuneBillService {
         fortuneFileService.phyRemoveByBillId(modifyCommand.getBillId());
         fortuneFileService.batchAdd(modifyCommand.getBillId(), modifyCommand.getFileList());
 
-        // 12. 更新账单附加费用（先物理删除旧的，再添加新的）
+        // 12. 校验并更新账单附加费用（先物理删除旧的，再添加新的）
+        this.validateExtraCategories(modifyCommand.getExtras(), originalBill);
         fortuneBillExtraService.phyRemoveByBillId(modifyCommand.getBillId());
         fortuneBillExtraService.batchAdd(modifyCommand.getBillId(), modifyCommand.getExtras());
 
@@ -532,12 +578,16 @@ public class FortuneBillService {
         FortuneBookModel bookModel = fortuneBookFactory.loadById(bill.getBookId());
         context.setBookModel(bookModel);
 
-        // 根据账单类型设置相关账户
+        // 根据账单类型设置相关账户并校验分组归属
         if (Objects.nonNull(bill.getAccountId())) {
-            context.setFromAccount(fortuneAccountFactory.loadById(bill.getAccountId()));
+            FortuneAccountModel fromAccount = fortuneAccountFactory.loadById(bill.getAccountId());
+            fromAccount.checkGroupId(bookModel.getGroupId());
+            context.setFromAccount(fromAccount);
         }
         if (Objects.nonNull(bill.getToAccountId())) {
-            context.setToAccount(fortuneAccountFactory.loadById(bill.getToAccountId()));
+            FortuneAccountModel toAccount = fortuneAccountFactory.loadById(bill.getToAccountId());
+            toAccount.checkGroupId(bookModel.getGroupId());
+            context.setToAccount(toAccount);
         }
 
         // 回填原始附加费用（手续费/优惠）到 command，便于回滚时使用

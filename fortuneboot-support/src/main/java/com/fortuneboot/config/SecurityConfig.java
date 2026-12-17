@@ -149,7 +149,7 @@ public class SecurityConfig {
                                 "/assets/**", "/static/**",
                                 "/**/*.png", "/**/*.jpg", "/**/*.gif", "/**/*.svg",
                                 "/**/*.ico", "/**/*.woff", "/**/*.woff2", "/**/*.ttf", "/**/*.eot",
-                          "/profile/**").permitAll()
+                          "/profile/avatar/**").permitAll()
                         // 完全公开的接口，不管是否有token都可以访问
                         .requestMatchers("/getApiVersion").permitAll()
                         .requestMatchers("/getIcp").permitAll()
