@@ -141,6 +141,9 @@ public class FinanceOrderAccessGuard {
         if (component != FinanceOrderComponentEnum.WRITE_OFF && command.getAccountId() == null) {
             throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "现金流水必须选择账户");
         }
+        if (CollectionUtils.isNotEmpty(command.getExtras())) {
+            throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "单据流水暂不支持附加费用或优惠");
+        }
         extraCategoryValidator.validate(command);
         validateRelations(command);
         return command;

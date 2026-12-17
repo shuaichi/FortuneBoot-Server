@@ -608,6 +608,9 @@ public class FortuneBillService {
             orderPipelineAdapter.mutateState(fortuneBillModel, FinanceOrderEntryMutation.Operation.VOID);
             return;
         }
+        if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
+            throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
         // 账户金额回滚
         this.refundBalance(fortuneBillModel);
         // 回滚单据
@@ -760,6 +763,9 @@ public class FortuneBillService {
             orderPipelineAdapter.mutateState(fortuneBillModel, FinanceOrderEntryMutation.Operation.CONFIRM);
             return;
         }
+        if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
+            throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
         if (Boolean.TRUE.equals(fortuneBillModel.getConfirm())) {
             return;
@@ -783,6 +789,9 @@ public class FortuneBillService {
             orderPipelineAdapter.mutateState(fortuneBillModel, FinanceOrderEntryMutation.Operation.UNCONFIRM);
             return;
         }
+        if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
+            throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
         if (!Boolean.TRUE.equals(fortuneBillModel.getConfirm())) {
             return;
@@ -801,6 +810,9 @@ public class FortuneBillService {
             orderPipelineAdapter.legacyInclude(bookId, billId, true);
             return;
         }
+        if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
+            throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
         fortuneBillModel.setInclude(Boolean.TRUE);
         fortuneBillModel.updateById();
@@ -812,6 +824,9 @@ public class FortuneBillService {
         if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
             orderPipelineAdapter.legacyInclude(bookId, billId, false);
             return;
+        }
+        if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
+            throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
         fortuneBillModel.setInclude(Boolean.FALSE);

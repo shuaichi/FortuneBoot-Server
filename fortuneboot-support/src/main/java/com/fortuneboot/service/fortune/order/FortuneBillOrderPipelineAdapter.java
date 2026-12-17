@@ -47,6 +47,11 @@ public class FortuneBillOrderPipelineAdapter {
                 && FinanceOrderLedgerVersionEnum.isCurrentValue(bill.getOrderLedgerVersion());
     }
 
+    public boolean isOrderBill(FortuneBillEntity bill) {
+        return Objects.nonNull(bill.getOrderId())
+                || BillTypeEnum.isOrderManagedValue(bill.getBillType());
+    }
+
     public Long mutate(FinanceOrderEntryMutation.Operation operation, FortuneBillAddCommand command,
                        Long billId) {
         if (Objects.isNull(command.getOrderId())) {

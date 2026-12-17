@@ -96,7 +96,11 @@ public class FinanceOrderEntryMutator {
         Map<Long, BigDecimal> oldEffect = cashEffectCalculator.calculate(oldBill);
         Map<Long, BigDecimal> newEffect = cashEffectCalculator.calculate(targetBill);
         validateAccounts(book, order, oldEffect, false);
-        validateAccounts(book, order, newEffect, requiresUsableAccount(command.getOperation()));
+        boolean requireUsable = requiresUsableAccount(command.getOperation());
+        validateAccounts(book, order, newEffect, requireUsable);
+        if (targetBill.getAccountId() != null && !newEffect.containsKey(targetBill.getAccountId())) {
+            accessGuard.validateTargetAccount(book, order, targetBill.getAccountId(), BigDecimal.ZERO, requireUsable);
+        }
 
         applyCashDeltas(oldEffect, newEffect);
         FortuneBillEntity persistedBill = persist(command, oldBill, targetBill);

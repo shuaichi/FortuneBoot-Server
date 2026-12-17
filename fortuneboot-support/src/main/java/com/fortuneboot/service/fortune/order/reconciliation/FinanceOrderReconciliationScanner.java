@@ -110,7 +110,8 @@ public class FinanceOrderReconciliationScanner {
         if (orderType != null && issues.stream().noneMatch(code ->
                 code.equals(FinanceOrderReconciliationIssueEnum.UNKNOWN_BILL_TYPE.name())
                         || code.equals(FinanceOrderReconciliationIssueEnum.UNKNOWN_COMPONENT.name())
-                        || code.equals(FinanceOrderReconciliationIssueEnum.UNKNOWN_LEDGER_VERSION.name()))) {
+                        || code.equals(FinanceOrderReconciliationIssueEnum.UNKNOWN_LEDGER_VERSION.name())
+                        || code.equals(FinanceOrderReconciliationIssueEnum.LEGACY_LOAN_ISOLATED.name()))) {
             try {
                 snapshot = ledgerCalculator.calculate(order.getType(), candidateEntries);
             } catch (ApiException exception) {
