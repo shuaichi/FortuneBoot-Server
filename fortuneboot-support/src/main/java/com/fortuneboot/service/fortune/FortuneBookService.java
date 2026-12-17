@@ -13,6 +13,7 @@ import com.fortuneboot.domain.bo.fortune.tenplate.PayeeTemplateBo;
 import com.fortuneboot.domain.bo.fortune.tenplate.TagTemplateBo;
 import com.fortuneboot.domain.command.fortune.*;
 import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.domain.query.fortune.FortuneBookQuery;
@@ -70,6 +71,8 @@ public class FortuneBookService {
     private final FortunePayeeRepo fortunePayeeRepo;
 
     private final FortuneBillService fortuneBillService;
+
+    private final FortuneBillRepo fortuneBillRepo;
 
     private final FortuneAccountRepo fortuneAccountRepo;
 
@@ -251,6 +254,11 @@ public class FortuneBookService {
         if (StringUtils.isNotBlank(bookModifyCommand.getDefaultCurrency())
                 && !StringUtils.equals(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
             financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookModifyCommand.getBookId());
+            boolean hasBills = fortuneBillRepo.exists(new LambdaQueryWrapper<FortuneBillEntity>()
+                    .eq(FortuneBillEntity::getBookId, bookModifyCommand.getBookId()));
+            if (hasBills) {
+                throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION);
+            }
         }
         this.validateDefaultAccountsBelongToGroup(
                 fortuneBookModel.getGroupId(),

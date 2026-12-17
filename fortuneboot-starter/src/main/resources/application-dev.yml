@@ -2,9 +2,9 @@
 spring:
     datasource:
         druid:
-            url: jdbc:mysql://${DB_HOST:mysql.fortuneboot.com}:${DB_PORT:30306}/${DB_NAME:fortune_boot}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&useSSL=true&serverTimezone=GMT%2B8
+            url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:fortune_boot}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&useSSL=false&serverTimezone=GMT%2B8
             username: ${DB_USERNAME:root}
-            password: ${DB_PASSWORD:Jk9Lm2XqPvZt8N7e}
+            password: ${DB_PASSWORD:change_me}
             # 初始连接数
             initialSize: 5
             # 最小连接池数量
@@ -27,9 +27,9 @@ spring:
             # Druid 监控控制台
             statViewServlet:
                 url-pattern: /druid/*
-                # 控制台管理用户名和密码
-                login-username: fortuneboot
-                login-password: 123456
+                # 控制台管理用户名和密码（请通过环境变量覆盖）
+                login-username: ${DRUID_USERNAME:fortuneboot}
+                login-password: ${DRUID_PASSWORD:change_me}
             # Druid 过滤器
             filter:
                 stat:
@@ -39,7 +39,7 @@ spring:
                     merge-sql: true
                 wall:
                     config:
-                        multi-statement-allow: true
+                        multi-statement-allow: false
 
 logging:
     file:

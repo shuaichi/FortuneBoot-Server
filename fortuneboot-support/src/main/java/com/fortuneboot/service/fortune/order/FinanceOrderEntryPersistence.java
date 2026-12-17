@@ -9,6 +9,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneBillExtraEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneCategoryRelationEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneFileEntity;
+import com.fortuneboot.factory.fortune.model.FortuneFileModel;
 import com.fortuneboot.domain.entity.fortune.FortuneMemberRelationEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneTagRelationEntity;
 import com.fortuneboot.repository.fortune.FortuneBillExtraRepo;
@@ -145,6 +146,7 @@ public class FinanceOrderEntryPersistence {
     }
 
     private FortuneFileEntity file(Long billId, MultipartFile multipartFile) {
+        FortuneFileModel.validateAttachment(multipartFile);
         FortuneFileEntity file = new FortuneFileEntity();
         file.setBillId(billId);
         file.setContentType(multipartFile.getContentType());

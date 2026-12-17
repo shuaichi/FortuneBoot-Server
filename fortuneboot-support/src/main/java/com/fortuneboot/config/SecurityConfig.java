@@ -19,6 +19,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -143,7 +144,7 @@ public class SecurityConfig {
                         // 对于登录login 注册register 验证码captchaImage 以及公共Api的请求允许匿名访问
                         // 注意： 当携带token请求以下这几个接口时 会返回403的错误
                         .requestMatchers("/login", "/*/checkRepeat", "/getAllowRegisterRoles", "/register",
-                                "/getConfig", "/getRsaPublicKey", "/captchaImage", "/api/**").anonymous()
+                                "/getConfig", "/getRsaPublicKey", "/captchaImage").anonymous()
                         .requestMatchers(HttpMethod.GET, "/", "/index.html", "/favicon.ico",
                                 "/*.html", "/**/*.html", "/**/*.css", "/**/*.js", "/**/*.json",
                                 "/assets/**", "/static/**",
@@ -152,8 +153,14 @@ public class SecurityConfig {
                         // 完全公开的接口，不管是否有token都可以访问
                         .requestMatchers("/getApiVersion").permitAll()
                         .requestMatchers("/getIcp").permitAll()
-                        // Druid 监控台及接口文档不再匿名暴露
-                        .requestMatchers("/druid/**").authenticated()
+                        // Druid 监控台仅允许超级管理员访问
+                        .requestMatchers("/druid/**").access((authentication, context) -> {
+                            var auth = authentication.get();
+                            boolean isAdmin = auth != null && auth.isAuthenticated()
+                                    && auth.getPrincipal() instanceof SystemLoginUser loginUser
+                                    && loginUser.isAdmin();
+                            return new AuthorizationDecision(isAdmin);
+                        })
                         // 除上面外的所有请求全部需要鉴权认证
                         .anyRequest().authenticated())
                 // 禁用 X-Frame-Options 响应头。下面是具体解释：

@@ -124,7 +124,7 @@ public class FortuneGroupRest {
     @Operation(summary = "修改分组")
     @PutMapping("/modify")
     @AccessLog(title = "好记-分组管理", businessType = BusinessTypeEnum.MODIFY)
-    @PreAuthorize("@fortune.groupActorPermission(#groupModifyCommand.groupId)")
+    @PreAuthorize("@fortune.groupOwnerPermission(#groupModifyCommand.groupId)")
     public ResponseDTO<Void> modify(@Valid @RequestBody FortuneGroupModifyCommand groupModifyCommand) {
         fortuneGroupService.modify(groupModifyCommand);
         return ResponseDTO.ok();
@@ -182,7 +182,7 @@ public class FortuneGroupRest {
     @Operation(summary = "启用分组")
     @PatchMapping("/{groupId}/enable")
     @AccessLog(title = "好记-分组管理", businessType = BusinessTypeEnum.ENABLE)
-    @PreAuthorize("@fortune.groupActorPermission(#groupId)")
+    @PreAuthorize("@fortune.groupOwnerPermission(#groupId)")
     public ResponseDTO<Void> enable(@PathVariable @NotNull(message = "分组id不能为空") @Positive Long groupId) {
         fortuneGroupService.enable(groupId);
         return ResponseDTO.ok();
@@ -191,7 +191,7 @@ public class FortuneGroupRest {
     @Operation(summary = "停用分组")
     @PatchMapping("/{groupId}/disable")
     @AccessLog(title = "好记-分组管理", businessType = BusinessTypeEnum.DISABLE)
-    @PreAuthorize("@fortune.groupActorPermission(#groupId)")
+    @PreAuthorize("@fortune.groupOwnerPermission(#groupId)")
     public ResponseDTO<Void> disable(@PathVariable @NotNull(message = "分组id不能为空") @Positive Long groupId) {
         fortuneGroupService.disable(groupId);
         return ResponseDTO.ok();

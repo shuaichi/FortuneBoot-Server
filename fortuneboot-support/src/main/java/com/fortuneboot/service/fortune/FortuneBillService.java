@@ -546,6 +546,13 @@ public class FortuneBillService {
 
         strategy.refuseFinanceOrder(context);
 
+        // 记录变更前的金额/类型/账户及原折算金额，避免修改非资金字段时按实时汇率漂移历史折算额与目标账户余额
+        Integer previousBillType = originalBill.getBillType();
+        BigDecimal previousAmount = originalBill.getAmount();
+        Long previousAccountId = originalBill.getAccountId();
+        Long previousToAccountId = originalBill.getToAccountId();
+        BigDecimal previousConvertedAmount = originalBill.getConvertedAmount();
+
         // 3. 更新账单主体信息
         originalBill.loadModifyCommand(modifyCommand);
         strategy = strategyFactory.getStrategy(originalBill.getBillType());
@@ -565,8 +572,18 @@ public class FortuneBillService {
         // 上下文设置command
         context.setCommand(modifyCommand);
 
-        // 汇率转换
-        strategy.convertRate(context);
+        // 仅当金额、类型或关联账户发生变更（或原折算金额缺失）时重算汇率，防止跨币种账单/转账编辑备注等字段导致余额错账
+        boolean moneyFactorChanged = !Objects.equals(previousBillType, originalBill.getBillType())
+                || (previousAmount == null ? originalBill.getAmount() != null
+                    : (originalBill.getAmount() == null || previousAmount.compareTo(originalBill.getAmount()) != 0))
+                || !Objects.equals(previousAccountId, originalBill.getAccountId())
+                || !Objects.equals(previousToAccountId, originalBill.getToAccountId())
+                || Objects.isNull(previousConvertedAmount);
+        if (moneyFactorChanged) {
+            strategy.convertRate(context);
+        } else {
+            originalBill.setConvertedAmount(previousConvertedAmount);
+        }
 
         // 资金操作
         strategy.confirmBalance(context);

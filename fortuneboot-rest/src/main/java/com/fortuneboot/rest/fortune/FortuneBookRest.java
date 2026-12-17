@@ -85,7 +85,7 @@ public class FortuneBookRest {
     @Operation(summary = "删除账本")
     @DeleteMapping("/{bookId}/remove")
     @AccessLog(title = "好记-账本管理", businessType = BusinessTypeEnum.DELETE)
-    @PreAuthorize("@fortune.bookActorPermission(#bookId)")
+    @PreAuthorize("@fortune.bookOwnerPermission(#bookId)")
     public ResponseDTO<Void> removeFortuneBook(@PathVariable @Positive Long bookId) {
         fortuneBookService.remove(bookId);
         return ResponseDTO.ok();
@@ -112,7 +112,7 @@ public class FortuneBookRest {
     @Operation(summary = "设置为默认账本")
     @PatchMapping("/{bookId}/setDefaultBook")
     @AccessLog(title = "好记-账本管理-设置默认账本", businessType = BusinessTypeEnum.SET_DEFAULT)
-    @PreAuthorize("@fortune.bookActorPermission(#bookId)")
+    @PreAuthorize("@fortune.bookOwnerPermission(#bookId)")
     public ResponseDTO<Void> setDefaultBook(@PathVariable @Positive Long bookId) {
         fortuneGroupService.setDefaultBook(bookId);
         return ResponseDTO.ok();
@@ -130,7 +130,7 @@ public class FortuneBookRest {
     @Operation(summary = "启用账本")
     @PatchMapping("/{bookId}/enable")
     @AccessLog(title = "好记-账本管理", businessType = BusinessTypeEnum.ENABLE)
-    @PreAuthorize("@fortune.bookActorPermission(#bookId)")
+    @PreAuthorize("@fortune.bookOwnerPermission(#bookId)")
     public ResponseDTO<Void> enable(@PathVariable @Positive Long bookId) {
         fortuneBookService.enable(bookId);
         return ResponseDTO.ok();
@@ -139,7 +139,7 @@ public class FortuneBookRest {
     @Operation(summary = "停用账本")
     @PatchMapping("/{bookId}/disable")
     @AccessLog(title = "好记-账本管理", businessType = BusinessTypeEnum.DISABLE)
-    @PreAuthorize("@fortune.bookActorPermission(#bookId)")
+    @PreAuthorize("@fortune.bookOwnerPermission(#bookId)")
     public ResponseDTO<Void> disable(@PathVariable @NotNull @Positive Long bookId) {
         fortuneBookService.disable(bookId);
         return ResponseDTO.ok();

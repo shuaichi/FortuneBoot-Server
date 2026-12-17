@@ -21,6 +21,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Objects;
 
 /**
@@ -173,10 +175,16 @@ public class FileUploadUtils {
      * @return true 正常 false 非法
      */
     public static boolean isAllowDownload(String resource) {
-        // 禁止目录上跳级别
-        return !StrUtil.contains(resource, "..") &&
-            // 检查允许下载的文件规则
-            isExtensionAllowed(FileNameUtil.getSuffix(resource), ALLOWED_EXTENSIONS);
+        if (StrUtil.isBlank(resource) || StrUtil.contains(resource, "..") || StrUtil.contains(resource, "\\")) {
+            return false;
+        }
+        Path baseDir = Paths.get(FortuneBootConfig.getFileBaseDir()).toAbsolutePath().normalize();
+        Path resolved = baseDir.resolve(resource.startsWith("/") ? resource.substring(1) : resource).normalize();
+        if (!resolved.startsWith(baseDir)) {
+            return false;
+        }
+        // 检查允许下载的文件规则
+        return isExtensionAllowed(FileNameUtil.getSuffix(resource), ALLOWED_EXTENSIONS);
     }
 
     /**

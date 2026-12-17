@@ -27,6 +27,9 @@ public class FilterConfig {
     @Value("${fortuneboot.api-prefix:}")
     private String apiPrefix;
 
+    @Value("${fortuneboot.cors.allowed-origins:}")
+    private String allowedOrigins;
+
 
 
     @Bean
@@ -81,9 +84,19 @@ public class FilterConfig {
     @Bean
     public CorsFilter corsFilter() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowCredentials(true);
-        // 设置访问源地址
-        config.addAllowedOriginPattern("*");
+        if (allowedOrigins != null && !allowedOrigins.isBlank()) {
+            for (String origin : allowedOrigins.split(",")) {
+                String trimmed = origin.trim();
+                if (!trimmed.isEmpty()) {
+                    config.addAllowedOriginPattern(trimmed);
+                }
+            }
+            config.setAllowCredentials(true);
+        } else {
+            // 未配置显式白名单时禁止通配符携带凭据，主 API 使用 Authorization 请求头不受影响
+            config.setAllowCredentials(false);
+            config.addAllowedOriginPattern("*");
+        }
         // 设置访问源请求头
         config.addAllowedHeader("*");
         // 设置访问源请求方法

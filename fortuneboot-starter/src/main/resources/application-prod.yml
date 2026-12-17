@@ -51,6 +51,9 @@ logging:
 
 
 springdoc:
+  api-docs:
+    # 生产环境默认关闭 OpenAPI 文档端点
+    enabled: ${SWAGGER_ENABLE:false}
   swagger-ui:
     # 生产环境默认关闭 Swagger UI
     enabled: ${SWAGGER_ENABLE:false}

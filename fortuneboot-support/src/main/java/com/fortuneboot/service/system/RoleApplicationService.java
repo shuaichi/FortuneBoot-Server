@@ -5,6 +5,7 @@ import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.infrastructure.user.AuthenticationUtils;
+import com.fortuneboot.infrastructure.user.web.DataScopeEnum;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.factory.system.factory.RoleModelFactory;
 import com.fortuneboot.factory.system.model.RoleModel;
@@ -85,13 +86,50 @@ public class RoleApplicationService {
 
     private void checkCanModifyTargetRole(RoleModel roleModel) {
         SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
-        if (Boolean.TRUE.equals(roleModel.getIsAdmin()) && !current.isAdmin()) {
+        if (current.isAdmin()) {
+            return;
+        }
+        if (Boolean.TRUE.equals(roleModel.getIsAdmin())) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
+        if (current.getRoleInfo() != null && Objects.equals(current.getRoleInfo().getRoleId(), roleModel.getRoleId())) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
+    }
+
+    private void checkDataScopeCeiling(Integer targetDataScope) {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (current.isAdmin() || targetDataScope == null) {
+            return;
+        }
+        DataScopeEnum callerScope = current.getRoleInfo() == null ? DataScopeEnum.ONLY_SELF : current.getRoleInfo().getDataScope();
+        if (callerScope != DataScopeEnum.ALL && Objects.equals(targetDataScope, DataScopeEnum.ALL.getValue())) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
+    }
+
+    private void checkDataScopeCeiling(String targetDataScope) {
+        if (targetDataScope == null || targetDataScope.isBlank()) {
+            return;
+        }
+        try {
+            this.checkDataScopeCeiling(Integer.valueOf(targetDataScope.trim()));
+        } catch (NumberFormatException e) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
+    }
+
+    private void checkAllowRegisterPrivilege(Boolean allowRegister) {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (!current.isAdmin() && Boolean.TRUE.equals(allowRegister)) {
             throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
         }
     }
 
     public void addRole(AddRoleCommand addCommand) {
         this.checkMenuPrivilegeCeiling(addCommand.getMenuIds());
+        this.checkDataScopeCeiling(addCommand.getDataScope());
+        this.checkAllowRegisterPrivilege(addCommand.getAllowRegister());
         RoleModel roleModel = roleModelFactory.create();
         roleModel.loadAddCommand(addCommand);
         roleModel.setIsAdmin(Boolean.FALSE);
@@ -121,6 +159,8 @@ public class RoleApplicationService {
         RoleModel roleModel = roleModelFactory.loadById(updateCommand.getRoleId());
         this.checkCanModifyTargetRole(roleModel);
         this.checkMenuPrivilegeCeiling(updateCommand.getMenuIds());
+        this.checkDataScopeCeiling(updateCommand.getDataScope());
+        this.checkAllowRegisterPrivilege(updateCommand.getAllowRegister());
         roleModel.loadUpdateCommand(updateCommand);
 
         roleModel.checkRoleKeyUnique();
@@ -148,6 +188,7 @@ public class RoleApplicationService {
     public void updateDataScope(UpdateDataScopeCommand command) {
         RoleModel roleModel = roleModelFactory.loadById(command.getRoleId());
         this.checkCanModifyTargetRole(roleModel);
+        this.checkDataScopeCeiling(command.getDataScope());
 
         // 定向更新 dataScope，避免 RoleModel.updateById() 清空 sys_role_menu
         roleRepository.update(null, new LambdaUpdateWrapper<SysRoleEntity>()
