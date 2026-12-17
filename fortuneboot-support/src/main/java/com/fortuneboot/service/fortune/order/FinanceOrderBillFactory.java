@@ -78,6 +78,6 @@ public class FinanceOrderBillFactory {
         bill.setConfirm(command.getConfirm());
         bill.setInclude(command.getInclude());
         bill.setRemark(command.getRemark());
-        bill.setToAccountId(command.getToAccountId());
+        bill.setToAccountId(null);
     }
 }

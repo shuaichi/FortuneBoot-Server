@@ -140,13 +140,14 @@ public class FinanceOrderEntryAssembler {
             if (book != null) {
                 row.setBookName(book.getBookName());
             }
+            Long groupId = book == null ? null : book.getGroupId();
             FortuneAccountEntity account = accounts.get(row.getAccountId());
-            if (account != null) {
+            if (account != null && (groupId == null || Objects.equals(account.getGroupId(), groupId))) {
                 row.setAccountName(account.getAccountName());
                 row.setCurrencyCode(account.getCurrencyCode());
             }
             FortuneAccountEntity toAccount = accounts.get(row.getToAccountId());
-            if (toAccount != null) {
+            if (toAccount != null && (groupId == null || Objects.equals(toAccount.getGroupId(), groupId))) {
                 row.setToAccountName(toAccount.getAccountName());
                 row.setToCurrencyCode(toAccount.getCurrencyCode());
             }

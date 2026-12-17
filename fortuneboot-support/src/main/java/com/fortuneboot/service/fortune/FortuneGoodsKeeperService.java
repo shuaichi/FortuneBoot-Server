@@ -2,6 +2,8 @@ package com.fortuneboot.service.fortune;
 
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperModifyCommand;
 import com.fortuneboot.domain.entity.fortune.FortuneCategoryEntity;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -73,7 +76,23 @@ public class FortuneGoodsKeeperService {
         dataList.forEach(data -> data.setTagName(map.get(data.getTagId())));
     }
 
+    private void validateCategoryAndTagBelongToBook(Long bookId, Long categoryId, Long tagId) {
+        if (Objects.nonNull(categoryId)) {
+            FortuneCategoryEntity category = fortuneCategoryRepo.getById(categoryId);
+            if (category == null || !Objects.equals(category.getBookId(), bookId)) {
+                throw new ApiException(ErrorCode.Business.CATEGORY_NOT_MATCH_BOOK);
+            }
+        }
+        if (Objects.nonNull(tagId)) {
+            FortuneTagEntity tag = fortuneTagRepo.getById(tagId);
+            if (tag == null || !Objects.equals(tag.getBookId(), bookId)) {
+                throw new ApiException(ErrorCode.Business.TAG_NOT_MATCH_BOOK);
+            }
+        }
+    }
+
     public void add(FortuneGoodsKeeperAddCommand addCommand) {
+        this.validateCategoryAndTagBelongToBook(addCommand.getBookId(), addCommand.getCategoryId(), addCommand.getTagId());
         FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.create();
         model.checkStatus(addCommand.getStatus());
         model.checkRetiredDate(addCommand.getStatus(), addCommand.getRetiredDate());
@@ -84,6 +103,7 @@ public class FortuneGoodsKeeperService {
     public void modify(FortuneGoodsKeeperModifyCommand modifyCommand) {
         FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(modifyCommand.getGoodsKeeperId());
         model.checkBookId(modifyCommand.getBookId());
+        this.validateCategoryAndTagBelongToBook(modifyCommand.getBookId(), modifyCommand.getCategoryId(), modifyCommand.getTagId());
         model.checkStatus(modifyCommand.getStatus());
         model.checkRetiredDate(modifyCommand.getStatus(), modifyCommand.getRetiredDate());
         model.loadModifyCommand(modifyCommand);

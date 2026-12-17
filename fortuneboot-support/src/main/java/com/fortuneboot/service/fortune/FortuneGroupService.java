@@ -140,6 +140,12 @@ public class FortuneGroupService {
 
     public void modify(FortuneGroupModifyCommand groupModifyCommand) {
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupModifyCommand.getGroupId());
+        if (Objects.nonNull(groupModifyCommand.getDefaultBookId())) {
+            FortuneBookEntity defaultBook = fortuneBookRepo.getById(groupModifyCommand.getDefaultBookId());
+            if (defaultBook == null || !Objects.equals(defaultBook.getGroupId(), fortuneGroupModel.getGroupId())) {
+                throw new ApiException(ErrorCode.Business.BOOK_NOT_MATCH_GROUP);
+            }
+        }
         fortuneGroupModel.loadModifyCommand(groupModifyCommand);
         fortuneGroupModel.updateById();
     }

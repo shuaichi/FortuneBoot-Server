@@ -4,6 +4,8 @@ import cn.hutool.core.bean.BeanUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.bo.fortune.*;
 import com.fortuneboot.domain.bo.fortune.tenplate.BookTemplateBo;
 import com.fortuneboot.domain.bo.fortune.tenplate.CategoryTemplateBo;
@@ -114,8 +116,27 @@ public class FortuneBookService {
         return fortuneBookRepo.getEnableBookList(groupId);
     }
 
+    private void validateDefaultAccountsBelongToGroup(Long groupId, Long... accountIds) {
+        for (Long accountId : accountIds) {
+            if (Objects.isNull(accountId)) {
+                continue;
+            }
+            FortuneAccountEntity account = fortuneAccountRepo.getById(accountId);
+            if (account == null || !Objects.equals(account.getGroupId(), groupId)) {
+                throw new ApiException(ErrorCode.Business.ACCOUNT_NOT_MATCH_GROUP);
+            }
+        }
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public FortuneBookModel add(FortuneBookAddCommand bookAddCommand) {
+        this.validateDefaultAccountsBelongToGroup(
+                bookAddCommand.getGroupId(),
+                bookAddCommand.getDefaultExpenseAccountId(),
+                bookAddCommand.getDefaultIncomeAccountId(),
+                bookAddCommand.getDefaultTransferOutAccountId(),
+                bookAddCommand.getDefaultTransferInAccountId()
+        );
         // 创建账本模型并插入
         FortuneBookModel fortuneBookModel = fortuneBookFactory.create();
         fortuneBookModel.loadAddCommand(bookAddCommand);
@@ -231,6 +252,13 @@ public class FortuneBookService {
                 && !StringUtils.equals(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
             financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookModifyCommand.getBookId());
         }
+        this.validateDefaultAccountsBelongToGroup(
+                fortuneBookModel.getGroupId(),
+                bookModifyCommand.getDefaultExpenseAccountId(),
+                bookModifyCommand.getDefaultIncomeAccountId(),
+                bookModifyCommand.getDefaultTransferOutAccountId(),
+                bookModifyCommand.getDefaultTransferInAccountId()
+        );
         fortuneBookModel.loadModifyCommand(bookModifyCommand);
         fortuneBookModel.checkNotInRecycleBin();
         fortuneBookModel.updateById();
