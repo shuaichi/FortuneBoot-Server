@@ -16,6 +16,8 @@ import com.fortuneboot.service.system.MenuApplicationService;
 import com.fortuneboot.domain.dto.menu.RouterDTO;
 import com.fortuneboot.service.system.UserApplicationService;
 import com.fortuneboot.domain.command.user.AddUserCommand;
+import com.fortuneboot.common.core.validation.AddValidation;
+import org.springframework.validation.annotation.Validated;
 import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit;
 import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit.CacheType;
 import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit.LimitType;
@@ -167,7 +169,7 @@ public class LoginRest {
 
     @Operation(summary = "注册接口", description = "注册功能")
     @PostMapping("/register")
-    public ResponseDTO<Void> register(@RequestBody AddUserCommand command) {
+    public ResponseDTO<Void> register(@Validated(AddValidation.class) @RequestBody AddUserCommand command) {
         // 校验是否允许注册
         String configValue = sysConfigRepo.getConfigValueByKey(ConfigKeyEnum.REGISTER.getValue());
         boolean registerUser = Boolean.parseBoolean(configValue);

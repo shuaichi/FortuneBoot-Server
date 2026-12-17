@@ -30,36 +30,42 @@ public class FortuneGoodsKeeperVo {
         if (Objects.nonNull(entity)) {
             BeanUtils.copyProperties(entity, this);
         }
+        this.useByTimes = Boolean.TRUE.equals(this.useByTimes);
         this.holdingTime = this.calculateHoldingTime();
         this.dailyAverageCost = this.calculateDailyAverageCost();
-        this.useByTimesDesc = this.useByTimes ? "是" : "否";
+        this.useByTimesDesc = Boolean.TRUE.equals(this.useByTimes) ? "是" : "否";
         this.statusDesc = GoodsKeeperStatusEnum.getDescByIndex(this.status);
         this.isOverWarranty = this.calculateIsOverWarranty();
     }
 
     private Long calculateHoldingTime() {
-        if (Objects.equals(this.status, GoodsKeeperStatusEnum.ACTIVE.getValue())) {
-            return LocalDate.now().toEpochDay() - this.purchaseDate.toEpochDay() + 1;
-        } else {
-            return this.retiredDate.toEpochDay() - this.purchaseDate.toEpochDay() + 1;
+        if (this.purchaseDate == null) {
+            return 0L;
         }
+        LocalDate endDate = Objects.equals(this.status, GoodsKeeperStatusEnum.ACTIVE.getValue())
+                ? LocalDate.now()
+                : (this.retiredDate != null ? this.retiredDate : LocalDate.now());
+        return Math.max(0L, endDate.toEpochDay() - this.purchaseDate.toEpochDay() + 1);
     }
 
     /**
      * 计算平均使用成本
      */
     private BigDecimal calculateDailyAverageCost() {
+        BigDecimal price = Optional.ofNullable(this.getPrice()).orElse(BigDecimal.ZERO);
+        BigDecimal netPrice = price.subtract(Optional.ofNullable(this.getSoldPrice()).orElse(BigDecimal.ZERO));
         BigDecimal between;
-        if (this.useByTimes) {
-            between = new BigDecimal(this.usageNum);
+        if (Boolean.TRUE.equals(this.useByTimes)) {
+            between = this.usageNum == null ? BigDecimal.ZERO : BigDecimal.valueOf(this.usageNum);
         } else {
             this.usageNum = null;
-            between = new BigDecimal(this.holdingTime);
+            between = this.holdingTime == null ? BigDecimal.ZERO : BigDecimal.valueOf(this.holdingTime);
+        }
+        if (between.compareTo(BigDecimal.ZERO) <= 0) {
+            return netPrice.setScale(2, RoundingMode.HALF_UP);
         }
         // 计算公式：(价格 - 出二手价格（没有则是0）) / 使用次数(时间间隔)
-        return this.getPrice()
-                .subtract(Optional.ofNullable(this.getSoldPrice()).orElse(BigDecimal.ZERO))
-                .divide(between, 2, RoundingMode.HALF_UP);
+        return netPrice.divide(between, 2, RoundingMode.HALF_UP);
     }
 
     /**

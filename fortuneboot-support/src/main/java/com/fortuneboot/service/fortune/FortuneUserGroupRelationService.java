@@ -82,31 +82,37 @@ public class FortuneUserGroupRelationService {
 
     public List<FortuneUserGroupRelationVo> getGroupUser(Long groupId) {
         List<FortuneUserGroupRelationEntity> userGroupList = fortuneUserGroupRelationRepo.getByGroupId(groupId);
+        if (userGroupList.isEmpty()) {
+            return List.of();
+        }
         List<Long> userIds = userGroupList.stream().map(FortuneUserGroupRelationEntity::getUserId).toList();
         List<SysUserEntity> userEntityList = userRepository.listByIds(userIds);
         Map<Long, SysUserEntity> userEntityMap = userEntityList.stream().collect(Collectors.toMap(SysUserEntity::getUserId, Function.identity()));
-        return userGroupList.stream().map(item -> {
-            SysUserEntity user = userEntityMap.get(item.getUserId());
-            FortuneUserGroupRelationVo userGroup = BeanUtil.copyProperties(item, FortuneUserGroupRelationVo.class);
-            userGroup.setUsername(user.getUsername());
-            userGroup.setNickname(user.getNickname());
-            userGroup.setRoleTypeDesc(RoleTypeEnum.getDescByValue(userGroup.getRoleType()));
-            return userGroup;
-        }).toList();
+        return userGroupList.stream()
+                .filter(item -> userEntityMap.containsKey(item.getUserId()))
+                .map(item -> {
+                    SysUserEntity user = userEntityMap.get(item.getUserId());
+                    FortuneUserGroupRelationVo userGroup = BeanUtil.copyProperties(item, FortuneUserGroupRelationVo.class);
+                    userGroup.setUsername(user.getUsername());
+                    userGroup.setNickname(user.getNickname());
+                    userGroup.setRoleTypeDesc(RoleTypeEnum.getDescByValue(userGroup.getRoleType()));
+                    return userGroup;
+                }).toList();
     }
 
     public void setDefaultGroup(Long groupId) {
         List<FortuneUserGroupRelationEntity> groupRelationList = fortuneUserGroupRelationRepo.getByUserId();
+        boolean memberOfTarget = groupRelationList.stream()
+                .anyMatch(relation -> Objects.equals(groupId, relation.getGroupId()));
+        if (!memberOfTarget) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, groupId, "分组");
+        }
+        FortuneGroupEntity groupEntity = fortuneGroupRepo.getById(groupId);
+        if (groupEntity == null || !Boolean.TRUE.equals(groupEntity.getEnable())) {
+            throw new ApiException(ErrorCode.Business.GROUP_CANNOT_SET_UNABLE_GROUP_DEFAULT);
+        }
         for (FortuneUserGroupRelationEntity relationEntity : groupRelationList) {
-            if (Objects.equals(groupId, relationEntity.getGroupId())) {
-                FortuneGroupEntity groupEntity = fortuneGroupRepo.getById(groupId);
-                if (!groupEntity.getEnable()) {
-                    throw new ApiException(ErrorCode.Business.GROUP_CANNOT_SET_UNABLE_GROUP_DEFAULT);
-                }
-                relationEntity.setDefaultGroup(Boolean.TRUE);
-            } else {
-                relationEntity.setDefaultGroup(Boolean.FALSE);
-            }
+            relationEntity.setDefaultGroup(Objects.equals(groupId, relationEntity.getGroupId()));
         }
         fortuneUserGroupRelationRepo.updateBatchById(groupRelationList);
     }

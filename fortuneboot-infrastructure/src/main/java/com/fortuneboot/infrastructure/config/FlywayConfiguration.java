@@ -86,10 +86,11 @@ public class FlywayConfiguration {
     public Flyway flyway(DataSource dataSource,
                          @Value("${db.type:sqlite}") String dbType,
                          @Value("${fortuneboot.flyway.out-of-order:true}") boolean outOfOrder) {
-        String locationPath = "db/migration/" + dbType;
+        String normalizedDbType = "mysql".equalsIgnoreCase(dbType) ? DbType.MYSQL.getDb() : DbType.SQLITE.getDb();
+        String locationPath = "db/migration/" + normalizedDbType;
         log.info(">>> Flyway 迁移脚本目录: classpath:{}", locationPath);
 
-        String baselineVersion = detectBaselineVersion(dataSource, dbType);
+        String baselineVersion = detectBaselineVersion(dataSource, normalizedDbType);
         log.info(">>> Flyway baseline 版本: {}", baselineVersion);
 
         // 使用 Spring ResourcePatternResolver 显式枚举 SQL 文件
@@ -137,7 +138,7 @@ public class FlywayConfiguration {
         // 策略 2: 自动发现失败，使用显式文件列表逐个加载（native image 降级）
         if (loadableResources.isEmpty()) {
             log.info(">>> 使用显式文件列表加载 SQL 迁移脚本 (native image 兼容模式)");
-            String[] files = MIGRATION_FILES.get(dbType);
+            String[] files = MIGRATION_FILES.get(normalizedDbType);
             if (files != null) {
                 for (String filename : files) {
                     ClassPathResource cpr = new ClassPathResource(locationPath + "/" + filename);

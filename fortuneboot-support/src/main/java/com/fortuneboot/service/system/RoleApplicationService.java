@@ -101,6 +101,7 @@ public class RoleApplicationService {
         roleModel.checkRoleNameUnique();
 
         roleModel.updateById();
+        CacheCenter.roleCache.delete(updateCommand.getRoleId());
         // 角色权限变更，踢出所有使用该角色的用户会话
         invalidateLoginCacheByRoleId(updateCommand.getRoleId());
     }
@@ -111,6 +112,7 @@ public class RoleApplicationService {
         roleModel.setStatus(command.getStatus());
 
         roleModel.updateById();
+        CacheCenter.roleCache.delete(command.getRoleId());
         // 角色状态变更（禁用），踢出所有使用该角色的用户会话
         invalidateLoginCacheByRoleId(command.getRoleId());
     }
@@ -119,6 +121,7 @@ public class RoleApplicationService {
         RoleModel roleModel = roleModelFactory.loadById(command.getRoleId());
         roleModel.setDataScope(command.getDataScope());
         roleModel.updateById();
+        CacheCenter.roleCache.delete(command.getRoleId());
         // 数据范围变更，踢出所有使用该角色的用户会话
         invalidateLoginCacheByRoleId(command.getRoleId());
     }
