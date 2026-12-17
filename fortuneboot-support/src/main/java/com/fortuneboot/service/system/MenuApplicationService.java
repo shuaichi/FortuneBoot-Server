@@ -13,6 +13,9 @@ import com.fortuneboot.factory.system.model.MenuModel;
 import com.fortuneboot.factory.system.factory.MenuModelFactory;
 import com.fortuneboot.domain.query.system.MenuQuery;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.infrastructure.user.AuthenticationUtils;
 import com.fortuneboot.common.enums.common.StatusEnum;
 import com.fortuneboot.domain.entity.system.SysMenuEntity;
 import com.fortuneboot.repository.system.SysMenuRepo;
@@ -57,7 +60,15 @@ public class MenuApplicationService {
     }
 
 
+    private void requireAdminForMenuMutation() {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (current == null || !current.isAdmin()) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
+    }
+
     public void addMenu(AddMenuCommand addCommand) {
+        this.requireAdminForMenuMutation();
         MenuModel model = menuModelFactory.create();
         model.loadAddCommand(addCommand);
 
@@ -72,6 +83,7 @@ public class MenuApplicationService {
     }
 
     public void updateMenu(UpdateMenuCommand updateCommand) {
+        this.requireAdminForMenuMutation();
         MenuModel model = menuModelFactory.loadById(updateCommand.getMenuId());
         model.loadUpdateCommand(updateCommand);
 
@@ -86,6 +98,7 @@ public class MenuApplicationService {
 
 
     public void remove(Long menuId) {
+        this.requireAdminForMenuMutation();
         MenuModel menuModel = menuModelFactory.loadById(menuId);
 
         menuModel.checkHasChildMenus();

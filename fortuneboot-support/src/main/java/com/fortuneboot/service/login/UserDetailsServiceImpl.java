@@ -7,6 +7,7 @@ import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.infrastructure.user.web.RoleInfo;
 import com.fortuneboot.infrastructure.user.web.DataScopeEnum;
 import com.fortuneboot.common.enums.common.UserStatusEnum;
+import com.fortuneboot.common.enums.common.StatusEnum;
 import com.fortuneboot.common.enums.BasicEnumUtil;
 import com.fortuneboot.domain.entity.system.SysMenuEntity;
 import com.fortuneboot.domain.entity.system.SysRoleEntity;
@@ -90,7 +91,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
 
         SysRoleEntity roleEntity = roleService.getById(roleId);
 
-        if (roleEntity == null) {
+        if (roleEntity == null || !Objects.equals(StatusEnum.ENABLE.getValue(), roleEntity.getStatus())) {
             return RoleInfo.EMPTY_ROLE;
         }
 

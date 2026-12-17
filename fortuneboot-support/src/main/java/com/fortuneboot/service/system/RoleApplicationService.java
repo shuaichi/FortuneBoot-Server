@@ -30,6 +30,8 @@ import com.fortuneboot.repository.system.SysUserRepo;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
@@ -69,9 +71,30 @@ public class RoleApplicationService {
     }
 
 
+    private void checkMenuPrivilegeCeiling(List<Long> menuIds) {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (current.isAdmin() || CollUtil.isEmpty(menuIds)) {
+            return;
+        }
+        Set<Long> callerMenuIds = current.getRoleInfo() == null ? Set.of() : current.getRoleInfo().getMenuIds();
+        boolean exceeds = menuIds.stream().anyMatch(id -> !callerMenuIds.contains(id));
+        if (exceeds) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
+    }
+
+    private void checkCanModifyTargetRole(RoleModel roleModel) {
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
+        if (Boolean.TRUE.equals(roleModel.getIsAdmin()) && !current.isAdmin()) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
+    }
+
     public void addRole(AddRoleCommand addCommand) {
+        this.checkMenuPrivilegeCeiling(addCommand.getMenuIds());
         RoleModel roleModel = roleModelFactory.create();
         roleModel.loadAddCommand(addCommand);
+        roleModel.setIsAdmin(Boolean.FALSE);
 
         roleModel.checkRoleNameUnique();
         roleModel.checkRoleKeyUnique();
@@ -83,6 +106,7 @@ public class RoleApplicationService {
         if (roleIds != null) {
             for (Long roleId : roleIds) {
                 RoleModel roleModel = roleModelFactory.loadById(roleId);
+                this.checkCanModifyTargetRole(roleModel);
 
                 roleModel.checkRoleCanBeDelete();
 
@@ -95,6 +119,8 @@ public class RoleApplicationService {
 
     public void updateRole(UpdateRoleCommand updateCommand) {
         RoleModel roleModel = roleModelFactory.loadById(updateCommand.getRoleId());
+        this.checkCanModifyTargetRole(roleModel);
+        this.checkMenuPrivilegeCeiling(updateCommand.getMenuIds());
         roleModel.loadUpdateCommand(updateCommand);
 
         roleModel.checkRoleKeyUnique();
@@ -108,10 +134,12 @@ public class RoleApplicationService {
 
     public void updateStatus(UpdateStatusCommand command) {
         RoleModel roleModel = roleModelFactory.loadById(command.getRoleId());
+        this.checkCanModifyTargetRole(roleModel);
 
-        roleModel.setStatus(command.getStatus());
-
-        roleModel.updateById();
+        // 定向更新 status，避免 RoleModel.updateById() 在 menuIds 为空时清空 sys_role_menu
+        roleRepository.update(null, new LambdaUpdateWrapper<SysRoleEntity>()
+                .eq(SysRoleEntity::getRoleId, command.getRoleId())
+                .set(SysRoleEntity::getStatus, command.getStatus()));
         CacheCenter.roleCache.delete(command.getRoleId());
         // 角色状态变更（禁用），踢出所有使用该角色的用户会话
         invalidateLoginCacheByRoleId(command.getRoleId());
@@ -119,8 +147,12 @@ public class RoleApplicationService {
 
     public void updateDataScope(UpdateDataScopeCommand command) {
         RoleModel roleModel = roleModelFactory.loadById(command.getRoleId());
-        roleModel.setDataScope(command.getDataScope());
-        roleModel.updateById();
+        this.checkCanModifyTargetRole(roleModel);
+
+        // 定向更新 dataScope，避免 RoleModel.updateById() 清空 sys_role_menu
+        roleRepository.update(null, new LambdaUpdateWrapper<SysRoleEntity>()
+                .eq(SysRoleEntity::getRoleId, command.getRoleId())
+                .set(SysRoleEntity::getDataScope, command.getDataScope()));
         CacheCenter.roleCache.delete(command.getRoleId());
         // 数据范围变更，踢出所有使用该角色的用户会话
         invalidateLoginCacheByRoleId(command.getRoleId());
@@ -173,8 +205,17 @@ public class RoleApplicationService {
         if (Boolean.TRUE.equals(roleModel.getIsAdmin()) && !current.isAdmin()) {
             throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
         }
+        if (!current.isAdmin()) {
+            List<Long> targetMenuIds = roleRepository.getMenuListByRoleId(roleId).stream()
+                    .map(com.fortuneboot.domain.entity.system.SysMenuEntity::getMenuId)
+                    .toList();
+            this.checkMenuPrivilegeCeiling(targetMenuIds);
+        }
 
         for (Long userId : userIds) {
+            if (!current.isAdmin() && Objects.equals(current.getUserId(), userId)) {
+                throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+            }
             UserModel user = userModelFactory.loadById(userId);
             if (Boolean.TRUE.equals(user.getIsAdmin()) && !current.isAdmin()) {
                 throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
