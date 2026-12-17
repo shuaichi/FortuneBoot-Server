@@ -503,18 +503,24 @@ public class FortuneBillService {
     /**
      * 修改账单 - 真正的更新操作，而不是删除+新增
      */
+    private void lockBillOrThrow(Long billId) {
+        if (billId == null || fortuneBillRepo.lockBill(billId) != 1) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, billId, "账单");
+        }
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneBillModifyCommand modifyCommand) {
-        FortuneBillModel originalBillForPipeline = fortuneBillFactory.loadById(modifyCommand.getBillId());
-        if (orderPipelineAdapter.isOrderEntry(originalBillForPipeline, modifyCommand)) {
+        // 1. 事务内先加行锁再读取，防止 MySQL RR 旧快照及并发 modify/remove/confirm 导致余额漂移
+        this.lockBillOrThrow(modifyCommand.getBillId());
+        FortuneBillModel originalBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
+        if (orderPipelineAdapter.isOrderEntry(originalBill, modifyCommand)) {
             orderPipelineAdapter.mutate(FinanceOrderEntryMutation.Operation.MODIFY, modifyCommand,
                     modifyCommand.getBillId());
             return;
         }
         this.validatePublicBillType(modifyCommand.getBillType());
         extraCategoryValidator.validate(modifyCommand);
-        // 1. 加载原账单
-        FortuneBillModel originalBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
         originalBill.checkBookId(modifyCommand.getBookId());
         this.validatePublicBillType(originalBill.getBillType());
 
@@ -602,6 +608,7 @@ public class FortuneBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long billId) {
+        this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
         if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
@@ -623,8 +630,10 @@ public class FortuneBillService {
         fortuneMemberRelationRepo.removeByBillId(billId);
         // 物理删除附加费用（手续费/优惠）
         fortuneBillExtraService.phyRemoveByBillId(billId);
-        // 删除账单
-        fortuneBillModel.deleteById();
+        // 删除账单（校验影响行数，防止并发重复退款）
+        if (!fortuneBillModel.deleteById()) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, billId, "账单");
+        }
         // 删除账单附件
         fortuneFileRepo.removeByBillId(billId);
     }
@@ -757,6 +766,7 @@ public class FortuneBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void confirm(Long bookId, Long billId) {
+        this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
         if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
@@ -783,6 +793,7 @@ public class FortuneBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void unConfirm(Long bookId, Long billId) {
+        this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
         if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {

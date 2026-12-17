@@ -9,6 +9,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import com.fortuneboot.domain.vo.fortune.include.*;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
 
 import java.util.Collection;
 import java.util.List;
@@ -20,6 +21,12 @@ import java.util.List;
  * @Date 2024/6/3 23:27
  **/
 public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
+
+    /**
+     * 双库兼容（MySQL 行锁 / SQLite 写锁）锁定账单记录，避免并发 modify/remove/confirm 导致余额漂移
+     */
+    @Update("UPDATE fortune_bill SET bill_id = bill_id WHERE bill_id = #{billId} AND deleted = 0")
+    int lockBill(@Param("billId") Long billId);
 
     @Select("select count(*) from fortune_bill where order_id = #{orderId}")
     int countByOrderIdIncludeDeleted(@Param("orderId") Long orderId);

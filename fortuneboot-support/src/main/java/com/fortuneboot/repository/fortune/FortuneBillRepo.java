@@ -196,4 +196,6 @@ public interface FortuneBillRepo extends IService<FortuneBillEntity> {
     Integer countUnconfirmedBills(BillIncludeQuery query);
 
     boolean compareAndSetConfirm(Long bookId, Long billId, boolean expectedConfirm, boolean targetConfirm);
+
+    int lockBill(Long billId);
 }

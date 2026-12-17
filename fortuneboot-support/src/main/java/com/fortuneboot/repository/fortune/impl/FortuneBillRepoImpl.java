@@ -225,4 +225,9 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
                 .set(FortuneBillEntity::getConfirm, targetConfirm);
         return this.update(wrapper);
     }
+
+    @Override
+    public int lockBill(Long billId) {
+        return fortuneBillMapper.lockBill(billId);
+    }
 }
