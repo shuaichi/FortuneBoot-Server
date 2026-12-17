@@ -74,6 +74,10 @@ public class TokenService {
      * @return 用户信息
      */
     public SystemLoginUser getLoginUser(HttpServletRequest request, HttpServletResponse response) {
+        return getLoginUser(request, response, true);
+    }
+
+    public SystemLoginUser getLoginUser(HttpServletRequest request, HttpServletResponse response, boolean allowRefresh) {
         // 获取请求携带的令牌
         String token = getTokenFromRequest(request);
         if (StrUtil.isNotEmpty(token)) {
@@ -88,19 +92,18 @@ public class TokenService {
                     throw new ApiException(ErrorCode.Client.INVALID_TOKEN);
                 }
 
-                // 检查是否需要刷新 JWT（例如：当剩余有效期 <= autoRefreshTime 时刷新）
-                long now = System.currentTimeMillis();
-                Date exp = claims.getExpiration();
-                long remaining = exp.getTime() - now;
-
-                // autoRefreshTime 单位：分钟（你的 @Value 注入），转换为毫秒
-                long refreshThresholdMs = TimeUnit.MINUTES.toMillis(autoRefreshTime);
-
-                if (remaining > refreshThresholdMs) {
-                    // 生成新的 JWT，并把新的 token 放到响应头，前端需替换掉旧 token
-                    String newToken = generateToken(MapUtil.of(Token.LOGIN_USER_KEY, loginUser.getCachedKey()));
-                    // 把新的 token 放在响应头里（注意前端需要处理）
-                    response.setHeader(header, Token.PREFIX + newToken);
+                // 检查是否需要刷新 JWT（仅当允许刷新且剩余有效期在 (0, autoRefreshTime] 区间内时刷新）
+                if (allowRefresh && response != null) {
+                    long now = System.currentTimeMillis();
+                    Date exp = claims.getExpiration();
+                    if (exp != null) {
+                        long remaining = exp.getTime() - now;
+                        long refreshThresholdMs = TimeUnit.MINUTES.toMillis(autoRefreshTime);
+                        if (remaining > 0 && remaining <= refreshThresholdMs) {
+                            String newToken = generateToken(MapUtil.of(Token.LOGIN_USER_KEY, loginUser.getCachedKey()));
+                            response.setHeader(header, Token.PREFIX + newToken);
+                        }
+                    }
                 }
 
                 return loginUser;

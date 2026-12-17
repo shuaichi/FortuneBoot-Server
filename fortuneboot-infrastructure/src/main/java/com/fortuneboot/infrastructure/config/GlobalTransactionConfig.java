@@ -28,7 +28,7 @@ public class GlobalTransactionConfig {
      * href="https://blog.csdn.net/ycf921244819/article/details/106599489">https://blog.csdn.net/ycf921244819/article/details/106599489</a>）
      * 本项目设置在 applicationService层
      */
-    private static final String POINTCUT_EXPRESSION = "execution(public * com.fortuneboot.domain..*.*ApplicationService.*(..))";
+    private static final String POINTCUT_EXPRESSION = "execution(public * com.fortuneboot.service.system.*ApplicationService.*(..))";
 
 
     /**
@@ -77,6 +77,8 @@ public class GlobalTransactionConfig {
         source.addTransactionalMethod("modify*", txAttrRequired);
         source.addTransactionalMethod("exec*", txAttrRequired);
         source.addTransactionalMethod("set*", txAttrRequired);
+        source.addTransactionalMethod("reset*", txAttrRequired);
+        source.addTransactionalMethod("change*", txAttrRequired);
         // 删除
         source.addTransactionalMethod("del*", txAttrRequired);
         source.addTransactionalMethod("remove*", txAttrRequired);

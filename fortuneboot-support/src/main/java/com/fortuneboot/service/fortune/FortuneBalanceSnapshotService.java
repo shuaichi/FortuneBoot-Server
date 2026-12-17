@@ -143,12 +143,14 @@ public class FortuneBalanceSnapshotService {
                 .filter(book -> book.getBookId() != null)
                 .collect(Collectors.toMap(FortuneBookEntity::getBookId, book -> book, (left, right) -> left));
 
+        List<Long> groupAccountIds = groupAccounts.stream()
+                .map(FortuneAccountEntity::getAccountId)
+                .toList();
         fortuneBalanceSnapshotRepo.removeByAccountIdsAndDateBetween(
-                targetAccounts.stream().map(FortuneAccountEntity::getAccountId).toList(),
-                rebuildStartDate, anchorDate);
+                groupAccountIds, rebuildStartDate, anchorDate);
         for (LocalDate date = anchorDate; !date.isBefore(rebuildStartDate); date = date.minusDays(1)) {
-            List<FortuneBalanceSnapshotEntity> snapshots = buildTargetSnapshots(
-                    date, targetAccounts, groupAccounts, balanceMap, bookMap);
+            List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(
+                    date, groupAccounts, balanceMap, bookMap);
             if (!snapshots.isEmpty()) {
                 fortuneBalanceSnapshotRepo.saveBatch(snapshots, SNAPSHOT_BATCH_SIZE);
             }
@@ -224,10 +226,13 @@ public class FortuneBalanceSnapshotService {
                                                                          List<Long> accountIds) {
         LambdaQueryWrapper<FortuneBillEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillEntity.class);
         wrapper.eq(FortuneBillEntity::getConfirm, Boolean.TRUE)
-                .eq(FortuneBillEntity::getRecycleBin, Boolean.FALSE)
-                .in(accountIds != null && !accountIds.isEmpty(),
-                        FortuneBillEntity::getAccountId, Objects.requireNonNullElse(accountIds, List.of()))
-                .ge(FortuneBillEntity::getTradeTime, LocalDateTime.of(windowStartDate, LocalTime.MIN))
+                .eq(FortuneBillEntity::getRecycleBin, Boolean.FALSE);
+        if (accountIds != null && !accountIds.isEmpty()) {
+            wrapper.and(w -> w.in(FortuneBillEntity::getAccountId, accountIds)
+                    .or()
+                    .in(FortuneBillEntity::getToAccountId, accountIds));
+        }
+        wrapper.ge(FortuneBillEntity::getTradeTime, LocalDateTime.of(windowStartDate, LocalTime.MIN))
                 .orderByAsc(FortuneBillEntity::getTradeTime)
                 .orderByAsc(FortuneBillEntity::getBillId);
         return wrapper;

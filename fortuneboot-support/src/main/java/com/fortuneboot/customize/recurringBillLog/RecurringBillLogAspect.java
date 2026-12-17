@@ -57,7 +57,7 @@ public class RecurringBillLogAspect {
         } catch (Exception e) {
             // 记录失败日志
             Long duration = System.currentTimeMillis() - startTime;
-            String errorMsg = e.getMessage();
+            String errorMsg = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
 
             this.recordExecutionLog(ruleId, executionTime, RecurringBillLogStatusEnum.FAILURE.getValue(),
                     null, errorMsg, duration);
@@ -95,18 +95,27 @@ public class RecurringBillLogAspect {
      */
     private void recordExecutionLog(Long ruleId, LocalDateTime executionTime, Integer status,
                                     Long billId, String errorMsg, Long duration) {
-        if (Objects.isNull(ruleId) || Objects.isNull(billId)) {
-            log.warn("规则ID或者账单ID为空，无法记录执行日志");
+        if (Objects.isNull(ruleId)) {
+            log.warn("规则ID为空，无法记录执行日志");
             return;
         }
+        boolean isSuccess = Objects.equals(status, RecurringBillLogStatusEnum.SUCCESS.getValue());
+        if (isSuccess && Objects.isNull(billId)) {
+            log.warn("成功执行日志缺少账单ID，无法记录执行日志，规则ID: {}", ruleId);
+            return;
+        }
+        Long persistedBillId = Objects.nonNull(billId) ? billId : 0L;
+        String persistedErrorMsg = (errorMsg != null && errorMsg.length() > 1024)
+                ? errorMsg.substring(0, 1024)
+                : errorMsg;
 
         try {
             FortuneRecurringBillLogEntity logEntity = new FortuneRecurringBillLogEntity();
             logEntity.setRuleId(ruleId);
             logEntity.setExecutionTime(executionTime);
             logEntity.setStatus(status);
-            logEntity.setBillId(billId);
-            logEntity.setErrorMsg(errorMsg);
+            logEntity.setBillId(persistedBillId);
+            logEntity.setErrorMsg(persistedErrorMsg);
             logEntity.setExecutionDuration(duration);
 
             fortuneRecurringBillLogRepo.save(logEntity);

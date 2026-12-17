@@ -84,7 +84,8 @@ public class FlywayConfiguration {
 
     @Bean
     public Flyway flyway(DataSource dataSource,
-                         @Value("${db.type:sqlite}") String dbType) {
+                         @Value("${db.type:sqlite}") String dbType,
+                         @Value("${fortuneboot.flyway.out-of-order:true}") boolean outOfOrder) {
         String locationPath = "db/migration/" + dbType;
         log.info(">>> Flyway 迁移脚本目录: classpath:{}", locationPath);
 
@@ -101,7 +102,7 @@ public class FlywayConfiguration {
                 .baselineOnMigrate(true)
                 .baselineVersion(baselineVersion)
                 .validateOnMigrate(true)
-                .outOfOrder(false)
+                .outOfOrder(outOfOrder)
                 .table("flyway_schema_history")
                 .load();
 

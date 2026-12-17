@@ -92,6 +92,7 @@ public class FortuneAccountService {
         fortuneAccountModel.updateById();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void remove(Long groupId, Long accountId) {
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
         fortuneAccountModel.checkGroupId(groupId);

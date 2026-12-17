@@ -222,6 +222,7 @@ public class FortuneBookService {
                 .orElse(null);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneBookModifyCommand bookModifyCommand) {
         FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookModifyCommand.getBookId());
         fortuneBookModel.checkGroupId(bookModifyCommand.getGroupId());
