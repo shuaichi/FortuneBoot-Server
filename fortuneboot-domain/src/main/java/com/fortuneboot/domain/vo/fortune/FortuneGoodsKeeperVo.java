@@ -53,7 +53,10 @@ public class FortuneGoodsKeeperVo {
      */
     private BigDecimal calculateDailyAverageCost() {
         BigDecimal price = Optional.ofNullable(this.getPrice()).orElse(BigDecimal.ZERO);
-        BigDecimal netPrice = price.subtract(Optional.ofNullable(this.getSoldPrice()).orElse(BigDecimal.ZERO));
+        BigDecimal soldDeduction = Objects.equals(this.status, GoodsKeeperStatusEnum.SOLD.getValue())
+                ? Optional.ofNullable(this.getSoldPrice()).orElse(BigDecimal.ZERO)
+                : BigDecimal.ZERO;
+        BigDecimal netPrice = price.subtract(soldDeduction);
         BigDecimal between;
         if (Boolean.TRUE.equals(this.useByTimes)) {
             between = this.usageNum == null ? BigDecimal.ZERO : BigDecimal.valueOf(this.usageNum);

@@ -75,6 +75,7 @@ public class FileRest {
      * 通用上传请求（单个）
      */
     @Operation(summary = "单个上传文件")
+    @PreAuthorize("@permission.has('*:*:*')")
     @RateLimit(key = "file_upload:", time = 60, maxCount = 30, limitType = RateLimit.LimitType.SYSTEM_USER)
     @PostMapping("/upload")
     public ResponseDTO<UploadDTO> uploadFile(MultipartFile file) {
@@ -104,6 +105,7 @@ public class FileRest {
      * 通用上传请求（多个）
      */
     @Operation(summary = "多个上传文件")
+    @PreAuthorize("@permission.has('*:*:*')")
     @RateLimit(key = "file_uploads:", time = 60, maxCount = 15, limitType = RateLimit.LimitType.SYSTEM_USER)
     @PostMapping("/uploads")
     public ResponseDTO<List<UploadDTO>> uploadFiles(List<MultipartFile> files) {

@@ -12,11 +12,11 @@
             ROUND(SUM(
                 CASE
                     WHEN use_by_times = 1 AND usage_num > 0 THEN
-                        (price - COALESCE(sold_price, 0)) / usage_num
+                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) / usage_num
                     WHEN use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - COALESCE(sold_price, 0)
+                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
                     WHEN use_by_times = 0 THEN
-                        (price - COALESCE(sold_price, 0)) /
+                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) /
                         GREATEST(1, DATEDIFF(CASE WHEN status = 1 OR retired_date IS NULL THEN CURDATE() ELSE retired_date END, purchase_date) + 1)
                     ELSE 0
                 END
@@ -29,11 +29,11 @@
             ROUND(SUM(
                 CASE
                     WHEN status = 1 AND use_by_times = 1 AND usage_num > 0 THEN
-                        (price - COALESCE(sold_price, 0)) / usage_num
+                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) / usage_num
                     WHEN status = 1 AND use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - COALESCE(sold_price, 0)
+                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
                     WHEN status = 1 AND use_by_times = 0 THEN
-                        (price - COALESCE(sold_price, 0)) /
+                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) /
                         GREATEST(1, DATEDIFF(CURDATE(), purchase_date) + 1)
                     ELSE 0
                 END
@@ -55,11 +55,11 @@
             ROUND(SUM(
                 CASE
                     WHEN use_by_times = 1 AND usage_num > 0 THEN
-                        CAST((price - COALESCE(sold_price, 0)) AS REAL) / usage_num
+                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) / usage_num
                     WHEN use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - COALESCE(sold_price, 0)
+                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
                     WHEN use_by_times = 0 THEN
-                        CAST((price - COALESCE(sold_price, 0)) AS REAL) /
+                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) /
                         MAX(1, CAST(julianday(CASE WHEN status = 1 OR retired_date IS NULL THEN date('now', 'localtime') ELSE retired_date END) - julianday(purchase_date) AS INTEGER) + 1)
                     ELSE 0
                 END
@@ -72,11 +72,11 @@
             ROUND(SUM(
                 CASE
                     WHEN status = 1 AND use_by_times = 1 AND usage_num > 0 THEN
-                        CAST((price - COALESCE(sold_price, 0)) AS REAL) / usage_num
+                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) / usage_num
                     WHEN status = 1 AND use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - COALESCE(sold_price, 0)
+                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
                     WHEN status = 1 AND use_by_times = 0 THEN
-                        CAST((price - COALESCE(sold_price, 0)) AS REAL) /
+                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) /
                         MAX(1, CAST(julianday(date('now', 'localtime')) - julianday(purchase_date) AS INTEGER) + 1)
                     ELSE 0
                 END

@@ -1,5 +1,6 @@
 package com.fortuneboot.domain.entity.fortune;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
@@ -40,7 +41,7 @@ public class FortuneGoodsKeeperEntity extends BaseEntity<FortuneGoodsKeeperEntit
     private Long categoryId;
 
     @Schema(description = "标签id")
-    @TableField("tag_id")
+    @TableField(value = "tag_id", updateStrategy = FieldStrategy.ALWAYS)
     private Long tagId;
 
     @Schema(description = "价格")
@@ -52,7 +53,7 @@ public class FortuneGoodsKeeperEntity extends BaseEntity<FortuneGoodsKeeperEntit
     private LocalDate purchaseDate;
 
     @Schema(description = "保修日期")
-    @TableField("warranty_date")
+    @TableField(value = "warranty_date", updateStrategy = FieldStrategy.ALWAYS)
     private LocalDate warrantyDate;
 
     @Schema(description = "按次使用")
@@ -60,7 +61,7 @@ public class FortuneGoodsKeeperEntity extends BaseEntity<FortuneGoodsKeeperEntit
     private Boolean useByTimes;
 
     @Schema(description = "使用次数")
-    @TableField("usage_num")
+    @TableField(value = "usage_num", updateStrategy = FieldStrategy.ALWAYS)
     private Long usageNum;
 
     @Schema(description = "状态")
@@ -68,15 +69,15 @@ public class FortuneGoodsKeeperEntity extends BaseEntity<FortuneGoodsKeeperEntit
     private Integer status;
 
     @Schema(description = "退役日期")
-    @TableField("retired_date")
+    @TableField(value = "retired_date", updateStrategy = FieldStrategy.ALWAYS)
     private LocalDate retiredDate;
 
     @Schema(description = "售出价格")
-    @TableField("sold_price")
+    @TableField(value = "sold_price", updateStrategy = FieldStrategy.ALWAYS)
     private BigDecimal soldPrice;
 
     @Schema(description = "备注")
-    @TableField("remark")
+    @TableField(value = "remark", updateStrategy = FieldStrategy.ALWAYS)
     private String remark;
 
 }

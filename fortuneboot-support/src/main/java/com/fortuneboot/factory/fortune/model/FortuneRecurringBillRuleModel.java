@@ -36,9 +36,17 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
         this.fortuneRecurringBillRuleRepo = repository;
     }
 
+    private static final String[] IGNORED_RUNTIME_FIELDS = {
+            "ruleId", "executedCount", "lastExecutedTime", "nextExecutionTime", "lastRecoveryCheck"
+    };
+
     public void loadAddCommand(FortuneRecurringBillRuleAddCommand command) {
         if (Objects.nonNull(command)) {
-            BeanUtil.copyProperties(command, this, "ruleId");
+            BeanUtil.copyProperties(command, this, IGNORED_RUNTIME_FIELDS);
+            this.setExecutedCount(0L);
+            this.setLastExecutedTime(null);
+            this.setNextExecutionTime(null);
+            this.setLastRecoveryCheck(null);
             // 将billRequest设置为json字符串
             this.setBillRequest(JacksonUtil.to(command.getBillRequest()));
         }
@@ -48,7 +56,8 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
         if (Objects.isNull(command)) {
             return;
         }
-        this.loadAddCommand(command);
+        BeanUtil.copyProperties(command, this, IGNORED_RUNTIME_FIELDS);
+        this.setBillRequest(JacksonUtil.to(command.getBillRequest()));
     }
 
     /**
@@ -82,7 +91,10 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
     }
 
     public Boolean checkOverExecutions() {
-        return Objects.nonNull(this.getMaxExecutions()) && this.getExecutedCount() >= this.getMaxExecutions();
+        long executed = Objects.requireNonNullElse(this.getExecutedCount(), 0L);
+        return Objects.nonNull(this.getMaxExecutions())
+                && this.getMaxExecutions() > 0
+                && executed >= this.getMaxExecutions();
     }
 
 

@@ -82,4 +82,10 @@ public class FortuneUserGroupRelationRepoImpl extends ServiceImpl<FortuneUserGro
                 .eq(FortuneUserGroupRelationEntity::getDefaultGroup, Boolean.TRUE);
         return this.list(queryWrapper);
     }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void switchDefaultGroupAtomic(Long userId, Long groupId) {
+        this.baseMapper.switchDefaultGroupAtomic(userId, groupId);
+    }
 }

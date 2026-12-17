@@ -46,14 +46,31 @@ public class FortuneUserGroupRelationService {
 
     private final FortuneGroupRepo fortuneGroupRepo;
 
+    private final org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    private static final int LOCK_STRIPES = 256;
+
+    private final Object[] userMutationLocks = java.util.stream.IntStream.range(0, LOCK_STRIPES)
+            .mapToObj(i -> new Object())
+            .toArray();
+
+    private Object lockForUser(Long userId) {
+        int index = Math.floorMod(Objects.hashCode(userId), LOCK_STRIPES);
+        return userMutationLocks[index];
+    }
+
     public void add(FortuneUserGroupRelationAddCommand addCommand) {
-        FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();
-        relationModel.loadAddCommand(addCommand);
-        relationModel.checkRepeat(addCommand.getUserId());
-        Boolean exists = fortuneUserGroupRelationRepo.existsByUserId(addCommand.getUserId());
-        // 如果不存在分组，则将本分组设置为默认分组
-        relationModel.setDefaultGroup(!exists);
-        relationModel.insert();
+        synchronized (lockForUser(addCommand.getUserId())) {
+            transactionTemplate.executeWithoutResult(status -> {
+                FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();
+                relationModel.loadAddCommand(addCommand);
+                relationModel.checkRepeat(addCommand.getUserId());
+                Boolean exists = fortuneUserGroupRelationRepo.existsByUserId(addCommand.getUserId());
+                // 如果不存在分组，则将本分组设置为默认分组
+                relationModel.setDefaultGroup(!exists);
+                relationModel.insert();
+            });
+        }
     }
 
     public void inviteUser(FortuneUserGroupRelationInviteCommand inviteCommand) {
@@ -61,11 +78,15 @@ public class FortuneUserGroupRelationService {
         if (Objects.isNull(user)) {
             throw new ApiException(ErrorCode.Business.GROUP_USER_NON_EXIST);
         }
-        FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();
-        relationModel.setUserId(user.getUserId());
-        relationModel.loadInviteCommand(inviteCommand);
-        relationModel.checkRepeat(inviteCommand.getUsername());
-        relationModel.insert();
+        synchronized (lockForUser(user.getUserId())) {
+            transactionTemplate.executeWithoutResult(status -> {
+                FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();
+                relationModel.setUserId(user.getUserId());
+                relationModel.loadInviteCommand(inviteCommand);
+                relationModel.checkRepeat(inviteCommand.getUsername());
+                relationModel.insert();
+            });
+        }
     }
 
     public void removeGroupUser(Long id) {
@@ -101,20 +122,22 @@ public class FortuneUserGroupRelationService {
     }
 
     public void setDefaultGroup(Long groupId) {
-        List<FortuneUserGroupRelationEntity> groupRelationList = fortuneUserGroupRelationRepo.getByUserId();
-        boolean memberOfTarget = groupRelationList.stream()
-                .anyMatch(relation -> Objects.equals(groupId, relation.getGroupId()));
-        if (!memberOfTarget) {
-            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, groupId, "分组");
+        SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
+        synchronized (lockForUser(loginUser.getUserId())) {
+            transactionTemplate.executeWithoutResult(status -> {
+                List<FortuneUserGroupRelationEntity> groupRelationList = fortuneUserGroupRelationRepo.getByUserId(loginUser.getUserId());
+                boolean memberOfTarget = groupRelationList.stream()
+                        .anyMatch(relation -> Objects.equals(groupId, relation.getGroupId()));
+                if (!memberOfTarget) {
+                    throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, groupId, "分组");
+                }
+                FortuneGroupEntity groupEntity = fortuneGroupRepo.getById(groupId);
+                if (groupEntity == null || !Boolean.TRUE.equals(groupEntity.getEnable())) {
+                    throw new ApiException(ErrorCode.Business.GROUP_CANNOT_SET_UNABLE_GROUP_DEFAULT);
+                }
+                fortuneUserGroupRelationRepo.switchDefaultGroupAtomic(loginUser.getUserId(), groupId);
+            });
         }
-        FortuneGroupEntity groupEntity = fortuneGroupRepo.getById(groupId);
-        if (groupEntity == null || !Boolean.TRUE.equals(groupEntity.getEnable())) {
-            throw new ApiException(ErrorCode.Business.GROUP_CANNOT_SET_UNABLE_GROUP_DEFAULT);
-        }
-        for (FortuneUserGroupRelationEntity relationEntity : groupRelationList) {
-            relationEntity.setDefaultGroup(Objects.equals(groupId, relationEntity.getGroupId()));
-        }
-        fortuneUserGroupRelationRepo.updateBatchById(groupRelationList);
     }
 
     public Long getDefaultGroupId() {

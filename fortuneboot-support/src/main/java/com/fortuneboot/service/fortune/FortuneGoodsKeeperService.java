@@ -107,6 +107,12 @@ public class FortuneGoodsKeeperService {
         model.checkStatus(modifyCommand.getStatus());
         model.checkRetiredDate(modifyCommand.getStatus(), modifyCommand.getRetiredDate());
         model.loadModifyCommand(modifyCommand);
+        if (Objects.equals(model.getStatus(), com.fortuneboot.common.enums.fortune.GoodsKeeperStatusEnum.ACTIVE.getValue())) {
+            model.setRetiredDate(null);
+            model.setSoldPrice(null);
+        } else if (!Objects.equals(model.getStatus(), com.fortuneboot.common.enums.fortune.GoodsKeeperStatusEnum.SOLD.getValue())) {
+            model.setSoldPrice(null);
+        }
         model.updateById();
     }
 

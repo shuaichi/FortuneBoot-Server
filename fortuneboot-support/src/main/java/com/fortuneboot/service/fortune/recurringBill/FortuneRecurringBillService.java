@@ -90,6 +90,11 @@ public class FortuneRecurringBillService {
         rule.checkBookId(modifyCommand.getBookId());
         rule.loadModifyCommand(modifyCommand);
         rule.checkCronValid();
+        // 置空运行态字段，依赖 MyBatis-Plus NOT_NULL 策略避免并发覆盖 Quartz 的执行计数与时间戳
+        rule.setExecutedCount(null);
+        rule.setLastExecutedTime(null);
+        rule.setNextExecutionTime(null);
+        rule.setLastRecoveryCheck(null);
         rule.updateById();
         if (Boolean.TRUE.equals(rule.getEnable())) {
             scheduleService.scheduleJob(rule);

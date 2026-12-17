@@ -40,22 +40,15 @@ public class FortuneFileRepoImpl extends ServiceImpl<FortuneFileMapper, FortuneF
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void removeByBillId(Long billId) {
-        List<FortuneFileEntity> list = this.getByBillId(billId);
-        if (CollectionUtils.isEmpty(list)) {
-            return;
-        }
-        this.removeByIds(list);
+        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+        queryWrapper.eq(FortuneFileEntity::getBillId, billId);
+        this.remove(queryWrapper);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void phyRemoveByBillId(Long billId) {
-        List<FortuneFileEntity> list = this.getByBillId(billId);
-        if (CollectionUtils.isEmpty(list)) {
-            return;
-        }
-        List<Long> ids = list.stream().map(FortuneFileEntity::getFileId).toList();
-        fortuneFileMapper.phyDeleteByIds(ids);
+        fortuneFileMapper.phyDeleteByBillId(billId);
     }
 
     @Override

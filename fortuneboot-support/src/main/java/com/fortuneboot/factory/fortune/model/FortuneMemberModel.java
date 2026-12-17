@@ -49,7 +49,7 @@ public class FortuneMemberModel extends FortuneMemberEntity {
 
     public void checkMemberExist() {
         FortuneMemberEntity exist = fortuneMemberRepo.getByBookIdAndName(this.getBookId(), this.getMemberName());
-        if (Objects.isNull(exist)) {
+        if (Objects.isNull(exist) || Objects.equals(exist.getMemberId(), this.getMemberId())) {
             return;
         }
         if (exist.getRecycleBin()) {
