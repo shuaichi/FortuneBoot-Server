@@ -68,8 +68,12 @@ public class FortuneCategoryService {
                     query.addQueryCondition(Boolean.TRUE)
             );
 
+            // 收集所有命中节点及其沿途祖先节点，避免三级节点命中但二级父节点未命中时建树丢节点
+            Map<Long, FortuneCategoryEntity> allNodesById = new LinkedHashMap<>();
+            list.forEach(item -> allNodesById.put(item.getCategoryId(), item));
+
             // 递归查找所有关联的根节点ID（优化点：批量查询代替逐级递归）
-            Set<Long> rootIdSet = this.findRootIdsEfficiently(list);
+            Set<Long> rootIdSet = this.findRootIdsEfficiently(list, allNodesById);
 
             // 无匹配节点时直接返回空结果，避免 MyBatis-Plus 生成非法的 category_id IN () 条件
             if (CollectionUtils.isEmpty(rootIdSet)) {
@@ -83,10 +87,10 @@ public class FortuneCategoryService {
                             .in(FortuneCategoryEntity::getCategoryId, rootIdSet)
             );
 
-            // 构建树形结构（优化点：使用缓存优化子节点查询）
+            // 构建树形结构（包含命中节点与路径上的中间父节点）
             List<FortuneCategoryVo> forest = this.buildForestWithCache(
                     result.getRecords(),
-                    list
+                    new ArrayList<>(allNodesById.values())
             );
 
             return new PageDTO<>(forest, result.getTotal());
@@ -98,7 +102,8 @@ public class FortuneCategoryService {
      * @param children 初始子节点列表
      * @return 关联的根节点ID集合
      */
-    private Set<Long> findRootIdsEfficiently(List<FortuneCategoryEntity> children) {
+    private Set<Long> findRootIdsEfficiently(List<FortuneCategoryEntity> children,
+                                             Map<Long, FortuneCategoryEntity> allNodesById) {
         Set<Long> rootIds = new HashSet<>();
         Set<Long> pendingParentIds = new HashSet<>();
 
@@ -120,6 +125,7 @@ public class FortuneCategoryService {
             pendingParentIds.clear();
 
             parents.forEach(parent -> {
+                allNodesById.putIfAbsent(parent.getCategoryId(), parent);
                 if (parent.getParentId() == -1L) {
                     rootIds.add(parent.getCategoryId());
                 } else {

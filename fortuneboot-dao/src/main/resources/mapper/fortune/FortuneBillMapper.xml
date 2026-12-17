@@ -162,7 +162,7 @@
             AND b.deleted = 0
             <include refid="categoryIncludeFilter"/>
             <if test='query.title != null'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-            <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+            <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
           </where>
         ),
         category_totals AS (
@@ -244,7 +244,7 @@
             AND b.deleted = 0
           <include refid="tagPayeeBaseFilter"/>
           <if test='query.title != null'> AND b.title LIKE '%' || #{query.title} || '%' </if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59' </if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day') </if>
         GROUP BY ft.tag_id
     </select>
 
@@ -285,7 +285,7 @@
                 AND b.title LIKE '%' || #{query.title} || '%'
             </if>
             <if test='query.endDate != null'>
-                AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'
+                AND b.trade_time &lt; date(#{query.endDate}, '+1 day')
             </if>
             GROUP BY b.payee_id
         ),
@@ -387,7 +387,7 @@
           AND b.bill_type = #{query.billType}
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
         GROUP BY date(b.trade_time)
         ORDER BY name ASC
     </select>
@@ -418,7 +418,7 @@
           AND b.bill_type = #{query.billType}
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
         GROUP BY m.member_id, m.member_name
         ORDER BY value DESC
     </select>
@@ -457,7 +457,7 @@
           AND b.bill_type IN (1, 2)
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
         GROUP BY name
         ORDER BY name ASC
     </select>
@@ -502,7 +502,7 @@
           AND b.bill_type IN (1, 2)
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
         GROUP BY period
         ORDER BY period ASC
     </select>
@@ -529,7 +529,7 @@
           AND b.bill_type = #{query.billType}
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
         ORDER BY b.amount DESC, b.trade_time DESC
         LIMIT #{query.topN}
     </select>
@@ -556,7 +556,7 @@
           AND b.include = 1
           AND b.bill_type = #{query.billType}
           AND b.trade_time &gt;= #{query.year} || '-01-01'
-          AND b.trade_time &lt;= #{query.year} || '-12-31 23:59:59'
+          AND b.trade_time &lt; date(#{query.year} || '-12-31', '+1 day')
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
         GROUP BY date(b.trade_time)
@@ -600,7 +600,7 @@
               AND b.bill_type = #{query.billType}
               <include refid="billIncludeBaseFilter"/>
               <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-              <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+              <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
             GROUP BY a.account_id, a.account_name, a.account_type
         ), total AS (SELECT SUM(amount) AS total_amount FROM account_amount)
         SELECT accountId, accountName, accountType, amount,
@@ -639,7 +639,7 @@
               AND b.bill_type IN (1, 2, 3, 4, 5, 6)
               <include refid="billIncludeBaseFilter"/>
               <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-              <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+              <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
             GROUP BY b.bill_type
         ), total AS (SELECT SUM(value) AS total_amount FROM type_amount)
         SELECT billType, value,
@@ -664,7 +664,7 @@
         WHERE b.deleted = 0 AND b.include = 1 AND b.bill_type = 1
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
     </select>
 
     <select id="countUnconfirmedBills" databaseId="mysql" resultType="java.lang.Integer">
@@ -682,7 +682,7 @@
         WHERE b.deleted = 0 AND b.include = 1 AND b.confirm = 0
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
-          <if test='query.endDate != null'> AND b.trade_time &lt;= #{query.endDate} || ' 23:59:59'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
     </select>
 
 </mapper>

@@ -112,22 +112,25 @@ public class FortuneRecurringBillService {
      */
     @Async(com.fortuneboot.config.AsyncConfig.ASYNC_EXECUTOR_NAME)
     @EventListener(ApplicationReadyEvent.class)
-    @Transactional(rollbackFor = Exception.class)
     public void initRecurringBills() {
         log.info("开始初始化周期记账任务...");
 
         List<FortuneRecurringBillRuleModel> rules = fortuneRecurringBillRuleFactory.loadAllEnable();
+        int successCount = 0;
 
         for (FortuneRecurringBillRuleModel rule : rules) {
-            // 执行补偿逻辑
-            recoveryService.performRecovery(rule);
-            updateRecoveryCheckTime(rule.getRuleId(), LocalDateTime.now());
-
-            // 创建定时任务
-            scheduleService.scheduleJob(rule);
+            try {
+                // 单条规则隔离：单条补偿失败不影响其余规则补偿与定时任务注册
+                recoveryService.performRecovery(rule);
+                updateRecoveryCheckTime(rule.getRuleId(), LocalDateTime.now());
+                scheduleService.scheduleJob(rule);
+                successCount++;
+            } catch (Exception e) {
+                log.error("初始化周期记账规则失败，规则ID: {}", rule.getRuleId(), e);
+            }
         }
 
-        log.info("周期记账任务初始化完成，共加载{}个任务", rules.size());
+        log.info("周期记账任务初始化完成，共加载{}个任务，成功{}个", rules.size(), successCount);
     }
 
     private void updateRecoveryCheckTime(Long ruleId, LocalDateTime checkTime) {

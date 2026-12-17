@@ -65,8 +65,12 @@ public class FortuneTagService {
             // 获取所有符合条件的节点（包括非根节点）
             List<FortuneTagEntity> list = fortuneTagRepo.list(query.addQueryCondition(Boolean.TRUE));
 
+            // 收集所有命中节点及其沿途祖先节点，避免三级节点命中但二级父节点未命中时建树丢节点
+            Map<Long, FortuneTagEntity> allNodesById = new LinkedHashMap<>();
+            list.forEach(item -> allNodesById.put(item.getTagId(), item));
+
             // 递归查找所有关联的根节点ID（优化点：批量查询代替逐级递归）
-            Set<Long> rootIdSet = this.findRootIdsEfficiently(list);
+            Set<Long> rootIdSet = this.findRootIdsEfficiently(list, allNodesById);
 
             // 无匹配节点时直接返回空结果，避免 MyBatis-Plus 生成非法的 tag_id IN () 条件
             if (CollectionUtils.isEmpty(rootIdSet)) {
@@ -79,8 +83,8 @@ public class FortuneTagService {
                     query.addQueryCondition().in(FortuneTagEntity::getTagId, rootIdSet)
             );
 
-            // 构建树形结构（优化点：使用缓存优化子节点查询）
-            List<FortuneTagVo> forest = this.buildForestWithCache(result.getRecords(), list);
+            // 构建树形结构（包含命中节点与路径上的中间父节点）
+            List<FortuneTagVo> forest = this.buildForestWithCache(result.getRecords(), new ArrayList<>(allNodesById.values()));
 
             return new PageDTO<>(forest, result.getTotal());
         }
@@ -90,7 +94,8 @@ public class FortuneTagService {
      * @param children 初始子节点列表
      * @return 关联的根节点ID集合
      */
-    private Set<Long> findRootIdsEfficiently(List<FortuneTagEntity> children) {
+    private Set<Long> findRootIdsEfficiently(List<FortuneTagEntity> children,
+                                             Map<Long, FortuneTagEntity> allNodesById) {
         Set<Long> rootIds = new HashSet<>();
         Set<Long> pendingParentIds = new HashSet<>();
 
@@ -110,6 +115,7 @@ public class FortuneTagService {
             pendingParentIds.clear();
 
             parents.forEach(parent -> {
+                allNodesById.putIfAbsent(parent.getTagId(), parent);
                 if (parent.getParentId() == -1L) {
                     rootIds.add(parent.getTagId());
                 } else {
