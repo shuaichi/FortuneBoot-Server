@@ -212,7 +212,9 @@ public class FortuneBillImportConverter {
                 continue;
             }
             String categoryName = StringUtils.trim(parts[0]);
-            BigDecimal amount = parsePositiveAmount(row, parts[1], "分类【" + categoryName + "】金额");
+            BigDecimal amount = Objects.equals(command.getBillType(), BillTypeEnum.EXPENSE.getValue())
+                    ? parseNonZeroAmount(row, parts[1], "分类【" + categoryName + "】金额")
+                    : parsePositiveAmount(row, parts[1], "分类【" + categoryName + "】金额");
             FortuneCategoryEntity category = context.getCategory(command.getBillType(), categoryName);
             if (Objects.isNull(category)) {
                 row.addError("第" + row.getRowNum() + "行：分类【" + categoryName + "】不存在或未启用");
@@ -321,6 +323,20 @@ public class FortuneBillImportConverter {
         }
     }
 
+    private BigDecimal parseNonZeroAmount(FortuneBillImportRow row, String value, String fieldName) {
+        try {
+            BigDecimal amount = new BigDecimal(StringUtils.trim(value));
+            if (amount.compareTo(BigDecimal.ZERO) == 0) {
+                row.addError("第" + row.getRowNum() + "行：" + fieldName + "不能为0");
+                return null;
+            }
+            return amount;
+        } catch (NumberFormatException e) {
+            row.addError("第" + row.getRowNum() + "行：" + fieldName + "【" + value + "】不是有效金额");
+            return null;
+        }
+    }
+
     private void validateAmount(FortuneBillImportRow row, FortuneBillAddCommand command, BigDecimal amount) {
         if (Objects.isNull(amount) || CollectionUtils.isEmpty(command.getCategoryAmountPair())) {
             return;
@@ -328,6 +344,10 @@ public class FortuneBillImportConverter {
         BigDecimal total = command.getCategoryAmountPair().stream()
                 .map(CategoryAmountDTO::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (total.compareTo(BigDecimal.ZERO) == 0) {
+            row.addError("第" + row.getRowNum() + "行：分类金额合计不能为0");
+            return;
+        }
         if (amount.compareTo(total) != 0) {
             row.addError("第" + row.getRowNum() + "行：金额必须等于分类金额合计");
         }
@@ -352,8 +372,10 @@ public class FortuneBillImportConverter {
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal fee = sumExtras(command.getExtras(), BillExtraTypeEnum.FEE.getValue(), null);
         BigDecimal discount = sumExtras(command.getExtras(), BillExtraTypeEnum.DISCOUNT.getValue(), null);
-        if (amount.add(fee).subtract(discount).compareTo(BigDecimal.ZERO) <= 0) {
+        if (amount.compareTo(BigDecimal.ZERO) > 0 && amount.add(fee).subtract(discount).compareTo(BigDecimal.ZERO) <= 0) {
             row.addError("第" + row.getRowNum() + "行：优惠金额不能大于或等于账单金额与手续费合计");
+        } else if (amount.compareTo(BigDecimal.ZERO) < 0 && amount.add(fee).subtract(discount).compareTo(BigDecimal.ZERO) >= 0) {
+            row.addError("第" + row.getRowNum() + "行：退款账单附加费用调整后净额必须仍小于0");
         }
     }
 

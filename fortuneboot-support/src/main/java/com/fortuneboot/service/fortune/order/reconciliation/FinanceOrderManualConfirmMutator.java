@@ -1,15 +1,21 @@
 package com.fortuneboot.service.fortune.order.reconciliation;
 
+import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderAuditActionEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderComponentEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderLedgerVersionEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderReconciliationStatusEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.order.FinanceOrderReconciliationConfirmCommand;
 import com.fortuneboot.domain.dto.fortune.order.FinanceOrderLedgerSnapshot;
+import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderEntity;
 import com.fortuneboot.domain.rule.fortune.order.FinanceOrderFieldRule;
 import com.fortuneboot.domain.vo.fortune.order.FinanceOrderMutationVo;
+import com.fortuneboot.repository.fortune.FortuneBillRepo;
 import com.fortuneboot.repository.fortune.FortuneFinanceOrderRepo;
 import com.fortuneboot.service.fortune.order.FinanceOrderAccessGuard;
 import com.fortuneboot.service.fortune.order.FinanceOrderMutationAuditRecorder;
@@ -32,6 +38,7 @@ public class FinanceOrderManualConfirmMutator {
 
     private final FinanceOrderReconciliationScanner scanner;
     private final FortuneFinanceOrderRepo orderRepo;
+    private final FortuneBillRepo billRepo;
     private final FinanceOrderAccessGuard accessGuard;
     private final FinanceOrderMutationAuditRecorder auditRecorder;
 
@@ -41,7 +48,8 @@ public class FinanceOrderManualConfirmMutator {
             return confirmNoOp(command, order, requestHash);
         }
 
-        FinanceOrderLedgerSnapshot snapshot = currentSnapshot(order);
+        FinanceOrderReconciliationOrderScan orderScan = currentOrderScan(order);
+        FinanceOrderLedgerSnapshot snapshot = orderScan == null ? null : orderScan.getSnapshot();
         if (snapshot == null && order.getOutAmount() == null && order.getInAmount() == null) {
             throw new ApiException(ErrorCode.Business.ORDER_RECONCILIATION_REQUIRED);
         }
@@ -54,6 +62,7 @@ public class FinanceOrderManualConfirmMutator {
         Map<String, Object> before = auditRecorder.reconciliationAuditSnapshot(order);
         normalizeDisplayFields(order);
         applySnapshot(order, snapshot);
+        upgradeLegacyClaimBills(order, orderScan);
 
         order.setReconciliationStatus(FinanceOrderReconciliationStatusEnum.READY.getValue());
         order.setReconciliationNote(null);
@@ -68,12 +77,26 @@ public class FinanceOrderManualConfirmMutator {
         return result;
     }
 
-    private FinanceOrderLedgerSnapshot currentSnapshot(FortuneFinanceOrderEntity order) {
+    private FinanceOrderReconciliationOrderScan currentOrderScan(FortuneFinanceOrderEntity order) {
         return scanner.scan(order.getBookId()).orders().stream()
                 .filter(item -> Objects.equals(item.getOrder().getOrderId(), order.getOrderId()))
                 .findFirst()
-                .map(FinanceOrderReconciliationOrderScan::getSnapshot)
                 .orElse(null);
+    }
+
+    private void upgradeLegacyClaimBills(FortuneFinanceOrderEntity order, FinanceOrderReconciliationOrderScan orderScan) {
+        if (orderScan == null || orderScan.getSnapshot() == null
+                || !Objects.equals(FinanceOrderTypeEnum.EXPENSE_CLAIM.getValue(), order.getType())) {
+            return;
+        }
+        for (FortuneBillEntity bill : orderScan.getBills()) {
+            if (FinanceOrderLedgerVersionEnum.isLegacyValue(bill.getOrderLedgerVersion())
+                    && BillTypeEnum.isClaimValue(bill.getBillType())) {
+                bill.setOrderComponent(FinanceOrderComponentEnum.PRINCIPAL.getValue());
+                bill.setOrderLedgerVersion(FinanceOrderLedgerVersionEnum.CURRENT.getValue());
+                billRepo.updateById(bill);
+            }
+        }
     }
 
     private void normalizeDisplayFields(FortuneFinanceOrderEntity order) {

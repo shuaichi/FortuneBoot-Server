@@ -77,6 +77,16 @@ public class FortuneBillBo {
     private String orderCurrencyCode;
 
     /**
+     * 单据状态
+     */
+    private Integer orderStatus;
+
+    /**
+     * 单据对账状态
+     */
+    private String orderReconciliationStatus;
+
+    /**
      * 账户
      */
     @ExcelColumn(name = "账户")

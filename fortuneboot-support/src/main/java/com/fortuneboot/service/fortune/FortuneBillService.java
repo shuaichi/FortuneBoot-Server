@@ -5,6 +5,9 @@ import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderReconciliationStatusEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderStatusEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderTypeEnum;
 import com.fortuneboot.common.enums.fortune.CategoryTypeEnum;
 import com.fortuneboot.domain.bo.fortune.FortuneBillBo;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
@@ -117,7 +120,30 @@ public class FortuneBillService {
      */
     public List<FortuneBillImportExcelVo> listImportExcelRows(FortuneBillQuery query) {
         PageDTO<FortuneBillBo> page = this.getPage(query);
-        return importExcelExporter.toImportExcelRows(page.getRows());
+        List<FortuneBillBo> exportableRows = page.getRows().stream()
+                .filter(this::isImportExportableBill)
+                .toList();
+        return importExcelExporter.toImportExcelRows(exportableRows);
+    }
+
+    private boolean isImportExportableBill(FortuneBillBo billBo) {
+        if (billBo == null || Boolean.TRUE.equals(billBo.getRecycleBin()) || billBo.getBillType() == null) {
+            return false;
+        }
+        Integer billType = billBo.getBillType();
+        if (Objects.equals(BillTypeEnum.EXPENSE.getValue(), billType)
+                || Objects.equals(BillTypeEnum.INCOME.getValue(), billType)
+                || Objects.equals(BillTypeEnum.TRANSFER.getValue(), billType)) {
+            return billBo.getOrderId() == null;
+        }
+        if (Objects.equals(BillTypeEnum.ADVANCE.getValue(), billType)
+                || Objects.equals(BillTypeEnum.REIMBURSE.getValue(), billType)) {
+            return billBo.getOrderId() != null
+                    && Objects.equals(FinanceOrderTypeEnum.EXPENSE_CLAIM.getValue(), billBo.getOrderType())
+                    && FinanceOrderStatusEnum.isEditableValue(billBo.getOrderStatus())
+                    && FinanceOrderReconciliationStatusEnum.isReadyValue(billBo.getOrderReconciliationStatus());
+        }
+        return false;
     }
 
     public PageDTO<FortuneBillBo> getPage(FortuneBillQuery query) {
@@ -283,6 +309,8 @@ public class FortuneBillService {
             }
             billBo.setOrderType(order.getType());
             billBo.setOrderCurrencyCode(order.getCurrencyCode());
+            billBo.setOrderStatus(order.getStatus());
+            billBo.setOrderReconciliationStatus(order.getReconciliationStatus());
         }
     }
 

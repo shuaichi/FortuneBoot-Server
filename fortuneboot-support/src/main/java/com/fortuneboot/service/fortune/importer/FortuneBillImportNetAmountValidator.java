@@ -25,8 +25,11 @@ class FortuneBillImportNetAmountValidator {
         if (Objects.equals(command.getBillType(), BillTypeEnum.EXPENSE.getValue())) {
             BigDecimal fee = sumExtras(command, 1, null);
             BigDecimal discount = sumExtras(command, 2, null);
-            if (billModel.getAmount().add(fee).subtract(discount).compareTo(BigDecimal.ZERO) <= 0) {
+            BigDecimal amount = billModel.getAmount();
+            if (amount.compareTo(BigDecimal.ZERO) > 0 && amount.add(fee).subtract(discount).compareTo(BigDecimal.ZERO) <= 0) {
                 throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "优惠金额不能大于或等于账单金额与手续费合计");
+            } else if (amount.compareTo(BigDecimal.ZERO) < 0 && amount.add(fee).subtract(discount).compareTo(BigDecimal.ZERO) >= 0) {
+                throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "退款账单附加费用调整后净额必须仍小于0");
             }
         }
         if (Objects.equals(command.getBillType(), BillTypeEnum.TRANSFER.getValue())) {
