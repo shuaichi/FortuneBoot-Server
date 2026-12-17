@@ -72,11 +72,15 @@ public class FortuneTagModel extends FortuneTagEntity {
     public void checkHeight() {
         Long pId = this.getParentId();
         int height = 1;
-        while (pId != -1) {
-            if (height > 3) {
+        Set<Long> visited = new HashSet<>();
+        while (pId != null && pId != -1) {
+            if (height > 3 || !visited.add(pId)) {
                 throw new ApiException(ErrorCode.Business.TAG_HEIGHT_EXCEEDS_THREE);
             }
             FortuneTagEntity parent = fortuneTagRepo.getById(pId);
+            if (parent == null || !Objects.equals(parent.getBookId(), this.getBookId())) {
+                throw new ApiException(ErrorCode.Business.TAG_NOT_MATCH_BOOK);
+            }
             pId = parent.getParentId();
             height++;
         }

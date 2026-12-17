@@ -219,8 +219,9 @@ public class FortuneCategoryService {
             );
 
             List<FortuneCategoryVo> childrenVos = childrenEntities.stream()
-                    // 过滤回收站条目
-                    .filter(e -> !e.getRecycleBin())
+                    // 按账本隔离并过滤回收站条目，防止跨账本树注入
+                    .filter(e -> Objects.equals(e.getBookId(), parentVo.getBookId()))
+                    .filter(e -> !Boolean.TRUE.equals(e.getRecycleBin()))
                     .map(FortuneCategoryVo::new)
                     .collect(Collectors.toList());
 
@@ -294,7 +295,9 @@ public class FortuneCategoryService {
         fortuneCategoryModel.deleteById();
         List<FortuneCategoryEntity> children = fortuneCategoryRepo.getByParentId(categoryId);
         for (FortuneCategoryEntity child : children) {
-            this.remove(bookId, child.getCategoryId());
+            if (Objects.equals(child.getBookId(), bookId)) {
+                this.remove(bookId, child.getCategoryId());
+            }
         }
     }
 

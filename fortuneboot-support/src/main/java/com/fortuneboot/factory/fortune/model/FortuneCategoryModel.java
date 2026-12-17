@@ -53,11 +53,17 @@ public class FortuneCategoryModel extends FortuneCategoryEntity {
     public void checkHeight() {
         Long pId = this.getParentId();
         int height = 1;
-        while (pId != -1) {
-            if (height > 3) {
+        Set<Long> visited = new HashSet<>();
+        while (pId != null && pId != -1) {
+            if (height > 3 || !visited.add(pId)) {
                 throw new ApiException(ErrorCode.Business.TAG_HEIGHT_EXCEEDS_THREE);
             }
             FortuneCategoryEntity parent = fortuneCategoryRepo.getById(pId);
+            if (parent == null
+                    || !Objects.equals(parent.getBookId(), this.getBookId())
+                    || (this.getCategoryType() != null && !Objects.equals(parent.getCategoryType(), this.getCategoryType()))) {
+                throw new ApiException(ErrorCode.Business.CATEGORY_NOT_MATCH_BOOK);
+            }
             pId = parent.getParentId();
             height++;
         }

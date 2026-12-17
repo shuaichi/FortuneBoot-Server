@@ -201,8 +201,9 @@ public class FortuneTagService {
             );
 
             List<FortuneTagVo> childrenVos = childrenEntities.stream()
-                    // 过滤回收站条目
-                    .filter(e -> !e.getRecycleBin())
+                    // 按账本隔离并过滤回收站条目，防止跨账本树注入
+                    .filter(e -> Objects.equals(e.getBookId(), parentVo.getBookId()))
+                    .filter(e -> !Boolean.TRUE.equals(e.getRecycleBin()))
                     .map(FortuneTagVo::new).toList();
 
             childrenVos.forEach(parentVo::addChild);
@@ -297,10 +298,12 @@ public class FortuneTagService {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
         fortuneTagModel.checkBookId(bookId);
         fortuneTagModel.deleteById();
-        // 递归删除子级标签
+        // 递归删除同账本下的子级标签
         List<FortuneTagEntity> children = fortuneTagRepo.getByParentId(tagId);
         for (FortuneTagEntity child : children) {
-            this.remove(bookId, child.getTagId());
+            if (Objects.equals(child.getBookId(), bookId)) {
+                this.remove(bookId, child.getTagId());
+            }
         }
     }
 
