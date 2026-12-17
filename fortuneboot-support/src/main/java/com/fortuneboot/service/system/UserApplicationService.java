@@ -35,6 +35,7 @@ import com.fortuneboot.domain.dto.user.UserDetailDTO;
 import com.fortuneboot.domain.dto.user.UserProfileDTO;
 import com.fortuneboot.domain.query.system.SearchUserQuery;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
+import com.fortuneboot.infrastructure.user.AuthenticationUtils;
 import com.fortuneboot.domain.entity.system.SysRoleEntity;
 import com.fortuneboot.domain.entity.system.SysUserEntity;
 import com.fortuneboot.repository.system.SysUserRepo;
@@ -197,8 +198,29 @@ public class UserApplicationService {
     }
 
     @Transactional(rollbackFor = Exception.class)
+    private SystemLoginUser getCurrentLoginUserOrNull() {
+        try {
+            return AuthenticationUtils.getSystemLoginUser();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void checkCanAssignRole(SysRoleEntity targetRole) {
+        if (targetRole == null) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, null, "角色");
+        }
+        if (Boolean.TRUE.equals(targetRole.getIsAdmin())) {
+            SystemLoginUser current = this.getCurrentLoginUserOrNull();
+            if (current == null || !current.isAdmin()) {
+                throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+            }
+        }
+    }
+
     public void addUser(AddUserCommand command) {
         SysRoleEntity role = roleRepository.getById(command.getRoleId());
+        this.checkCanAssignRole(role);
         UserModel model = userModelFactory.create();
 
         // 1. 加载数据
@@ -227,7 +249,16 @@ public class UserApplicationService {
 
     public void updateUser(UpdateUserCommand command) {
         SysRoleEntity role = roleRepository.getById(command.getRoleId());
+        this.checkCanAssignRole(role);
         UserModel model = userModelFactory.loadById(command.getUserId());
+        SystemLoginUser current = this.getCurrentLoginUserOrNull();
+        if (Boolean.TRUE.equals(model.getIsAdmin()) && (current == null || !current.isAdmin())) {
+            throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
+        }
+        if (current != null && Objects.equals(current.getUserId(), model.getUserId())
+                && !Objects.equals(model.getRoleId(), command.getRoleId())) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
         model.setIsAdmin(role.getIsAdmin());
         command.setSource(model.getSource());
 
@@ -262,11 +293,17 @@ public class UserApplicationService {
 
     public void resetUserPassword(ResetPasswordCommand command) {
         UserModel userModel = userModelFactory.loadById(command.getUserId());
+        SystemLoginUser current = this.getCurrentLoginUserOrNull();
+        if (Boolean.TRUE.equals(userModel.getIsAdmin()) && (current == null || !current.isAdmin())) {
+            throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
+        }
 
         userModel.resetPassword(command.getPassword());
         userModel.updateById();
 
         CacheCenter.userCache.delete(userModel.getUserId());
+        // 密码重置后强制吊销旧登录会话
+        cacheService.removeLoginUserByUserId(userModel.getUserId());
     }
 
     public void changeUserStatus(ChangeStatusCommand command) {

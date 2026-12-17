@@ -2,6 +2,10 @@ package com.fortuneboot.service.system;
 
 import cn.hutool.core.collection.CollUtil;
 import com.fortuneboot.common.core.page.PageDTO;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.infrastructure.user.AuthenticationUtils;
+import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.factory.system.factory.RoleModelFactory;
 import com.fortuneboot.factory.system.model.RoleModel;
 import com.fortuneboot.repository.system.SysMenuRepo;
@@ -136,10 +140,17 @@ public class RoleApplicationService {
         if (CollUtil.isEmpty(userIds)) {
             return;
         }
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
 
         for (Long userId : userIds) {
+            UserModel target = userModelFactory.loadById(userId);
+            if (Boolean.TRUE.equals(target.getIsAdmin()) && !current.isAdmin()) {
+                throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
+            }
             LambdaUpdateWrapper<SysUserEntity> updateWrapper = new LambdaUpdateWrapper<>();
-            updateWrapper.set(SysUserEntity::getRoleId, null).eq(SysUserEntity::getUserId, userId);
+            updateWrapper.set(SysUserEntity::getRoleId, null)
+                    .set(SysUserEntity::getIsAdmin, Boolean.FALSE)
+                    .eq(SysUserEntity::getUserId, userId);
 
             userRepository.update(updateWrapper);
 
@@ -153,13 +164,20 @@ public class RoleApplicationService {
         if (CollUtil.isEmpty(userIds)) {
             return;
         }
-
+        SystemLoginUser current = AuthenticationUtils.getSystemLoginUser();
         RoleModel roleModel = roleModelFactory.loadById(roleId);
         roleModel.checkRoleAvailable();
+        if (Boolean.TRUE.equals(roleModel.getIsAdmin()) && !current.isAdmin()) {
+            throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+        }
 
         for (Long userId : userIds) {
             UserModel user = userModelFactory.loadById(userId);
+            if (Boolean.TRUE.equals(user.getIsAdmin()) && !current.isAdmin()) {
+                throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
+            }
             user.setRoleId(roleId);
+            user.setIsAdmin(Boolean.TRUE.equals(roleModel.getIsAdmin()));
             user.updateById();
 
             CacheCenter.userCache.delete(userId);
