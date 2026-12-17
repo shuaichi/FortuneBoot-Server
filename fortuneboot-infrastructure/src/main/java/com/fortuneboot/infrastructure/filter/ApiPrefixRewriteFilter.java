@@ -56,11 +56,7 @@ public class ApiPrefixRewriteFilter implements Filter {
             String newPath = path.substring(apiPrefix.length());
             log.debug("API prefix rewrite: {} -> {}", path, newPath);
 
-            // 对于独立 Servlet（如 Druid 监控），使用 forward 让容器重新路由到正确的 Servlet
-            if (newPath.startsWith(DRUID_PATH_PREFIX + "/") || newPath.equals(DRUID_PATH_PREFIX)) {
-                request.getRequestDispatcher(newPath).forward(request, response);
-                return;
-            }
+            // 禁止在 Spring Security 之前直接 forward 到 /druid，避免绕过安全过滤器链
 
             chain.doFilter(new RewrittenRequest(httpRequest, contextPath + newPath), response);
             return;

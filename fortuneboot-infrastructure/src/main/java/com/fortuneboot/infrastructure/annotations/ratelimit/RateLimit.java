@@ -67,7 +67,8 @@ public @interface RateLimit {
         IP {
             @Override
             public String generateCombinedKey(RateLimit rateLimiter) {
-                String clientIP = JakartaServletUtil.getClientIP(ServletHolderUtil.getRequest());
+                // 使用容器解析的 remoteAddr（受信任代理交由 ForwardedHeaderFilter 处理），防止伪造 X-Forwarded-For 绕过限流
+                String clientIP = ServletHolderUtil.getRequest().getRemoteAddr();
                 return rateLimiter.key() + clientIP;
             }
         },

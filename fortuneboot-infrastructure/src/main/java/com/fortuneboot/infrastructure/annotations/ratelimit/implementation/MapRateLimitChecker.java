@@ -5,6 +5,7 @@ import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit;
 import com.google.common.util.concurrent.RateLimiter;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -19,16 +20,19 @@ import org.springframework.stereotype.Component;
 public class MapRateLimitChecker extends AbstractRateLimitChecker{
 
     /**
-     * 最大仅支持4096个key   超出这个key  限流将可能失效
+     * 按接口 key 分桶隔离 LRU 缓存，防止单个公开接口被刷空影响全站限流
      */
-    private final LRUCache<String, RateLimiter> cache = new LRUCache<>(4096);
+    private final ConcurrentHashMap<String, LRUCache<String, RateLimiter>> buckets = new ConcurrentHashMap<>();
 
 
     @Override
     public void check(RateLimit rateLimit) {
         String combinedKey = rateLimit.limitType().generateCombinedKey(rateLimit);
+        LRUCache<String, RateLimiter> bucket = buckets.computeIfAbsent(
+            rateLimit.key(), k -> new LRUCache<>(4096)
+        );
 
-        RateLimiter rateLimiter = cache.get(combinedKey,
+        RateLimiter rateLimiter = bucket.get(combinedKey,
             () -> RateLimiter.create((double) rateLimit.maxCount() / rateLimit.time())
         );
 

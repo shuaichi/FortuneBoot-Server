@@ -115,6 +115,7 @@ public class LoginRest {
      * @return 结果
      */
     @Operation(summary = "登录")
+    @RateLimit(key = "login:", time = 60, maxCount = 20, limitType = RateLimit.LimitType.IP)
     @PostMapping("/login")
     public ResponseDTO<TokenDTO> login(@RequestBody LoginCommand loginCommand) {
         // 生成令牌
