@@ -78,7 +78,8 @@ public class FlywayConfiguration {
                     "V1.7.1__repair_bill_extra_category.sql",
                     "V1.7.2__account_icon.sql",
                     "V1.7.3__category_tag_member_payee_icon.sql",
-                    "V1.8.0__finance_order_ledger.sql"
+                    "V1.8.0__finance_order_ledger.sql",
+                    "V1.8.1__fix_bill_to_account_id_bigint.sql"
             }
     );
 
@@ -95,7 +96,7 @@ public class FlywayConfiguration {
 
         // 使用 Spring ResourcePatternResolver 显式枚举 SQL 文件
         // 解决 GraalVM native image 下 Flyway ClassPathScanner 无法枚举目录的问题
-        ResourceProvider resourceProvider = buildSpringResourceProvider(locationPath, dbType);
+        ResourceProvider resourceProvider = buildSpringResourceProvider(locationPath, normalizedDbType);
 
         Flyway flyway = Flyway.configure()
                 .dataSource(dataSource)
@@ -118,7 +119,7 @@ public class FlywayConfiguration {
      * 策略 1（JVM 模式）：使用 Spring PathMatchingResourcePatternResolver 自动枚举 SQL 文件。
      * 策略 2（Native Image 降级）：枚举失败时，通过 MIGRATION_FILES 显式列表逐个加载。
      */
-    private ResourceProvider buildSpringResourceProvider(String locationPath, String dbType) {
+    private ResourceProvider buildSpringResourceProvider(String locationPath, String normalizedDbType) {
         List<LoadableResource> loadableResources = new ArrayList<>();
 
         // 策略 1: 尝试通过 Spring ResourcePatternResolver 自动发现（JVM 模式下有效）

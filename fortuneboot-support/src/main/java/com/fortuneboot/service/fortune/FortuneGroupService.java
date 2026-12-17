@@ -178,13 +178,13 @@ public class FortuneGroupService {
                     new LambdaQueryWrapper<FortuneFinanceOrderEntity>()
                             .in(FortuneFinanceOrderEntity::getBookId, bookIds));
         }
-        fortuneGroupModel.deleteById();
-        fortuneUserGroupRelationRepo.removeByGroupId(groupId);
         if (checkOrderHistory) {
             fortuneBookService.removeByGroupId(groupId);
         } else {
             fortuneBookService.removeByGroupIdForAccountDeletion(groupId);
         }
+        fortuneGroupModel.deleteById();
+        fortuneUserGroupRelationRepo.removeByGroupId(groupId);
         fortuneBalanceSnapshotRepo.remove(
                 new LambdaQueryWrapper<FortuneBalanceSnapshotEntity>()
                         .eq(FortuneBalanceSnapshotEntity::getGroupId, groupId));

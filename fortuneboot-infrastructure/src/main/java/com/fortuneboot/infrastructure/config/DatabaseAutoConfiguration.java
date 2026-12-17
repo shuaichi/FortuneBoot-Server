@@ -208,15 +208,14 @@ public class DatabaseAutoConfiguration {
         }
 
         HikariDataSource dataSource = new HikariDataSource();
-        dataSource.setJdbcUrl("jdbc:sqlite:" + dbPath + "?date_string_format=yyyy-MM-dd HH:mm:ss");
+        // 通过 JDBC URL 参数同时启用 WAL 模式、外键约束和忙等待超时，避免 sqlite-jdbc connectionInitSql 仅执行首条 PRAGMA
+        dataSource.setJdbcUrl(
+                "jdbc:sqlite:" + dbPath + "?date_string_format=yyyy-MM-dd HH:mm:ss&journal_mode=WAL&foreign_keys=on&busy_timeout=5000"
+        );
         dataSource.setDriverClassName("org.sqlite.JDBC");
         // SQLite 单写连接，避免并发写入死锁
         dataSource.setMaximumPoolSize(1);
         dataSource.setMinimumIdle(1);
-        // 启用 WAL 模式、外键约束和忙等待超时
-        dataSource.setConnectionInitSql(
-            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"
-        );
         return dataSource;
     }
 

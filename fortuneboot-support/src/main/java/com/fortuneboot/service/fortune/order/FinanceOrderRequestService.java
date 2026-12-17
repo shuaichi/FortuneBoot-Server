@@ -165,9 +165,13 @@ public class FinanceOrderRequestService {
                 && BillTypeEnum.isLoanValue(entryCommand.getBillType())) {
             entryCommand.setAmount(scale(entryCommand.getAmount()));
         } else if (entryCommand.getCategoryAmountPair() != null) {
-            BigDecimal amount = entryCommand.getCategoryAmountPair().stream()
-                    .map(CategoryAmountDTO::getAmount)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal amount = BigDecimal.ZERO;
+            for (CategoryAmountDTO pair : entryCommand.getCategoryAmountPair()) {
+                if (pair == null || pair.getAmount() == null) {
+                    throw new ApiException(ErrorCode.Business.ORDER_AMOUNT_INVALID, "null");
+                }
+                amount = amount.add(scale(pair.getAmount()));
+            }
             entryCommand.setAmount(scale(amount));
         }
         entryCommand.setConvertedAmount(entryCommand.getAmount());
@@ -177,6 +181,9 @@ public class FinanceOrderRequestService {
     private BigDecimal scale(BigDecimal amount) {
         if (amount == null) {
             return null;
+        }
+        if (amount.stripTrailingZeros().scale() > 2) {
+            throw new ApiException(ErrorCode.Business.ORDER_AMOUNT_INVALID, FinanceOrderAmountRule.text(amount));
         }
         return amount.setScale(2, RoundingMode.UNNECESSARY);
     }

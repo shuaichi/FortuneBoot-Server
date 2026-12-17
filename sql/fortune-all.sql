@@ -106,7 +106,7 @@ create table if not exists fortune_bill
     order_id         bigint                   null comment '关联单据id',
     payee_id         bigint                   null comment '交易对象',
     bill_type        tinyint                  null comment '流水类型',
-    to_account_id    tinyint                  null comment '转账到的账户',
+    to_account_id    bigint                   null comment '转账到的账户',
     confirm          tinyint(1)               null comment '是否确认',
     include          tinyint(1)               null comment '是否统计',
     recycle_bin      tinyint(1)    default 0  not null comment '回收站',

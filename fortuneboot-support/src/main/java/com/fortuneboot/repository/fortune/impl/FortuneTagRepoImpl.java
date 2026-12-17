@@ -79,6 +79,9 @@ public class FortuneTagRepoImpl extends ServiceImpl<FortuneTagMapper, FortuneTag
         LambdaQueryWrapper<FortuneTagEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneTagEntity.class);
         queryWrapper.in(FortuneTagEntity::getBookId,bookIds);
         List<FortuneTagEntity> list = this.list(queryWrapper);
+        if (CollectionUtils.isEmpty(list)) {
+            return;
+        }
         List<Long> ids = list.stream().map(FortuneTagEntity::getTagId).toList();
         fortuneTagMapper.deleteByIds(ids);
     }

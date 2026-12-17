@@ -69,6 +69,9 @@ public class FortuneCategoryRepoImpl extends ServiceImpl<FortuneCategoryMapper, 
         LambdaQueryWrapper<FortuneCategoryEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneCategoryEntity.class);
         queryWrapper.in(FortuneCategoryEntity::getBookId,bookIds);
         List<FortuneCategoryEntity> list = this.list(queryWrapper);
+        if (CollectionUtils.isEmpty(list)) {
+            return;
+        }
         List<Long> ids = list.stream().map(FortuneCategoryEntity::getCategoryId).toList();
         fortuneCategoryMapper.deleteByIds(ids);
     }

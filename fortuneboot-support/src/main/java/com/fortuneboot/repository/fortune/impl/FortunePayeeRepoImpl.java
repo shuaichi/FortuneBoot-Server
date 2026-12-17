@@ -76,6 +76,9 @@ public class FortunePayeeRepoImpl extends ServiceImpl<FortunePayeeMapper, Fortun
         LambdaQueryWrapper<FortunePayeeEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortunePayeeEntity.class);
         queryWrapper.in(FortunePayeeEntity::getBookId,bookIds);
         List<FortunePayeeEntity> list = this.list(queryWrapper);
+        if (CollectionUtils.isEmpty(list)) {
+            return;
+        }
         List<Long> ids = list.stream().map(FortunePayeeEntity::getPayeeId).toList();
         fortunePayeeMapper.deleteByIds(ids);
     }
