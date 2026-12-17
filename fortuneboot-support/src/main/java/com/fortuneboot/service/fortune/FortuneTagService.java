@@ -108,8 +108,13 @@ public class FortuneTagService {
             }
         });
 
-        // 迭代处理父节点直到没有新的父ID
+        // 迭代处理父节点直到没有新的父ID（增加 visited 防环保护）
+        Set<Long> visitedParentIds = new HashSet<>();
         while (!pendingParentIds.isEmpty()) {
+            pendingParentIds.removeIf(id -> !visitedParentIds.add(id));
+            if (pendingParentIds.isEmpty()) {
+                break;
+            }
             // 批量查询父节点
             List<FortuneTagEntity> parents = fortuneTagRepo.getByIds(new ArrayList<>(pendingParentIds));
             pendingParentIds.clear();
@@ -270,9 +275,9 @@ public class FortuneTagService {
     public void modify(FortuneTagModifyCommand modifyCommand) {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(modifyCommand.getTagId());
         fortuneTagModel.checkBookId(modifyCommand.getBookId());
+        fortuneTagModel.checkParentId(modifyCommand.getParentId());
         fortuneTagModel.loadModifyCommand(modifyCommand);
         fortuneTagModel.checkTagExist();
-        fortuneTagModel.checkParentId(modifyCommand.getParentId());
         fortuneTagModel.updateById();
     }
 

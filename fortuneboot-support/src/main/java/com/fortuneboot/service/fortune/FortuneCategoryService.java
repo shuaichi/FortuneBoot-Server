@@ -116,8 +116,13 @@ public class FortuneCategoryService {
             }
         });
 
-        // 迭代处理父节点直到没有新的父ID
+        // 迭代处理父节点直到没有新的父ID（增加 visited 防环保护）
+        Set<Long> visitedParentIds = new HashSet<>();
         while (!pendingParentIds.isEmpty()) {
+            pendingParentIds.removeIf(id -> !visitedParentIds.add(id));
+            if (pendingParentIds.isEmpty()) {
+                break;
+            }
             // 批量查询父节点
             List<FortuneCategoryEntity> parents = fortuneCategoryRepo.getByIds(
                     new ArrayList<>(pendingParentIds)
@@ -266,8 +271,8 @@ public class FortuneCategoryService {
     public void modify(FortuneCategoryModifyCommand modifyCommand) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(modifyCommand.getCategoryId());
         fortuneCategoryModel.checkBookId(modifyCommand.getBookId());
-        fortuneCategoryModel.loadModifyCommand(modifyCommand);
         fortuneCategoryModel.checkParentId(modifyCommand.getParentId());
+        fortuneCategoryModel.loadModifyCommand(modifyCommand);
         fortuneCategoryModel.updateById();
     }
 

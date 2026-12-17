@@ -10,7 +10,9 @@ import com.fortuneboot.repository.fortune.FortuneTagRepo;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 账本标签模型
@@ -58,7 +60,7 @@ public class FortuneTagModel extends FortuneTagEntity {
         if (Objects.isNull(command)) {
             return;
         }
-        this.loadAddCommand(command);
+        BeanUtil.copyProperties(command, this, "tagId", "parentId", "bookId");
     }
 
     public void checkBookId(Long bookId) {
@@ -82,15 +84,22 @@ public class FortuneTagModel extends FortuneTagEntity {
 
     public void checkParentId(Long parentId) {
         if (!Objects.equals(this.getParentId(), parentId)) {
-            throw new ApiException(ErrorCode.Business.TAG_NOT_MATCH_BOOK);
+            throw new ApiException(ErrorCode.Business.TAG_PARENT_NOT_SUPPORT_MODIFY);
         }
     }
 
     public void checkParentInRecycleBin() {
         Long pId = this.getParentId();
-        while (pId != -1) {
+        Set<Long> visited = new HashSet<>();
+        while (pId != null && pId != -1) {
+            if (!visited.add(pId)) {
+                break;
+            }
             FortuneTagEntity parent = fortuneTagRepo.getById(pId);
-            if (parent.getRecycleBin()) {
+            if (parent == null) {
+                break;
+            }
+            if (Boolean.TRUE.equals(parent.getRecycleBin())) {
                 throw new ApiException(ErrorCode.Business.TAG_PARENT_IN_RECYCLE, parent.getTagName());
             }
             pId = parent.getParentId();

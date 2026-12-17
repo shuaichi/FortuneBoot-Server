@@ -10,7 +10,9 @@ import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * 分类
@@ -45,7 +47,7 @@ public class FortuneCategoryModel extends FortuneCategoryEntity {
         if (Objects.isNull(command)) {
             return;
         }
-        this.loadAddCommand(command);
+        BeanUtil.copyProperties(command, this, "categoryId", "parentId", "bookId");
     }
 
     public void checkHeight() {
@@ -75,10 +77,17 @@ public class FortuneCategoryModel extends FortuneCategoryEntity {
 
     public void checkParentInRecycleBin() {
         Long pId = this.getParentId();
-        while (pId != -1) {
+        Set<Long> visited = new HashSet<>();
+        while (pId != null && pId != -1) {
+            if (!visited.add(pId)) {
+                break;
+            }
             FortuneCategoryEntity parent = fortuneCategoryRepo.getById(pId);
-            if (parent.getRecycleBin()) {
-                throw new ApiException(ErrorCode.Business.CATEGORY_PARENT_IN_RECYCLE,parent.getCategoryName());
+            if (parent == null) {
+                break;
+            }
+            if (Boolean.TRUE.equals(parent.getRecycleBin())) {
+                throw new ApiException(ErrorCode.Business.CATEGORY_PARENT_IN_RECYCLE, parent.getCategoryName());
             }
             pId = parent.getParentId();
         }
