@@ -185,6 +185,9 @@ public class FortuneBillService {
             billBo.setCategoryAmountPair(new ArrayList<>(relationList.size()));
             for (FortuneCategoryRelationEntity relation : relationList) {
                 FortuneCategoryEntity fortuneCategoryEntity = categoryMap.get(relation.getCategoryId());
+                if (Objects.isNull(fortuneCategoryEntity)) {
+                    continue;
+                }
                 BillCategoryAmountVo vo = new BillCategoryAmountVo();
                 vo.setCategoryId(fortuneCategoryEntity.getCategoryId());
                 vo.setCategoryName(fortuneCategoryEntity.getCategoryName());
@@ -256,7 +259,9 @@ public class FortuneBillService {
         Map<Long, FortuneBookEntity> map = bookList.stream().collect(Collectors.toMap(FortuneBookEntity::getBookId, Function.identity()));
         for (FortuneBillBo billBo : list) {
             FortuneBookEntity fortuneBookEntity = map.get(billBo.getBookId());
-            billBo.setBookName(fortuneBookEntity.getBookName());
+            if (Objects.nonNull(fortuneBookEntity)) {
+                billBo.setBookName(fortuneBookEntity.getBookName());
+            }
         }
     }
 
@@ -913,11 +918,17 @@ public class FortuneBillService {
     }
 
     public List<FortuneLineVo> getExpenseTrends(BillTrendsQuery billTrendsQuery) {
+        if (Objects.isNull(billTrendsQuery.getTimePoint())) {
+            billTrendsQuery.setTimePoint(LocalDateTime.now());
+        }
         List<FortuneLineVo> originData = fortuneBillRepo.getExpenseTrends(billTrendsQuery);
         return this.completeTimeSeries(originData, billTrendsQuery.getTimeGranularity(), billTrendsQuery.getTimePoint());
     }
 
     public List<FortuneLineVo> getIncomeTrends(BillTrendsQuery billTrendsQuery) {
+        if (Objects.isNull(billTrendsQuery.getTimePoint())) {
+            billTrendsQuery.setTimePoint(LocalDateTime.now());
+        }
         List<FortuneLineVo> originData = fortuneBillRepo.getIncomeTrends(billTrendsQuery);
         return this.completeTimeSeries(originData, billTrendsQuery.getTimeGranularity(), billTrendsQuery.getTimePoint());
     }

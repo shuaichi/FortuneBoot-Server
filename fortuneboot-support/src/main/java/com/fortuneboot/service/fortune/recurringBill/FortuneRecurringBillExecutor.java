@@ -49,8 +49,14 @@ public class FortuneRecurringBillExecutor {
         // 检查执行条件（注意 executedCount 已被当前事务 +1，这里校验日期边界）
         if (rule.checkOverEndDate(executionTime.toLocalDate())) {
             log.info("规则已超过结束日期，停止执行，规则ID: {}", rule.getRuleId());
-            disableRule(rule);
-            throw new IllegalStateException("规则已超过结束日期");
+            // 回退本次占槽计数并持久化停用状态，避免抛出异常导致 enable=false 回滚而 Quartz 任务已被删除
+            long rollbackCount = Math.max(0L, Objects.requireNonNullElse(rule.getExecutedCount(), 1L) - 1L);
+            fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                    .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
+                    .set(FortuneRecurringBillRuleEntity::getExecutedCount, rollbackCount)
+                    .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.FALSE));
+            scheduleService.deleteJob(rule.getRuleId());
+            return null;
         }
         if (rule.checkBeforeStartDate(executionTime.toLocalDate())) {
             log.info("规则尚未到开始日期，跳过执行，规则ID: {}", rule.getRuleId());
@@ -69,6 +75,13 @@ public class FortuneRecurringBillExecutor {
 
         // 更新执行时间记录（executedCount 已在占槽时原子递增）
         updateExecutionRecord(rule, executionTime);
+
+        // 达到最大执行次数后自动停用并卸载 Quartz 调度任务
+        if (rule.getMaxExecutions() != null && rule.getMaxExecutions() > 0
+                && rule.getExecutedCount() != null && rule.getExecutedCount() >= rule.getMaxExecutions()) {
+            log.info("规则已达到最大执行次数({})，自动停用并卸载任务，规则ID: {}", rule.getMaxExecutions(), ruleId);
+            disableRule(rule);
+        }
 
         log.info("周期记账执行成功，规则ID: {}, 执行时间: {}", ruleId, executionTime);
         return billId;

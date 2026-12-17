@@ -61,7 +61,7 @@ public class GlobalExceptionInterceptor {
     @ExceptionHandler(UncheckedExecutionException.class)
     public ResponseDTO<?> handleServiceException(UncheckedExecutionException e) {
         log.error(e.getMessage(), e);
-        return ResponseDTO.fail(new ApiException(Internal.GET_CACHE_FAILED, e.getMessage()));
+        return ResponseDTO.fail(new ApiException(Internal.GET_CACHE_FAILED, "缓存读取失败"));
     }
 
     /**
@@ -71,7 +71,7 @@ public class GlobalExceptionInterceptor {
     public ResponseDTO<?> handleRuntimeException(RuntimeException e, HttpServletRequest request) {
         String errorMsg = String.format("请求地址'%s',发生未知异常.", request.getRequestURI());
         log.error(errorMsg, e);
-        return ResponseDTO.fail(new ApiException(Internal.INTERNAL_ERROR, e.getMessage()));
+        return ResponseDTO.fail(new ApiException(Internal.INTERNAL_ERROR, "系统内部异常"));
     }
 
     /**
@@ -81,7 +81,7 @@ public class GlobalExceptionInterceptor {
     public ResponseDTO<?> handleException(Exception e, HttpServletRequest request) {
         String errorMsg = String.format("请求地址'%s',发生未知异常.", request.getRequestURI());
         log.error(errorMsg, e);
-        return ResponseDTO.fail(new ApiException(Internal.INTERNAL_ERROR, e.getMessage()));
+        return ResponseDTO.fail(new ApiException(Internal.INTERNAL_ERROR, "系统内部异常"));
     }
 
     /**
@@ -100,7 +100,11 @@ public class GlobalExceptionInterceptor {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseDTO<?> handleMethodArgumentNotValidException(MethodArgumentNotValidException e) {
         log.error(e.getMessage(), e);
-        String message = Objects.requireNonNull(e.getBindingResult().getFieldError()).getDefaultMessage();
+        String message = e.getBindingResult().getFieldError() != null
+                ? e.getBindingResult().getFieldError().getDefaultMessage()
+                : (e.getBindingResult().getAllErrors().isEmpty()
+                    ? "请求参数校验失败"
+                    : e.getBindingResult().getAllErrors().getFirst().getDefaultMessage());
         return ResponseDTO.fail(new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, message));
     }
 

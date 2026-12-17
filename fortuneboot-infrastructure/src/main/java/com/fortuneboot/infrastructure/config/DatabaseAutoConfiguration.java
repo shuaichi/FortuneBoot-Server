@@ -181,7 +181,7 @@ public class DatabaseAutoConfiguration {
         WallConfig wallConfig = new WallConfig();
         wallConfig.setMultiStatementAllow(
                 Boolean.parseBoolean(environment.getProperty(
-                        "spring.datasource.druid.filter.wall.config.multi-statement-allow", "true")));
+                        "spring.datasource.druid.filter.wall.config.multi-statement-allow", "false")));
         wallFilter.setConfig(wallConfig);
 
         dataSource.setProxyFilters(List.of(statFilter, wallFilter));

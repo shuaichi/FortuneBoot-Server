@@ -41,9 +41,8 @@ public class DbExceptionAspect {
         } catch (ApiException apiException) {
             throw apiException;
         } catch (Exception sqlException) {
-            ApiException wrapException = new ApiException(sqlException, Internal.DB_INTERNAL_ERROR);
-            wrapException.setPayload(MapUtil.of("detail", sqlException.getMessage()));
-            throw wrapException;
+            log.error("数据库访问异常", sqlException);
+            throw new ApiException(sqlException, Internal.DB_INTERNAL_ERROR);
         }
         return proceed;
     }
@@ -61,9 +60,8 @@ public class DbExceptionAspect {
         } catch (ApiException ae) {
             throw ae;
         } catch (SQLException | PersistenceException sqlException) {
-            ApiException wrapException = new ApiException(sqlException, Internal.DB_INTERNAL_ERROR);
-            wrapException.setPayload(MapUtil.of("detail", sqlException.getMessage()));
-            throw wrapException;
+            log.error("应用层数据库持久化异常", sqlException);
+            throw new ApiException(sqlException, Internal.DB_INTERNAL_ERROR);
         }
 
         return proceed;

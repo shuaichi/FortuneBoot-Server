@@ -3,6 +3,7 @@ package com.fortuneboot.service.fortune.order;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.FortuneBillExtraAddCommand;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fortuneboot.domain.command.fortune.order.FinanceOrderEntryCommand;
 import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.domain.entity.fortune.FortuneBillExtraEntity;
@@ -62,6 +63,12 @@ public class FinanceOrderEntryPersistence {
     public void modify(FortuneBillEntity bill, FinanceOrderEntryCommand command, List<MultipartFile> files) {
         billFactory.applyModify(bill, command);
         fortuneBillRepo.updateById(bill);
+        if (bill.getPayeeId() == null || bill.getRemark() == null) {
+            fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
+                    .eq(FortuneBillEntity::getBillId, bill.getBillId())
+                    .set(bill.getPayeeId() == null, FortuneBillEntity::getPayeeId, null)
+                    .set(bill.getRemark() == null, FortuneBillEntity::getRemark, null));
+        }
         categoryRelationRepo.phyRemoveByBillId(bill.getBillId());
         tagRelationRepo.phyRemoveByBillId(bill.getBillId());
         memberRelationRepo.phyRemoveByBillId(bill.getBillId());

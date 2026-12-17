@@ -101,6 +101,9 @@ public class FortunePermissionService {
 
     public Boolean groupOwnerPermissionByRelationId(Long relationId) {
         FortuneUserGroupRelationEntity userGroupRelation = fortuneUserGroupRelationRepo.getById(relationId);
+        if (Objects.isNull(userGroupRelation)) {
+            return Boolean.FALSE;
+        }
         return this.groupOwnerPermission(userGroupRelation.getGroupId());
     }
 

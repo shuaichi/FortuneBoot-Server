@@ -30,7 +30,6 @@ public class InMemoryCacheTemplate<T> {
         this.keyPrefix = keyPrefix;
         this.guavaCache = CacheBuilder.newBuilder()
                 .maximumSize(maximumSize)
-                .softValues()
                 .expireAfterWrite(expiration, timeUnit)
                 .concurrencyLevel(64)
                 .initialCapacity(128)
@@ -51,12 +50,7 @@ public class InMemoryCacheTemplate<T> {
         String cachedKey = generateKey(id);
         try {
             Optional<T> optional = guavaCache.get(cachedKey);
-            if (optional.isEmpty()) {
-                T objectFromDb = getObjectFromDb(id);
-                set(id, objectFromDb);
-                return objectFromDb;
-            }
-            return optional.get();
+            return optional.orElse(null);
         } catch (ExecutionException e) {
             log.error("从缓存中获取对象失败", e);
             return null;
@@ -75,13 +69,8 @@ public class InMemoryCacheTemplate<T> {
      * 通过完整 key 仅从缓存获取对象
      */
     public T getObjectOnlyInCacheByKey(String cachedKey) {
-        try {
-            Optional<T> optional = guavaCache.get(cachedKey);
-            return optional.orElse(null);
-        } catch (ExecutionException e) {
-            log.error("从缓存中获取对象失败", e);
-            return null;
-        }
+        Optional<T> optional = guavaCache.getIfPresent(cachedKey);
+        return optional == null ? null : optional.orElse(null);
     }
 
     public void set(Object id, T obj) {

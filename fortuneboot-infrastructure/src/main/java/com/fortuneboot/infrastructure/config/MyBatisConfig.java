@@ -35,7 +35,7 @@ public class MyBatisConfig {
     public MybatisPlusInterceptor mybatisPlusInterceptor(
             @Value("${db.type:sqlite}") String dbType) {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
-        DbType type = DbType.MYSQL.getDb().equals(dbType) ? DbType.MYSQL : DbType.SQLITE;
+        DbType type = DbType.MYSQL.getDb().equalsIgnoreCase(dbType) ? DbType.MYSQL : DbType.SQLITE;
         interceptor.addInnerInterceptor(new PaginationInnerInterceptor(type));
         return interceptor;
     }
@@ -55,12 +55,14 @@ public class MyBatisConfig {
     public ConfigurationCustomizer databaseIdCustomizer(
             @Value("${db.type:sqlite}") String dbType) {
         return configuration -> {
-            log.info(">>> ConfigurationCustomizer 设置 MyBatis databaseId: {}", dbType);
-            configuration.setDatabaseId(dbType);
+            String normalizedDbType = DbType.MYSQL.getDb().equalsIgnoreCase(dbType)
+                    ? DbType.MYSQL.getDb() : DbType.SQLITE.getDb();
+            log.info(">>> ConfigurationCustomizer 设置 MyBatis databaseId: {}", normalizedDbType);
+            configuration.setDatabaseId(normalizedDbType);
 
             // SQLite 模式：注册自定义日期类型处理器，替代默认的 DateTypeHandler
             // 确保日期以 'yyyy-MM-dd HH:mm:ss' 字符串格式存储/读取
-            if (DbType.SQLITE.getDb().equals(dbType)) {
+            if (DbType.SQLITE.getDb().equals(normalizedDbType)) {
                 log.info(">>> SQLite 模式：注册 SqliteDateTypeHandler");
                 SqliteDateTypeHandler handler = new SqliteDateTypeHandler();
                 configuration.getTypeHandlerRegistry().register(Date.class, handler);

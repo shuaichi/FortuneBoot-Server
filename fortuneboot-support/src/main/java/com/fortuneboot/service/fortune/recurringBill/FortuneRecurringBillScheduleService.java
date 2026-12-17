@@ -116,11 +116,15 @@ public class FortuneRecurringBillScheduleService {
             return;
         }
 
-        Trigger trigger = TriggerBuilder.newTrigger()
+        TriggerBuilder<CronTrigger> triggerBuilder = TriggerBuilder.newTrigger()
                 .withIdentity(jobName + "_Trigger", GROUP_NAME)
                 .startAt(firstExecutionAfterStart)
-                .withSchedule(CronScheduleBuilder.cronSchedule(rule.getCronExpression()))
-                .build();
+                .withSchedule(CronScheduleBuilder.cronSchedule(rule.getCronExpression()));
+        if (rule.getEndDate() != null) {
+            Date endAt = Date.from(rule.getEndDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant());
+            triggerBuilder.endAt(endAt);
+        }
+        Trigger trigger = triggerBuilder.build();
 
         scheduler.scheduleJob(jobDetail, trigger);
     }
@@ -133,10 +137,14 @@ public class FortuneRecurringBillScheduleService {
 
         JobDetail jobDetail = createJobDetail(jobName, rule.getRuleId());
 
-        Trigger trigger = TriggerBuilder.newTrigger()
+        TriggerBuilder<CronTrigger> triggerBuilder = TriggerBuilder.newTrigger()
                 .withIdentity(jobName + "_Trigger", GROUP_NAME)
-                .withSchedule(CronScheduleBuilder.cronSchedule(rule.getCronExpression()))
-                .build();
+                .withSchedule(CronScheduleBuilder.cronSchedule(rule.getCronExpression()));
+        if (rule.getEndDate() != null) {
+            Date endAt = Date.from(rule.getEndDate().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant());
+            triggerBuilder.endAt(endAt);
+        }
+        Trigger trigger = triggerBuilder.build();
 
         scheduler.scheduleJob(jobDetail, trigger);
     }

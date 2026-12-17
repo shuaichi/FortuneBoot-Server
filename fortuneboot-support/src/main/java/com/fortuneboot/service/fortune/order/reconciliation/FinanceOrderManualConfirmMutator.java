@@ -1,6 +1,7 @@
 package com.fortuneboot.service.fortune.order.reconciliation;
 
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fortuneboot.common.enums.fortune.FinanceOrderAuditActionEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderComponentEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderLedgerVersionEnum;
@@ -85,6 +86,9 @@ public class FinanceOrderManualConfirmMutator {
         order.setReconciliationStatus(FinanceOrderReconciliationStatusEnum.READY.getValue());
         order.setReconciliationNote(null);
         orderRepo.updateById(order);
+        orderRepo.update(null, new LambdaUpdateWrapper<FortuneFinanceOrderEntity>()
+                .eq(FortuneFinanceOrderEntity::getOrderId, order.getOrderId())
+                .set(FortuneFinanceOrderEntity::getReconciliationNote, null));
 
         FinanceOrderMutationVo result = new FinanceOrderMutationVo(order.getOrderId(), null,
                 order.getVersion(), false);

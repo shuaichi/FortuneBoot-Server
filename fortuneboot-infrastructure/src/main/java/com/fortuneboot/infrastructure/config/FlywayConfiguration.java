@@ -151,7 +151,7 @@ public class FlywayConfiguration {
                     }
                 }
             } else {
-                log.error(">>> 未知的数据库类型: {}，无法加载迁移脚本", dbType);
+                log.error(">>> 未知的数据库类型: {}，无法加载迁移脚本", normalizedDbType);
             }
         }
 
@@ -246,15 +246,16 @@ public class FlywayConfiguration {
     private String detectBaselineVersion(DataSource dataSource, String dbType) {
         try (Connection conn = dataSource.getConnection()) {
             DatabaseMetaData metaData = conn.getMetaData();
+            String catalog = conn.getCatalog();
 
             // 已有 flyway_schema_history → Flyway 自行管理，不需要 baseline
-            if (hasTable(metaData, "flyway_schema_history")) {
+            if (hasTable(metaData, catalog, "flyway_schema_history")) {
                 log.info(">>> 检测到 flyway_schema_history，由 Flyway 自行管理版本");
                 return "0";
             }
 
             // 无业务表 → 全新数据库
-            if (!hasTable(metaData, "sys_user")) {
+            if (!hasTable(metaData, catalog, "sys_user")) {
                 log.info(">>> 全新数据库，从 V1.0.0 开始迁移");
                 return "0";
             }
@@ -265,28 +266,53 @@ public class FlywayConfiguration {
                 return "1.5.1";
             }
 
-            // MySQL 已有数据库：按特征从高版本往低版本检测
-            if (hasTable(metaData, "sys_login_token")) {
+            // MySQL 已有数据库：按特征从高版本往低版本检测（避免已有高版本表重复执行 CREATE TABLE 报错）
+            if (hasTable(metaData, catalog, "fortune_finance_order_request")) {
+                log.info(">>> 检测到 fortune_finance_order_request 表，当前版本 >= V1.8.0");
+                return "1.8.0";
+            }
+
+            if (hasColumn(metaData, catalog, "fortune_category", "icon")) {
+                log.info(">>> 检测到 fortune_category.icon 列，当前版本 >= V1.7.3");
+                return "1.7.3";
+            }
+
+            if (hasColumn(metaData, catalog, "fortune_account", "icon")) {
+                log.info(">>> 检测到 fortune_account.icon 列，当前版本 >= V1.7.2");
+                return "1.7.2";
+            }
+
+            if (hasTable(metaData, catalog, "fortune_balance_snapshot")) {
+                log.info(">>> 检测到 fortune_balance_snapshot 表，当前版本 >= V1.7.0");
+                return "1.7.0";
+            }
+
+            if (hasTable(metaData, catalog, "fortune_member")) {
+                log.info(">>> 检测到 fortune_member 表，当前版本 >= V1.6.0");
+                return "1.6.0";
+            }
+
+            if (hasTable(metaData, catalog, "sys_login_token")) {
                 log.info(">>> 检测到 sys_login_token 表，当前版本 >= V1.5.0");
                 return "1.5.0";
             }
 
-            if (hasColumn(metaData, "sys_role", "is_admin")) {
+            if (hasColumn(metaData, catalog, "sys_role", "is_admin")) {
                 log.info(">>> 检测到 sys_role.is_admin 列，当前版本 >= V1.4.0");
                 return "1.4.0";
             }
 
-            if (hasTable(metaData, "fortune_finance_order")) {
+            if (hasTable(metaData, catalog, "fortune_finance_order")) {
                 log.info(">>> 检测到 fortune_finance_order 表，当前版本 >= V1.3.0");
                 return "1.3.0";
             }
 
-            if (hasTable(metaData, "fortune_recurring_bill_rule")) {
+            if (hasTable(metaData, catalog, "fortune_recurring_bill_rule")) {
                 log.info(">>> 检测到 fortune_recurring_bill_rule 表，当前版本 >= V1.2.0");
                 return "1.2.0";
             }
 
-            if (hasTable(metaData, "fortune_goods_keeper")) {
+            if (hasTable(metaData, catalog, "fortune_goods_keeper")) {
                 log.info(">>> 检测到 fortune_goods_keeper 表，当前版本 >= V1.1.0");
                 return "1.1.0";
             }
@@ -302,10 +328,10 @@ public class FlywayConfiguration {
     }
 
     /**
-     * 检测指定表是否存在
+     * 检测指定表是否存在（限定当前 catalog，防止 MySQL 8.4 跨 schema 误判）
      */
-    private boolean hasTable(DatabaseMetaData metaData, String tableName) {
-        try (ResultSet rs = metaData.getTables(null, null, tableName, new String[]{"TABLE"})) {
+    private boolean hasTable(DatabaseMetaData metaData, String catalog, String tableName) {
+        try (ResultSet rs = metaData.getTables(catalog, null, tableName, new String[]{"TABLE"})) {
             return rs.next();
         } catch (Exception e) {
             return false;
@@ -313,10 +339,10 @@ public class FlywayConfiguration {
     }
 
     /**
-     * 检测指定表的指定列是否存在
+     * 检测指定表的指定列是否存在（限定当前 catalog）
      */
-    private boolean hasColumn(DatabaseMetaData metaData, String tableName, String columnName) {
-        try (ResultSet rs = metaData.getColumns(null, null, tableName, columnName)) {
+    private boolean hasColumn(DatabaseMetaData metaData, String catalog, String tableName, String columnName) {
+        try (ResultSet rs = metaData.getColumns(catalog, null, tableName, columnName)) {
             return rs.next();
         } catch (Exception e) {
             return false;

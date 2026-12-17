@@ -35,13 +35,17 @@ public class GlobalExceptionFilter implements Filter {
             writeToResponse(response, resultJson);
         } catch (Exception e) {
             log.error("global filter exceptions, unknown error:", e);
-            ResponseDTO<Object> responseDTO = ResponseDTO.fail(new ApiException(Internal.INTERNAL_ERROR, e.getMessage()));
+            ResponseDTO<Object> responseDTO = ResponseDTO.fail(new ApiException(Internal.INTERNAL_ERROR, "系统内部异常"));
             String resultJson = JacksonUtil.to(responseDTO);
             writeToResponse(response, resultJson);
         }
     }
 
     private void writeToResponse(ServletResponse response, String resultJson) throws IOException {
+        if (response.isCommitted()) {
+            log.warn("响应已提交，跳过全局异常写回");
+            return;
+        }
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write(resultJson);

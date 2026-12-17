@@ -145,6 +145,12 @@ public class FortuneGroupService {
             if (defaultBook == null || !Objects.equals(defaultBook.getGroupId(), fortuneGroupModel.getGroupId())) {
                 throw new ApiException(ErrorCode.Business.BOOK_NOT_MATCH_GROUP);
             }
+            if (!Boolean.TRUE.equals(defaultBook.getEnable())) {
+                throw new ApiException(ErrorCode.Business.BOOK_CANNOT_SET_UNABLE_BOOK_DEFAULT);
+            }
+            if (Boolean.TRUE.equals(defaultBook.getRecycleBin())) {
+                throw new ApiException(ErrorCode.Business.BOOK_PLEASE_MOVE_OUT_RECYCLE_BIN_FIRST);
+            }
         }
         fortuneGroupModel.loadModifyCommand(groupModifyCommand);
         fortuneGroupModel.updateById();
@@ -152,6 +158,7 @@ public class FortuneGroupService {
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long groupId) {
+        this.checkDefault(groupId);
         this.removeGroupInternal(groupId, true);
     }
 
@@ -316,6 +323,7 @@ public class FortuneGroupService {
 
     public void setDefaultBook(Long bookId) {
         FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+        fortuneBookModel.checkNotInRecycleBin();
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(fortuneBookModel.getGroupId());
         fortuneGroupModel.checkDefaultBookDisable(fortuneBookModel);
         fortuneGroupModel.setDefaultBookId(bookId);

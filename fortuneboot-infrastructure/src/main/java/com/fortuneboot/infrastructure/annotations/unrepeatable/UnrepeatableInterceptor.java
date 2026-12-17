@@ -1,6 +1,7 @@
 package com.fortuneboot.infrastructure.annotations.unrepeatable;
 
 import cn.hutool.cache.impl.LRUCache;
+import cn.hutool.crypto.digest.DigestUtil;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
@@ -51,19 +52,17 @@ public class UnrepeatableInterceptor extends RequestBodyAdviceAdapter {
         Unrepeatable resubmitAnno = parameter.getMethodAnnotation(Unrepeatable.class);
         if (resubmitAnno != null) {
             String cacheKey = resubmitAnno.checkType().generateResubmitCacheKey(parameter.getMethod());
+            String requestDigest = DigestUtil.sha256Hex(currentRequest == null ? "" : currentRequest);
 
-            log.info("请求重复提交拦截，当前key:{}, 当前参数：{}", cacheKey, currentRequest);
+            log.debug("请求重复提交拦截，当前key:{}, 参数摘要：{}", cacheKey, requestDigest);
 
-            String preRequest = resubmitCache.get(cacheKey);
-            if (preRequest != null) {
-                boolean isSameRequest = Objects.equals(currentRequest, preRequest);
-
-                if (isSameRequest) {
+            synchronized (cacheKey.intern()) {
+                String preRequest = resubmitCache.get(cacheKey);
+                if (Objects.equals(requestDigest, preRequest)) {
                     throw new ApiException(ErrorCode.Client.COMMON_REQUEST_RESUBMIT);
                 }
+                resubmitCache.put(cacheKey, requestDigest, resubmitAnno.interval() * 1000L);
             }
-            // interval 单位为秒，LRUCache 超时在构造时已设置为默认值，这里直接放入
-            resubmitCache.put(cacheKey, currentRequest, resubmitAnno.interval() * 1000L);
         }
 
         return body;

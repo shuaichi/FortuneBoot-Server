@@ -1,5 +1,6 @@
 package com.fortuneboot.service.fortune.order.reconciliation;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderAuditActionEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderComponentEnum;
@@ -82,6 +83,9 @@ public class FinanceOrderSafeBackfillService {
         order.setReconciliationStatus(FinanceOrderReconciliationStatusEnum.READY.getValue());
         order.setReconciliationNote(null);
         orderRepo.updateById(order);
+        orderRepo.update(null, new LambdaUpdateWrapper<FortuneFinanceOrderEntity>()
+                .eq(FortuneFinanceOrderEntity::getOrderId, order.getOrderId())
+                .set(FortuneFinanceOrderEntity::getReconciliationNote, null));
 
         FortuneFinanceOrderAuditEntity audit = new FortuneFinanceOrderAuditEntity();
         audit.setBookId(order.getBookId());
