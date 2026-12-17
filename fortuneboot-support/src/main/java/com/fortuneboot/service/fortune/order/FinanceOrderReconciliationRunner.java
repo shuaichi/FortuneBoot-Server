@@ -79,6 +79,16 @@ public class FinanceOrderReconciliationRunner implements ApplicationRunner {
 
     private Map<String, String> options(ApplicationArguments args) {
         Map<String, String> result = new HashMap<>();
+        String optionPrefix = "finance.reconcile.";
+        for (String optionName : args.getOptionNames()) {
+            if (!optionName.startsWith(optionPrefix)) {
+                continue;
+            }
+            var values = args.getOptionValues(optionName);
+            if (values != null && !values.isEmpty()) {
+                result.put(optionName.substring(optionPrefix.length()), values.get(values.size() - 1));
+            }
+        }
         for (String argument : args.getNonOptionArgs()) {
             if (!argument.startsWith("--finance.reconcile.")) {
                 continue;
@@ -86,7 +96,7 @@ public class FinanceOrderReconciliationRunner implements ApplicationRunner {
             String value = argument.substring("--finance.reconcile.".length());
             int separator = value.indexOf('=');
             if (separator > 0) {
-                result.put(value.substring(0, separator), value.substring(separator + 1));
+                result.putIfAbsent(value.substring(0, separator), value.substring(separator + 1));
             }
         }
         return result;

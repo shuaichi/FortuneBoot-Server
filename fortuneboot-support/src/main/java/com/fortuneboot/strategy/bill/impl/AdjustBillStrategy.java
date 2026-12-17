@@ -67,8 +67,10 @@ public class AdjustBillStrategy extends AbstractBillStrategy{
                     bookModel.getDefaultCurrency(),
                     applicationScopeBo.getCurrencyTemplateBoList());
             billModel.setConvertedAmount(converted);
+            billModel.setBookConvertedAmount(converted);
         } else {
             billModel.setConvertedAmount(amount);
+            billModel.setBookConvertedAmount(amount);
         }
     }
 }

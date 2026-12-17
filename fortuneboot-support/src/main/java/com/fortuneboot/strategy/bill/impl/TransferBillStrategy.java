@@ -104,6 +104,7 @@ public class TransferBillStrategy extends AbstractBillStrategy {
         billModel.setAmount(amount);
         if (Objects.isNull(fromAccount) || Objects.isNull(toAccount)) {
             billModel.setConvertedAmount(amount);
+            billModel.setBookConvertedAmount(amount);
             return;
         }
         // 始终基于 amount 和账户币种重新计算，不信任前端传入的 convertedAmount
@@ -114,8 +115,19 @@ public class TransferBillStrategy extends AbstractBillStrategy {
                 toAccount.getCurrencyCode(),
                 applicationScopeBo.getCurrencyTemplateBoList()
         );
-
         billModel.setConvertedAmount(convertedAmount);
+
+        if (Objects.nonNull(context.getBookModel()) && Objects.nonNull(context.getBookModel().getDefaultCurrency())) {
+            BigDecimal bookConvertedAmount = super.convertCurrency(
+                    amount,
+                    fromAccount.getCurrencyCode(),
+                    context.getBookModel().getDefaultCurrency(),
+                    applicationScopeBo.getCurrencyTemplateBoList()
+            );
+            billModel.setBookConvertedAmount(bookConvertedAmount);
+        } else {
+            billModel.setBookConvertedAmount(amount);
+        }
     }
 
     private void validateDistinctAccounts(FortuneBillModel billModel) {

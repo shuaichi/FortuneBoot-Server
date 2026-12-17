@@ -76,4 +76,6 @@ public interface FortuneUserGroupRelationRepo extends IService<FortuneUserGroupR
      * @return
      */
     List<FortuneUserGroupRelationEntity> getDefaultGroupByGroupId(Long groupId);
+
+    void switchDefaultGroupAtomic(Long userId, Long groupId);
 }

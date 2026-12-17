@@ -56,7 +56,9 @@ public class FinanceOrderReconciliationScanner {
     public FinanceOrderReconciliationScan scan(Long bookId) {
         FortuneBookEntity book = accessGuard.loadBook(bookId);
         List<FortuneFinanceOrderEntity> orders = orderRepo.listByBookIdIncludeDeleted(bookId);
-        List<FortuneBillEntity> bills = billRepo.listByBookIdIncludeDeleted(bookId);
+        List<FortuneBillEntity> bills = billRepo.listByBookIdIncludeDeleted(bookId).stream()
+                .filter(bill -> !Boolean.TRUE.equals(bill.getDeleted()))
+                .toList();
         Map<Long, List<FortuneBillEntity>> billsByOrder = bills.stream()
                 .filter(bill -> bill.getOrderId() != null)
                 .collect(Collectors.groupingBy(FortuneBillEntity::getOrderId, TreeMap::new, Collectors.toList()));

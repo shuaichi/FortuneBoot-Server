@@ -51,6 +51,10 @@ public class FortuneBillEntity extends BaseEntity<FortuneBillEntity> {
     @TableField("converted_amount")
     private BigDecimal convertedAmount;
 
+    @Schema(description = "折算为账本默认币种的金额")
+    @TableField("book_converted_amount")
+    private BigDecimal bookConvertedAmount;
+
     @Schema(description = "交易对象")
     @TableField("payee_id")
     private Long payeeId;

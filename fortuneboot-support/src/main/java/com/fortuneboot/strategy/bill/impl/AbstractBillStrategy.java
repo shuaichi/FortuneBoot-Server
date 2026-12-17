@@ -95,8 +95,10 @@ abstract class AbstractBillStrategy implements BillProcessStrategy {
                     applicationScopeBo.getCurrencyTemplateBoList()
             );
             billModel.setConvertedAmount(convertedAmount);
+            billModel.setBookConvertedAmount(convertedAmount);
         } else {
             billModel.setConvertedAmount(amount);
+            billModel.setBookConvertedAmount(amount);
         }
 
     }

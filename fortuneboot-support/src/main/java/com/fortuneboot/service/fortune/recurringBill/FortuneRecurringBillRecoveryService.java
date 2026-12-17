@@ -167,6 +167,9 @@ public class FortuneRecurringBillRecoveryService {
             return Boolean.FALSE;
         }
 
-        return Objects.isNull(rule.getMaxExecutions()) || rule.getExecutedCount() < rule.getMaxExecutions();
+        long executed = Objects.requireNonNullElse(rule.getExecutedCount(), 0L);
+        return Objects.isNull(rule.getMaxExecutions())
+                || rule.getMaxExecutions() <= 0
+                || executed < rule.getMaxExecutions();
     }
 }

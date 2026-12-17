@@ -8,4 +8,8 @@
             #{id}
         </foreach>
     </delete>
+    <delete id="phyDeleteByBillId">
+        DELETE FROM fortune_file
+        WHERE bill_id = #{billId}
+    </delete>
 </mapper>

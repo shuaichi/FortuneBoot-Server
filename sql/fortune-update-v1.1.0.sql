@@ -31,7 +31,7 @@ CREATE INDEX idx_fortune_account_balance ON fortune_account (balance);
 CREATE INDEX idx_fortune_account_currency ON fortune_account (currency_code);
 CREATE INDEX idx_fortune_account_deleted ON fortune_account (deleted);
 
---账单设置索引
+-- 账单设置索引
 CREATE INDEX idx_fortune_bill_book_type_account_time ON fortune_bill (book_id, bill_type, account_id, trade_time);
 CREATE INDEX idx_fortune_bill_book_time ON fortune_bill (book_id, trade_time);
 CREATE INDEX idx_fortune_bill_book_amount ON fortune_bill (book_id, amount);
