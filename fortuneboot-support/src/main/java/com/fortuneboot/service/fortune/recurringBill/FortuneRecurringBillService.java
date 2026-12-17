@@ -2,6 +2,9 @@ package com.fortuneboot.service.fortune.recurringBill;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneRecurringBillRuleAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneRecurringBillRuleModifyCommand;
 import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillLogEntity;
@@ -24,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 周期记账服务
@@ -56,6 +60,7 @@ public class FortuneRecurringBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void addNewRule(FortuneRecurringBillRuleAddCommand addCommand) {
+        validateBillRequestBookId(addCommand.getBookId(), addCommand.getBillRequest());
         extraCategoryValidator.validate(addCommand.getBillRequest());
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.create();
         rule.loadAddCommand(addCommand);
@@ -66,6 +71,7 @@ public class FortuneRecurringBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void modifyRule(FortuneRecurringBillRuleModifyCommand modifyCommand) {
+        validateBillRequestBookId(modifyCommand.getBookId(), modifyCommand.getBillRequest());
         extraCategoryValidator.validate(modifyCommand.getBillRequest());
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(modifyCommand.getRuleId());
         rule.checkBookId(modifyCommand.getBookId());
@@ -149,6 +155,19 @@ public class FortuneRecurringBillService {
                 new LambdaQueryWrapper<FortuneRecurringBillLogEntity>()
                         .in(FortuneRecurringBillLogEntity::getRuleId, ruleIds));
         fortuneRecurringBillRuleRepo.removeBatchByIds(ruleIds);
+    }
+
+    private void validateBillRequestBookId(Long ruleBookId, FortuneBillAddCommand billRequest) {
+        if (Objects.isNull(billRequest)) {
+            return;
+        }
+        if (Objects.isNull(billRequest.getBookId())) {
+            billRequest.setBookId(ruleBookId);
+            return;
+        }
+        if (!Objects.equals(ruleBookId, billRequest.getBookId())) {
+            throw new ApiException(ErrorCode.Business.RECURRING_BILL_BOOK_NOT_MATCH);
+        }
     }
 
     public Boolean checkCronExpression(String cronExpression) {

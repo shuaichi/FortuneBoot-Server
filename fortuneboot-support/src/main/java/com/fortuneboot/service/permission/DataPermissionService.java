@@ -29,6 +29,9 @@ public class DataPermissionService {
      * @return 检验结果
      */
     public boolean checkUserId(Long userId) {
+        if (userId == null) {
+            return false;
+        }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
         SysUserEntity targetUser = userService.getById(userId);
         if (targetUser == null) {

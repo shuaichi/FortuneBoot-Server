@@ -271,6 +271,9 @@ public class UserApplicationService {
 
     public void changeUserStatus(ChangeStatusCommand command) {
         UserModel userModel = userModelFactory.loadById(command.getUserId());
+        if (Boolean.TRUE.equals(userModel.getIsAdmin())) {
+            throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
+        }
 
         userModel.setStatus(Convert.toInt(command.getStatus()));
         userModel.updateById();

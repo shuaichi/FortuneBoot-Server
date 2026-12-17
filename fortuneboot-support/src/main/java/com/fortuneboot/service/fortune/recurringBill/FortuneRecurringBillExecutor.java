@@ -50,6 +50,8 @@ public class FortuneRecurringBillExecutor {
         // 解析账单参数并执行
         String billRequestJson = rule.getBillRequest();
         FortuneBillAddCommand billRequest = JacksonUtil.from(billRequestJson, FortuneBillAddCommand.class);
+        // 强制绑定规则所属账本，防止历史或异常规则跨账本/跨分组注入账单
+        billRequest.setBookId(rule.getBookId());
         billRequest.setTradeTime(executionTime);
 
         // 执行记账逻辑
