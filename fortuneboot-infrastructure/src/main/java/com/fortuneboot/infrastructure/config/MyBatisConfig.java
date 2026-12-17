@@ -6,6 +6,8 @@ import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.fortuneboot.infrastructure.handler.SqliteBlobTypeHandler;
 import com.fortuneboot.infrastructure.handler.SqliteDateTypeHandler;
+import com.fortuneboot.infrastructure.handler.SqliteLocalDateTimeTypeHandler;
+import java.time.LocalDateTime;
 import org.apache.ibatis.mapping.VendorDatabaseIdProvider;
 import org.apache.ibatis.type.JdbcType;
 import org.slf4j.Logger;
@@ -72,6 +74,11 @@ public class MyBatisConfig {
                 configuration.getTypeHandlerRegistry().register(Date.class, JdbcType.TIMESTAMP, handler);
                 configuration.getTypeHandlerRegistry().register(Date.class, JdbcType.DATE, handler);
                 configuration.getTypeHandlerRegistry().register(Date.class, JdbcType.TIME, handler);
+
+                log.info(">>> SQLite 模式：注册 SqliteLocalDateTimeTypeHandler");
+                SqliteLocalDateTimeTypeHandler localDateTimeHandler = new SqliteLocalDateTimeTypeHandler();
+                configuration.getTypeHandlerRegistry().register(LocalDateTime.class, localDateTimeHandler);
+                configuration.getTypeHandlerRegistry().register(LocalDateTime.class, JdbcType.TIMESTAMP, localDateTimeHandler);
 
                 log.info(">>> SQLite 模式：注册 SqliteBlobTypeHandler");
                 SqliteBlobTypeHandler blobHandler = new SqliteBlobTypeHandler();

@@ -55,7 +55,8 @@ public class UserModel extends SysUserEntity {
 
     public void loadUpdateUserCommand(UpdateUserCommand command) {
         if (command != null) {
-            loadAddUserCommand(command);
+            // 禁止通过编辑用户接口批量覆写密码、用户名、超管标记与注册来源
+            BeanUtil.copyProperties(command, this, "userId", "password", "username", "isAdmin", "source");
         }
     }
 

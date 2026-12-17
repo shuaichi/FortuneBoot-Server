@@ -188,7 +188,7 @@ public class LoginService {
         return StrUtil.str(decryptBytes, CharsetUtil.CHARSET_UTF_8);
     }
 
-    private boolean isCaptchaOn() {
+    public boolean isCaptchaOn() {
         return Convert.toBool(guavaCache.configCache.get(ConfigKeyEnum.CAPTCHA.getValue()));
     }
 

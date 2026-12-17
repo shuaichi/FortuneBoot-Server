@@ -244,6 +244,18 @@ public class UserApplicationService {
         }
     }
 
+    private void checkTargetUserRoleCeiling(UserModel targetUser) {
+        SystemLoginUser current = this.getCurrentLoginUserOrNull();
+        if (current == null || current.isAdmin() || targetUser == null || targetUser.getRoleId() == null) {
+            return;
+        }
+        SysRoleEntity existingRole = roleRepository.getById(targetUser.getRoleId());
+        if (existingRole == null) {
+            return;
+        }
+        this.checkCanAssignRole(existingRole);
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void importUsers(List<AddUserCommand> commands) {
         if (commands == null || commands.isEmpty()) {
@@ -299,6 +311,7 @@ public class UserApplicationService {
         if (Boolean.TRUE.equals(model.getIsAdmin()) && (current == null || !current.isAdmin())) {
             throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
         }
+        this.checkTargetUserRoleCeiling(model);
         if (current != null && Objects.equals(current.getUserId(), model.getUserId())
                 && !Objects.equals(model.getRoleId(), command.getRoleId())) {
             throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
@@ -322,6 +335,7 @@ public class UserApplicationService {
         for (Long id : command.getIds()) {
             UserModel userModel = userModelFactory.loadById(id);
             userModel.checkCanBeDelete(loginUser);
+            this.checkTargetUserRoleCeiling(userModel);
             // 同步清理用户的分组关联，避免共享分组无主或残留默认分组阻止删除
             this.cleanupUserGroups(id);
             userModel.deleteById();
@@ -347,6 +361,7 @@ public class UserApplicationService {
         if (Boolean.TRUE.equals(userModel.getIsAdmin()) && (current == null || !current.isAdmin())) {
             throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
         }
+        this.checkTargetUserRoleCeiling(userModel);
 
         userModel.resetPassword(command.getPassword());
         userModel.updateById();
@@ -361,6 +376,7 @@ public class UserApplicationService {
         if (Boolean.TRUE.equals(userModel.getIsAdmin())) {
             throw new ApiException(ErrorCode.Business.USER_ADMIN_CAN_NOT_BE_MODIFY);
         }
+        this.checkTargetUserRoleCeiling(userModel);
 
         userModel.setStatus(Convert.toInt(command.getStatus()));
         userModel.updateById();

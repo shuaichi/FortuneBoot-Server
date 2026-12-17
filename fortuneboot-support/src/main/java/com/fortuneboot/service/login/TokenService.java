@@ -49,8 +49,18 @@ public class TokenService {
     /**
      * 令牌秘钥
      */
-    @Value("${token.secret}")
+    @Value("${token.secret:}")
     private String secret;
+
+    @jakarta.annotation.PostConstruct
+    public void initEphemeralSecretIfAbsent() {
+        if (StrUtil.isBlank(this.secret)) {
+            byte[] randomBytes = new byte[64];
+            new java.security.SecureRandom().nextBytes(randomBytes);
+            this.secret = java.util.Base64.getEncoder().encodeToString(randomBytes);
+            log.warn("未配置 TOKEN_SECRET，已生成本次启动专用的临时随机 JWT 签名密钥（重启后旧令牌将失效，生产环境请配置固定环境变量）");
+        }
+    }
 
     /**
      * 过期时间，30天

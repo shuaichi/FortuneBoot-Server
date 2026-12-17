@@ -217,6 +217,11 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     }
 
     @Override
+    public BillStatisticsVo getBillStatisticsByIncludeQuery(BillIncludeQuery query) {
+        return fortuneBillMapper.getBillStatisticsByIncludeQuery(query);
+    }
+
+    @Override
     public boolean compareAndSetConfirm(Long bookId, Long billId, boolean expectedConfirm, boolean targetConfirm) {
         LambdaUpdateWrapper<FortuneBillEntity> wrapper = new LambdaUpdateWrapper<>();
         wrapper.eq(FortuneBillEntity::getBookId, bookId)

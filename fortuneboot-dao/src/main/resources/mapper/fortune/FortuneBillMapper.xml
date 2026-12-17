@@ -240,6 +240,10 @@
             AND b.bill_type = #{billType}
             AND b.deleted = 0
           <include refid="tagPayeeBaseFilter"/>
+          <if test='query.tagIds != null and query.tagIds.size() &gt; 0'>
+            AND btr.tag_id IN
+            <foreach collection='query.tagIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
+          </if>
           <if test='query.title != null'> AND b.title LIKE CONCAT('%', #{query.title}, '%') </if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59') </if>
         GROUP BY ft.tag_id, ft.tag_name
@@ -257,6 +261,10 @@
             AND b.bill_type = #{billType}
             AND b.deleted = 0
           <include refid="tagPayeeBaseFilter"/>
+          <if test='query.tagIds != null and query.tagIds.size() &gt; 0'>
+            AND btr.tag_id IN
+            <foreach collection='query.tagIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
+          </if>
           <if test='query.title != null'> AND b.title LIKE '%' || #{query.title} || '%' </if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day') </if>
         GROUP BY ft.tag_id, ft.tag_name
@@ -416,6 +424,10 @@
           AND b.include = TRUE
           AND b.bill_type = #{query.billType}
           <include refid="billIncludeBaseFilter"/>
+          <if test='query.memberIds != null and query.memberIds.size() &gt; 0'>
+            AND mr.member_id IN
+            <foreach collection='query.memberIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
+          </if>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')</if>
         GROUP BY m.member_id, m.member_name
@@ -431,6 +443,10 @@
           AND b.include = 1
           AND b.bill_type = #{query.billType}
           <include refid="billIncludeBaseFilter"/>
+          <if test='query.memberIds != null and query.memberIds.size() &gt; 0'>
+            AND mr.member_id IN
+            <foreach collection='query.memberIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
+          </if>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
         GROUP BY m.member_id, m.member_name
@@ -681,11 +697,41 @@
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
     </select>
 
+    <sql id="billUnconfirmedBaseFilter">
+        AND b.recycle_bin = 0
+        AND (b.order_id IS NULL OR b.order_ledger_version = 1)
+        <if test='query.bookId != null'> AND b.book_id = #{query.bookId}</if>
+        <if test='query.startDate != null'> AND b.trade_time &gt;= #{query.startDate}</if>
+        <if test='query.accountIds != null and query.accountIds.size() &gt; 0'>
+            AND b.account_id IN
+            <foreach collection='query.accountIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
+        </if>
+        <if test='query.payeeIds != null and query.payeeIds.size() &gt; 0'>
+            AND b.payee_id IN
+            <foreach collection='query.payeeIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
+        </if>
+        <if test='query.categoryIds != null and query.categoryIds.size() &gt; 0'>
+            AND EXISTS (SELECT 1 FROM fortune_category_relation cr
+                WHERE cr.bill_id = b.bill_id AND cr.deleted = 0 AND cr.category_id IN
+                <foreach collection='query.categoryIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>)
+        </if>
+        <if test='query.tagIds != null and query.tagIds.size() &gt; 0'>
+            AND EXISTS (SELECT 1 FROM fortune_tag_relation tr
+                WHERE tr.bill_id = b.bill_id AND tr.deleted = 0 AND tr.tag_id IN
+                <foreach collection='query.tagIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>)
+        </if>
+        <if test='query.memberIds != null and query.memberIds.size() &gt; 0'>
+            AND EXISTS (SELECT 1 FROM fortune_member_relation mr
+                WHERE mr.bill_id = b.bill_id AND mr.deleted = 0 AND mr.member_id IN
+                <foreach collection='query.memberIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>)
+        </if>
+    </sql>
+
     <select id="countUnconfirmedBills" databaseId="mysql" resultType="java.lang.Integer">
         SELECT COUNT(1)
         FROM fortune_bill b
-        WHERE b.deleted = 0 AND b.include = TRUE AND b.confirm = FALSE
-          <include refid="billIncludeBaseFilter"/>
+        WHERE b.deleted = 0 AND b.confirm = FALSE
+          <include refid="billUnconfirmedBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')</if>
     </select>
@@ -693,8 +739,38 @@
     <select id="countUnconfirmedBills" databaseId="sqlite" resultType="java.lang.Integer">
         SELECT COUNT(1)
         FROM fortune_bill b
-        WHERE b.deleted = 0 AND b.include = 1 AND b.confirm = 0
+        WHERE b.deleted = 0 AND b.confirm = 0
+          <include refid="billUnconfirmedBaseFilter"/>
+          <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
+    </select>
+
+    <select id="getBillStatisticsByIncludeQuery" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.BillStatisticsVo">
+        SELECT
+            COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0)
+                - COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS surplus
+        FROM fortune_bill b
+        WHERE b.deleted = 0
+          AND b.include = TRUE
           <include refid="billIncludeBaseFilter"/>
+          <if test='query.billType != null'> AND b.bill_type = #{query.billType}</if>
+          <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
+          <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')</if>
+    </select>
+
+    <select id="getBillStatisticsByIncludeQuery" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.BillStatisticsVo">
+        SELECT
+            COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0)
+                - COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.converted_amount, b.amount) ELSE 0 END), 0) AS surplus
+        FROM fortune_bill b
+        WHERE b.deleted = 0
+          AND b.include = 1
+          <include refid="billIncludeBaseFilter"/>
+          <if test='query.billType != null'> AND b.bill_type = #{query.billType}</if>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
     </select>

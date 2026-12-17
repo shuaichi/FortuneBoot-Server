@@ -15,7 +15,7 @@ import com.fortuneboot.repository.system.SysConfigRepo;
 import com.fortuneboot.service.system.MenuApplicationService;
 import com.fortuneboot.domain.dto.menu.RouterDTO;
 import com.fortuneboot.service.system.UserApplicationService;
-import com.fortuneboot.domain.command.user.AddUserCommand;
+import com.fortuneboot.domain.command.user.RegisterCommand;
 import com.fortuneboot.common.core.validation.AddValidation;
 import org.springframework.validation.annotation.Validated;
 import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit;
@@ -172,12 +172,16 @@ public class LoginRest {
     @Operation(summary = "注册接口", description = "注册功能")
     @RateLimit(key = "register:", time = 300, maxCount = 10, limitType = LimitType.IP)
     @PostMapping("/register")
-    public ResponseDTO<Void> register(@Validated(AddValidation.class) @RequestBody AddUserCommand command) {
+    public ResponseDTO<Void> register(@Validated(AddValidation.class) @RequestBody RegisterCommand command) {
         // 校验是否允许注册
         String configValue = sysConfigRepo.getConfigValueByKey(ConfigKeyEnum.REGISTER.getValue());
         boolean registerUser = Boolean.parseBoolean(configValue);
         if (!registerUser) {
             throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION);
+        }
+        // 开启全局验证码时，注册接口同步强制校验图形验证码
+        if (loginService.isCaptchaOn()) {
+            loginService.validateCaptcha(command.getUsername(), command.getCaptchaCode(), command.getCaptchaCodeKey());
         }
         // 设置注册默认参数
         command.setSource(UserSourceEnum.REGISTER.getValue());

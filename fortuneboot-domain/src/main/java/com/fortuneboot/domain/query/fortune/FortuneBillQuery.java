@@ -131,20 +131,7 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
 
     @Override
     public void addSortCondition(LambdaQueryWrapper<FortuneBillEntity> queryWrapper) {
-        // 获取前端传来的排序方向
-        Boolean sortDirection = this.convertSortDirection();
-        // 默认为倒序（如果 sortDirection 为 null，则 isAsc 为 false）
-        boolean isAsc = sortDirection != null && sortDirection;
-
-        // 获取排序字段，默认为 tradeTime（在 getOrderField 中定义）
-        SFunction<FortuneBillEntity, ?> field = this.getOrderField();
-
-        if (Objects.nonNull(field)) {
-            queryWrapper.orderBy(Boolean.TRUE, isAsc, field);
-        }
-
-        // 固定添加 createTime 倒序
-        queryWrapper.orderByDesc(FortuneBillEntity::getCreateTime);
+        // 排序已在 addQueryCondition 中通过带表前缀的 bill.* 列添加，避免 MySQL 多表 JOIN 下 create_time 歧义（Error 1052）
     }
 
     @Override
@@ -168,8 +155,11 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                         .eq("bill.to_account_id", accountId)
                 )
                 .like(StringUtils.isNotBlank(title), "bill.title", title)
-                .ge(StringUtils.isNotBlank(tradeTimeStartTime), "bill.trade_time", tradeTimeStartTime + " 00:00:00")
-                .le(StringUtils.isNotBlank(tradeTimeEndTime), "bill.trade_time", tradeTimeEndTime + " 23:59:59")
+                .ge(StringUtils.isNotBlank(tradeTimeStartTime), "bill.trade_time", tradeTimeStartTime)
+                .lt(StringUtils.isNotBlank(tradeTimeEndTime), "bill.trade_time",
+                        StringUtils.isNotBlank(tradeTimeEndTime)
+                                ? java.time.LocalDate.parse(tradeTimeEndTime.trim().substring(0, Math.min(10, tradeTimeEndTime.trim().length()))).plusDays(1).toString()
+                                : null)
                 .ge(Objects.nonNull(amountMin), "bill.amount", amountMin)
                 .le(Objects.nonNull(amountMax), "bill.amount", amountMax)
                 .in(CollectionUtils.isNotEmpty(categoryIds), "fcr.category_id", categoryIds)
@@ -184,8 +174,14 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                 .eq("bill.deleted", DeleteEnum.VALID.getValue());
         applyOrderPipelineVisibility(queryWrapper);
 
-        // 根据ID进行分组（使用表前缀避免多表 JOIN 时 SQLite 歧义）
+        // 根据ID进行分组（使用表前缀避免多表 JOIN 时歧义）
         queryWrapper.groupBy("bill.bill_id");
+        // 使用带表前缀的排序列，避免 MySQL 多表 JOIN 时 create_time 报 Error 1052 歧义
+        Boolean sortDirection = this.convertSortDirection();
+        boolean isAsc = sortDirection != null && sortDirection;
+        String orderCol = "convertedAmount".equals(orderColumn) ? "bill.converted_amount" : "bill.trade_time";
+        queryWrapper.orderBy(true, isAsc, orderCol);
+        queryWrapper.orderByDesc("bill.create_time");
         LambdaQueryWrapper<FortuneBillEntity> lambda = queryWrapper.lambda();
         return lambda;
     }

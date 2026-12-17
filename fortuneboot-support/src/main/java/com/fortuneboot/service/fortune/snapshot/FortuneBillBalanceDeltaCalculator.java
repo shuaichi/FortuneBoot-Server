@@ -65,6 +65,9 @@ public class FortuneBillBalanceDeltaCalculator {
     }
 
     private List<AccountBalanceChange> transferChanges(FortuneBillEntity bill, List<FortuneBillExtraEntity> extras, LocalDate tradeDate) {
+        if (bill.getAccountId() == null || bill.getToAccountId() == null) {
+            return Collections.emptyList();
+        }
         BigDecimal fromDeduct = amount(bill.getAmount())
                 .add(sumExtra(extras, EXTRA_TYPE_FEE, ACCOUNT_SIDE_FROM))
                 .subtract(sumExtra(extras, EXTRA_TYPE_DISCOUNT, ACCOUNT_SIDE_FROM));

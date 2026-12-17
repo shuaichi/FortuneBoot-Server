@@ -95,6 +95,12 @@ public class RoleApplicationService {
         if (current.getRoleInfo() != null && Objects.equals(current.getRoleInfo().getRoleId(), roleModel.getRoleId())) {
             throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
         }
+        // 校验目标角色当前的 DataScope 与菜单权限不高于当前操作者，防止低权限管理员停用/削权/删除高权限角色
+        this.checkDataScopeCeiling(roleModel.getDataScope());
+        List<Long> existingMenuIds = roleRepository.getMenuListByRoleId(roleModel.getRoleId()).stream()
+                .map(com.fortuneboot.domain.entity.system.SysMenuEntity::getMenuId)
+                .toList();
+        this.checkMenuPrivilegeCeiling(existingMenuIds);
     }
 
     private void checkDataScopeCeiling(Integer targetDataScope) {

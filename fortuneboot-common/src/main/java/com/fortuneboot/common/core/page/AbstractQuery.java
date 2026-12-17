@@ -65,7 +65,7 @@ public abstract class AbstractQuery<T> {
         if (queryWrapper != null
             && StrUtil.isNotEmpty(this.timeRangeColumn)
             && (beginTime != null || endTime != null)) {
-            if (!this.timeRangeColumn.matches("^([a-zA-Z0-9_]+\.)?[a-zA-Z0-9_]+$")) {
+            if (!this.timeRangeColumn.matches("^([a-zA-Z0-9_]+\\.)?[a-zA-Z0-9_]+$")) {
                 throw new IllegalArgumentException("非法的时间筛选参数");
             }
             String column;

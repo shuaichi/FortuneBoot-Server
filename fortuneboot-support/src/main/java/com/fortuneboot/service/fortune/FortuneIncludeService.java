@@ -203,7 +203,11 @@ public class FortuneIncludeService {
                 Objects.requireNonNullElse(query.getStartDate(), now.withDayOfMonth(1)),
                 Objects.requireNonNullElse(query.getEndDate(), now));
         List<ReportExportRowVo> rows = new ArrayList<>();
-        BillStatisticsVo statistics = normalize(fortuneBillService.getBillStatistics(toFortuneBillQuery(query, exportRange)));
+        BillIncludeQuery summaryQuery = new BillIncludeQuery();
+        copyBaseQuery(query, summaryQuery);
+        summaryQuery.setStartDate(exportRange.startDate());
+        summaryQuery.setEndDate(exportRange.endDate());
+        BillStatisticsVo statistics = normalize(fortuneBillRepo.getBillStatisticsByIncludeQuery(summaryQuery));
         rows.add(row("收支汇总", "收入", statistics.getIncome(), null, null, null));
         rows.add(row("收支汇总", "支出", null, statistics.getExpense(), null, null));
         rows.add(row("收支汇总", "结余", null, null, statistics.getSurplus(), null));

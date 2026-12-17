@@ -19,7 +19,7 @@ import java.util.List;
  */
 public interface FortuneAccountMapper extends BaseMapper<FortuneAccountEntity> {
 
-    @Update("UPDATE fortune_account SET balance = balance + #{amount} WHERE account_id = #{accountId} AND deleted = 0")
+    @Update("UPDATE fortune_account SET balance = ROUND(balance + #{amount}, 4) WHERE account_id = #{accountId} AND deleted = 0")
     int addBalanceAtomic(@Param("accountId") Long accountId, @Param("amount") BigDecimal amount);
 
     /**

@@ -159,4 +159,6 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
      * 未确认账单数量
      */
     Integer countUnconfirmedBills(@Param("query") BillIncludeQuery query);
+
+    BillStatisticsVo getBillStatisticsByIncludeQuery(@Param("query") BillIncludeQuery query);
 }
