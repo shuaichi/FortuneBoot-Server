@@ -615,15 +615,20 @@ public class FortuneBillService {
 
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long billId) {
+        FortuneBillModel preCheck = fortuneBillFactory.loadById(billId);
+        preCheck.checkBookId(bookId);
+        if (orderPipelineAdapter.isManagedOrderBill(preCheck)) {
+            orderPipelineAdapter.mutateState(preCheck, FinanceOrderEntryMutation.Operation.VOID);
+            return;
+        }
+        transactionTemplate.executeWithoutResult(status -> removeNonOrderBill(bookId, billId));
+    }
+
+    private void removeNonOrderBill(Long bookId, Long billId) {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
-        if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
-            orderPipelineAdapter.mutateState(fortuneBillModel, FinanceOrderEntryMutation.Operation.VOID);
-            return;
-        }
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
@@ -740,15 +745,26 @@ public class FortuneBillService {
         if (CollectionUtils.isEmpty(billList)) {
             return;
         }
-        for (FortuneBillEntity billEntity : billList) {
-            if (Boolean.TRUE.equals(billEntity.getConfirm())
-                    && Objects.nonNull(billEntity.getAccountId())
-                    && Objects.nonNull(billEntity.getAmount())) {
-                this.refundBalance(new FortuneBillModel(billEntity, fortuneBillRepo));
+        List<Long> lockedBillIds = new ArrayList<>();
+        for (FortuneBillEntity item : billList) {
+            // 逐条加行锁再重读最新状态，防止与并发单笔 remove/modify 重复退款
+            if (fortuneBillRepo.lockBill(item.getBillId()) != 1) {
+                continue;
             }
+            FortuneBillEntity latest = fortuneBillRepo.getById(item.getBillId());
+            if (latest == null) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(latest.getConfirm())
+                    && Objects.nonNull(latest.getAccountId())
+                    && Objects.nonNull(latest.getAmount())) {
+                this.refundBalance(new FortuneBillModel(latest, fortuneBillRepo));
+            }
+            lockedBillIds.add(latest.getBillId());
         }
-        List<Long> billIds = billList.stream().map(FortuneBillEntity::getBillId).toList();
-        this.cascadeRemoveBills(billIds);
+        if (CollectionUtils.isNotEmpty(lockedBillIds)) {
+            this.cascadeRemoveBills(lockedBillIds);
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -773,15 +789,20 @@ public class FortuneBillService {
         fortuneFileRepo.remove(new LambdaQueryWrapper<FortuneFileEntity>().in(FortuneFileEntity::getBillId, billIds));
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void confirm(Long bookId, Long billId) {
+        FortuneBillModel preCheck = fortuneBillFactory.loadById(billId);
+        preCheck.checkBookId(bookId);
+        if (orderPipelineAdapter.isManagedOrderBill(preCheck)) {
+            orderPipelineAdapter.mutateState(preCheck, FinanceOrderEntryMutation.Operation.CONFIRM);
+            return;
+        }
+        transactionTemplate.executeWithoutResult(status -> confirmNonOrderBill(bookId, billId));
+    }
+
+    private void confirmNonOrderBill(Long bookId, Long billId) {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
-        if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
-            orderPipelineAdapter.mutateState(fortuneBillModel, FinanceOrderEntryMutation.Operation.CONFIRM);
-            return;
-        }
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
@@ -800,15 +821,20 @@ public class FortuneBillService {
         strategy.confirmBalance(context);
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void unConfirm(Long bookId, Long billId) {
+        FortuneBillModel preCheck = fortuneBillFactory.loadById(billId);
+        preCheck.checkBookId(bookId);
+        if (orderPipelineAdapter.isManagedOrderBill(preCheck)) {
+            orderPipelineAdapter.mutateState(preCheck, FinanceOrderEntryMutation.Operation.UNCONFIRM);
+            return;
+        }
+        transactionTemplate.executeWithoutResult(status -> unConfirmNonOrderBill(bookId, billId));
+    }
+
+    private void unConfirmNonOrderBill(Long bookId, Long billId) {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
-        if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
-            orderPipelineAdapter.mutateState(fortuneBillModel, FinanceOrderEntryMutation.Operation.UNCONFIRM);
-            return;
-        }
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }

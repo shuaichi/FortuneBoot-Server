@@ -35,6 +35,9 @@ import com.fortuneboot.domain.dto.user.UserDetailDTO;
 import com.fortuneboot.domain.dto.user.UserProfileDTO;
 import com.fortuneboot.domain.query.system.SearchUserQuery;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
+import com.fortuneboot.infrastructure.user.web.DataScopeEnum;
+import com.fortuneboot.domain.entity.system.SysMenuEntity;
+import java.util.Set;
 import com.fortuneboot.infrastructure.user.AuthenticationUtils;
 import com.fortuneboot.domain.entity.system.SysRoleEntity;
 import com.fortuneboot.domain.entity.system.SysUserEntity;
@@ -79,6 +82,11 @@ public class UserApplicationService {
     private final LoginService loginService;
 
     public PageDTO<UserDTO> getUserList(SearchUserQuery<SearchUserDO> query) {
+        SystemLoginUser current = this.getCurrentLoginUserOrNull();
+        if (current != null && !current.isAdmin() && current.getRoleInfo() != null
+                && DataScopeEnum.ONLY_SELF.equals(current.getRoleInfo().getDataScope())) {
+            query.setUserId(current.getUserId());
+        }
         Page<SearchUserDO> userPage = userRepository.getUserList(query);
         List<UserDTO> userDTOList = userPage.getRecords().stream().map(UserDTO::new).collect(Collectors.toList());
         return new PageDTO<>(userDTOList, userPage.getTotal());
@@ -197,7 +205,6 @@ public class UserApplicationService {
         return detailDTO;
     }
 
-    @Transactional(rollbackFor = Exception.class)
     private SystemLoginUser getCurrentLoginUserOrNull() {
         try {
             return AuthenticationUtils.getSystemLoginUser();
@@ -210,14 +217,26 @@ public class UserApplicationService {
         if (targetRole == null) {
             throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, null, "角色");
         }
+        SystemLoginUser current = this.getCurrentLoginUserOrNull();
         if (Boolean.TRUE.equals(targetRole.getIsAdmin())) {
-            SystemLoginUser current = this.getCurrentLoginUserOrNull();
             if (current == null || !current.isAdmin()) {
+                throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+            }
+            return;
+        }
+        if (current != null && !current.isAdmin()) {
+            Set<Long> callerMenuIds = current.getRoleInfo() == null ? Set.of() : current.getRoleInfo().getMenuIds();
+            List<SysMenuEntity> targetMenus = roleRepository.getMenuListByRoleId(targetRole.getRoleId());
+            boolean exceedsCaller = targetMenus.stream()
+                    .map(SysMenuEntity::getMenuId)
+                    .anyMatch(menuId -> !callerMenuIds.contains(menuId));
+            if (exceedsCaller) {
                 throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
             }
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void addUser(AddUserCommand command) {
         SysRoleEntity role = roleRepository.getById(command.getRoleId());
         this.checkCanAssignRole(role);
