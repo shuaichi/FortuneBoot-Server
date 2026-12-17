@@ -121,8 +121,8 @@ public class FinanceOrderReportService {
         vo.setInAmount(snapshot.inAmount());
         vo.setProfit(snapshot.netCostOrIncome());
         vo.setProfitRate(snapshot.issuedAmount().compareTo(BigDecimal.ZERO) > 0
-                ? snapshot.netCostOrIncome().divide(snapshot.issuedAmount(), 2, RoundingMode.HALF_UP)
-                .multiply(ONE_HUNDRED) : BigDecimal.ZERO);
+                ? snapshot.netCostOrIncome().multiply(ONE_HUNDRED)
+                .divide(snapshot.issuedAmount(), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
         return vo;
     }
 

@@ -3,6 +3,7 @@ package com.fortuneboot.strategy.bill.impl;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.factory.fortune.model.FortuneAccountModel;
+import com.fortuneboot.factory.fortune.model.FortuneBookModel;
 import com.fortuneboot.factory.fortune.model.FortuneBillModel;
 import com.fortuneboot.strategy.bill.BillStrategyContext;
 import lombok.extern.slf4j.Slf4j;
@@ -20,8 +21,11 @@ import java.util.Objects;
 @Component
 public class AdjustBillStrategy extends AbstractBillStrategy{
 
+    private final ApplicationScopeBo applicationScopeBo;
+
     public AdjustBillStrategy(ApplicationScopeBo applicationScopeBo) {
         super(applicationScopeBo);
+        this.applicationScopeBo = applicationScopeBo;
     }
 
     @Override
@@ -46,11 +50,25 @@ public class AdjustBillStrategy extends AbstractBillStrategy{
 
     @Override
     public void convertRate(BillStrategyContext context){
-        // 余额调整不需要汇率转换，但需要从 command 中获取金额设置到 billModel
-        // 因为 loadAddCommand 排除了 amount 和 convertedAmount，所以这里必须手动设置
+        // loadAddCommand 排除了 amount 和 convertedAmount，这里需要设置原币种差额并按账本默认币种折算
         FortuneBillModel billModel = context.getBillModel();
+        FortuneAccountModel fromAccount = context.getFromAccount();
+        FortuneBookModel bookModel = context.getBookModel();
         BigDecimal amount = Objects.requireNonNullElse(context.getCommand().getAmount(), BigDecimal.ZERO);
         billModel.setAmount(amount);
-        billModel.setConvertedAmount(amount);
+        if (Objects.nonNull(fromAccount)
+                && Objects.nonNull(bookModel)
+                && Objects.nonNull(fromAccount.getCurrencyCode())
+                && Objects.nonNull(bookModel.getDefaultCurrency())
+                && !fromAccount.getCurrencyCode().equals(bookModel.getDefaultCurrency())) {
+            BigDecimal converted = super.convertCurrency(
+                    amount,
+                    fromAccount.getCurrencyCode(),
+                    bookModel.getDefaultCurrency(),
+                    applicationScopeBo.getCurrencyTemplateBoList());
+            billModel.setConvertedAmount(converted);
+        } else {
+            billModel.setConvertedAmount(amount);
+        }
     }
 }

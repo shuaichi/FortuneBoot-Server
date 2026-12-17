@@ -188,7 +188,7 @@ public class FortuneCurrencyService {
         CurrencyTemplateBo adjustedCurrency = new CurrencyTemplateBo();
         adjustedCurrency.setCurrencyName(original.getCurrencyName());
         // 复制其他必要属性（根据实际类结构补充）
-        BigDecimal newRate = original.getRate().divide(baseRate, 2, RoundingMode.HALF_UP);
+        BigDecimal newRate = original.getRate().divide(baseRate, 6, RoundingMode.HALF_UP);
         adjustedCurrency.setRate(newRate);
         return adjustedCurrency;
     }

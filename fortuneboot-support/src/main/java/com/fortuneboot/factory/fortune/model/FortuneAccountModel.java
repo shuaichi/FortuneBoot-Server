@@ -49,7 +49,8 @@ public class FortuneAccountModel extends FortuneAccountEntity {
         if (Objects.isNull(command)) {
             return;
         }
-        this.loadAddCommand(command);
+        // 余额修改必须通过 balanceAdjust 走调整账单流程，modify 不允许直接覆写 balance
+        BeanUtil.copyProperties(command, this, "accountId", "balance");
     }
 
     public void checkAccountType() {

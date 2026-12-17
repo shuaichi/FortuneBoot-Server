@@ -1,6 +1,7 @@
 package com.fortuneboot.service.fortune;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.exception.ApiException;
@@ -558,8 +559,18 @@ public class FortuneBillService {
         // 操作单据
         strategy.operateFinanceOrder(context);
 
-        // 7. 更新账单主记录
+        // 7. 更新账单主记录（并显式写回可能被清空为 null 的外键字段，避免 MyBatis-Plus 忽略 null 导致旧 account_id 残留）
         originalBill.updateById();
+        if (Objects.isNull(originalBill.getAccountId())
+                || Objects.isNull(originalBill.getToAccountId())
+                || Objects.isNull(originalBill.getPayeeId())) {
+            LambdaUpdateWrapper<FortuneBillEntity> clearWrapper = new LambdaUpdateWrapper<FortuneBillEntity>()
+                    .eq(FortuneBillEntity::getBillId, originalBill.getBillId())
+                    .set(Objects.isNull(originalBill.getAccountId()), FortuneBillEntity::getAccountId, null)
+                    .set(Objects.isNull(originalBill.getToAccountId()), FortuneBillEntity::getToAccountId, null)
+                    .set(Objects.isNull(originalBill.getPayeeId()), FortuneBillEntity::getPayeeId, null);
+            fortuneBillRepo.update(null, clearWrapper);
+        }
 
         // 8. 更新分类关联（先删除旧的，再添加新的）
         fortuneCategoryRelationRepo.phyRemoveByBillId(modifyCommand.getBillId());

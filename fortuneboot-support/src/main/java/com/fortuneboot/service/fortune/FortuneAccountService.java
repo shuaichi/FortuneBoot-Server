@@ -23,6 +23,7 @@ import com.fortuneboot.repository.fortune.FortuneAccountRepo;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
 import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -77,9 +78,16 @@ public class FortuneAccountService {
         fortuneAccountModel.insert();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneAccountModifyCommand modifyCommand) {
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(modifyCommand.getAccountId());
         fortuneAccountModel.checkGroupId(modifyCommand.getGroupId());
+        financeOrderReferenceGuard.lockGroupScope(fortuneAccountModel.getGroupId());
+        if (StringUtils.isNotBlank(modifyCommand.getCurrencyCode())
+                && !StringUtils.equals(fortuneAccountModel.getCurrencyCode(), modifyCommand.getCurrencyCode())
+                && Boolean.TRUE.equals(fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(modifyCommand.getAccountId()))) {
+            throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, fortuneAccountModel.getAccountName());
+        }
         fortuneAccountModel.loadModifyCommand(modifyCommand);
         fortuneAccountModel.checkAccountType();
         fortuneAccountModel.updateById();
