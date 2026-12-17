@@ -31,6 +31,7 @@ public class FortuneBillExtraAddCommand {
      * 金额（>0）
      */
     @NotNull(message = "金额不能为空")
+    @Positive(message = "金额必须大于0")
     private BigDecimal amount;
 
     /**

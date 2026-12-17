@@ -34,7 +34,7 @@ public class ReimburseStrategy extends AbstractBillStrategy {
     @Override
     public void confirmBalance(BillStrategyContext context) {
         FortuneBillModel billModel = context.getBillModel();
-        if (!billModel.getConfirm() || Objects.isNull(billModel.getAccountId())) {
+        if (!Boolean.TRUE.equals(billModel.getConfirm()) || Objects.isNull(billModel.getAccountId())) {
             return;
         }
 

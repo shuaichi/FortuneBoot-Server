@@ -27,11 +27,7 @@ public class LossBillStrategy extends AbstractBillStrategy {
 
     @Override
     public void refuseBalance(BillStrategyContext context) {
-        FortuneAccountModel fromAccount = context.getFromAccount();
-        FortuneBillModel billModel = context.getBillModel();
-        BigDecimal newBalance = fromAccount.getBalance().add(billModel.getAmount());
-        fromAccount.setBalance(newBalance);
-        fromAccount.updateById();
+        // 与 confirmBalance 及余额快照口径保持一致，不改动账户余额
     }
 
     @Override

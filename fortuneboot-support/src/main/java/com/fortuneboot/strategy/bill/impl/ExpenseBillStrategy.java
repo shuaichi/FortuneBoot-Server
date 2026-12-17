@@ -26,7 +26,7 @@ public class ExpenseBillStrategy extends AbstractBillStrategy {
     public void confirmBalance(BillStrategyContext context) {
         // 支出账单：减少源账户余额
         FortuneBillModel billModel = context.getBillModel();
-        if (!billModel.getConfirm() || Objects.isNull(billModel.getAccountId())) {
+        if (!Boolean.TRUE.equals(billModel.getConfirm()) || Objects.isNull(billModel.getAccountId())) {
             return;
         }
 

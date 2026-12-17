@@ -3,6 +3,7 @@ package com.fortuneboot.domain.command.fortune;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -55,6 +56,7 @@ public class FortuneBillAddCommand {
     /**
      * 分类和金额
      */
+    @Valid
     @NotNull(message = "分类和金额不能为空")
     private List<CategoryAmountDTO> categoryAmountPair;
 
@@ -78,6 +80,7 @@ public class FortuneBillAddCommand {
      *
      * @see BillTypeEnum
      */
+    @NotNull(message = "流水类型不能为空")
     private Integer billType;
 
     /**
@@ -119,6 +122,7 @@ public class FortuneBillAddCommand {
     /**
      * 附加费用列表（手续费/优惠）
      */
+    @Valid
     private List<FortuneBillExtraAddCommand> extras;
 
     /**

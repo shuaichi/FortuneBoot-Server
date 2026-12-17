@@ -470,7 +470,7 @@ public class FortuneAccountService {
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(adjustCommand.getAccountId());
         fortuneAccountModel.checkGroupId(bookModel.getGroupId());
         FortuneBillAddCommand fortuneBillAddCommand = fortuneAccountModel.loadAdjustCommand(adjustCommand);
-        fortuneBillService.add(fortuneBillAddCommand);
+        fortuneBillService.addAdjustBill(fortuneBillAddCommand);
         fortuneAccountModel.setBalance(adjustCommand.getBalance());
         fortuneAccountModel.updateById();
     }

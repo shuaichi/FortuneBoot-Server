@@ -1,6 +1,7 @@
 package com.fortuneboot.repository.fortune.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
@@ -213,5 +214,15 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     @Override
     public Integer countUnconfirmedBills(BillIncludeQuery query) {
         return fortuneBillMapper.countUnconfirmedBills(query);
+    }
+
+    @Override
+    public boolean compareAndSetConfirm(Long bookId, Long billId, boolean expectedConfirm, boolean targetConfirm) {
+        LambdaUpdateWrapper<FortuneBillEntity> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.eq(FortuneBillEntity::getBookId, bookId)
+                .eq(FortuneBillEntity::getBillId, billId)
+                .eq(FortuneBillEntity::getConfirm, expectedConfirm)
+                .set(FortuneBillEntity::getConfirm, targetConfirm);
+        return this.update(wrapper);
     }
 }

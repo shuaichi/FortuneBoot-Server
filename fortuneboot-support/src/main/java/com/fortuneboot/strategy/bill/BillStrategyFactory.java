@@ -1,6 +1,8 @@
 package com.fortuneboot.strategy.bill;
 
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import jakarta.annotation.PostConstruct;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -36,11 +38,12 @@ public class BillStrategyFactory {
 
     public BillProcessStrategy getStrategy(Integer billType) {
         BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
-
+        if (Objects.isNull(billTypeEnum)) {
+            throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(billType));
+        }
         BillProcessStrategy strategy = strategyCache.get(billTypeEnum);
         if (Objects.isNull(strategy)) {
-            // TODO 不支持的账单类型异常
-//            throw new ApiException("不支持的账单类型: " + billType);
+            throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(billType));
         }
         return strategy;
     }

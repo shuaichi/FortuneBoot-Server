@@ -32,7 +32,7 @@ public class TransferBillStrategy extends AbstractBillStrategy {
     @Transactional(rollbackFor = Exception.class)
     public void confirmBalance(BillStrategyContext context) {
         FortuneBillModel billModel = context.getBillModel();
-        if (!billModel.getConfirm()
+        if (!Boolean.TRUE.equals(billModel.getConfirm())
                 || Objects.isNull(billModel.getAccountId())
                 || Objects.isNull(billModel.getToAccountId())) {
             return;

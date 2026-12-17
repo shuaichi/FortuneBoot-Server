@@ -308,6 +308,26 @@ public class FortuneBillService {
         if (orderPipelineAdapter.isOrderEntry(addCommand)) {
             return orderPipelineAdapter.mutate(FinanceOrderEntryMutation.Operation.ADD, addCommand, null);
         }
+        this.validatePublicBillType(addCommand.getBillType());
+        return this.addInternal(addCommand);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Long addAdjustBill(FortuneBillAddCommand addCommand) {
+        if (!Objects.equals(addCommand.getBillType(), BillTypeEnum.ADJUST.getValue())) {
+            throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(addCommand.getBillType()));
+        }
+        return this.addInternal(addCommand);
+    }
+
+    private void validatePublicBillType(Integer billType) {
+        BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
+        if (billTypeEnum == null || billTypeEnum == BillTypeEnum.ADJUST || billTypeEnum == BillTypeEnum.LOSS) {
+            throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(billType));
+        }
+    }
+
+    private Long addInternal(FortuneBillAddCommand addCommand) {
         extraCategoryValidator.validate(addCommand);
         // 主模型操作
         FortuneBillModel fortuneBillModel = fortuneBillFactory.create();
@@ -461,10 +481,12 @@ public class FortuneBillService {
                     modifyCommand.getBillId());
             return;
         }
+        this.validatePublicBillType(modifyCommand.getBillType());
         extraCategoryValidator.validate(modifyCommand);
         // 1. 加载原账单
         FortuneBillModel originalBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
         originalBill.checkBookId(modifyCommand.getBookId());
+        this.validatePublicBillType(originalBill.getBillType());
 
         // 构建策略执行上下文
         BillStrategyContext context = this.buildContext(originalBill);
@@ -473,7 +495,7 @@ public class FortuneBillService {
         BillProcessStrategy strategy = strategyFactory.getStrategy(originalBill.getBillType());
 
         // 2. 如果原账单已确认，需要先回滚账户余额
-        if (originalBill.getConfirm() && Objects.nonNull(originalBill.getAccountId()) && Objects.nonNull(originalBill.getAmount())) {
+        if (Boolean.TRUE.equals(originalBill.getConfirm()) && Objects.nonNull(originalBill.getAccountId()) && Objects.nonNull(originalBill.getAmount())) {
             strategy.refuseBalance(context);
         }
 
@@ -626,7 +648,7 @@ public class FortuneBillService {
     @Transactional(rollbackFor = Exception.class)
     public void refundBalance(FortuneBillModel bill) {
         // 验证退款基本条件
-        if (!(bill.getConfirm() && Objects.nonNull(bill.getAccountId()) && Objects.nonNull(bill.getAmount()))) {
+        if (!(Boolean.TRUE.equals(bill.getConfirm()) && Objects.nonNull(bill.getAccountId()) && Objects.nonNull(bill.getAmount()))) {
             log.warn("Invalid refund request for bill: {}", bill.getBillId());
             return;
         }
@@ -682,14 +704,18 @@ public class FortuneBillService {
             return;
         }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
+        if (Boolean.TRUE.equals(fortuneBillModel.getConfirm())) {
+            return;
+        }
+        if (!fortuneBillRepo.compareAndSetConfirm(bookId, billId, false, true)) {
+            return;
+        }
         fortuneBillModel.setConfirm(Boolean.TRUE);
 
         // 获取对应策略并执行
         BillStrategyContext context = this.buildContext(fortuneBillModel);
         BillProcessStrategy strategy = strategyFactory.getStrategy(fortuneBillModel.getBillType());
         strategy.confirmBalance(context);
-
-        fortuneBillModel.updateById();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -701,9 +727,14 @@ public class FortuneBillService {
             return;
         }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
+        if (!Boolean.TRUE.equals(fortuneBillModel.getConfirm())) {
+            return;
+        }
+        if (!fortuneBillRepo.compareAndSetConfirm(bookId, billId, true, false)) {
+            return;
+        }
         this.refundBalance(fortuneBillModel);
         fortuneBillModel.setConfirm(Boolean.FALSE);
-        fortuneBillModel.updateById();
     }
 
     public void include(Long bookId, Long billId) {

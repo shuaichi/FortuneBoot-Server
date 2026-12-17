@@ -40,6 +40,9 @@ public class FortuneBillModel extends FortuneBillEntity {
         if (Objects.nonNull(addCommand)) {
             // 排除 amount 和 convertedAmount：由后端策略统一计算，不信任前端传入的值
             BeanUtil.copyProperties(addCommand, this, "billId", "amount", "convertedAmount");
+            if (Objects.isNull(this.getConfirm())) {
+                this.setConfirm(Boolean.FALSE);
+            }
         }
     }
 

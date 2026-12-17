@@ -33,9 +33,10 @@ public class AdjustBillStrategy extends AbstractBillStrategy{
     public void refuseBalance(BillStrategyContext context) {
         FortuneAccountModel fromAccount = context.getFromAccount();
         FortuneBillModel billModel = context.getBillModel();
-        BigDecimal newBalance = fromAccount.getBalance().subtract(billModel.getAmount());
-        fromAccount.setBalance(newBalance);
-        fromAccount.updateById();
+        if (Objects.isNull(fromAccount) || Objects.isNull(billModel.getAmount())) {
+            return;
+        }
+        fromAccount.addBalanceAtomic(billModel.getAmount().negate());
     }
 
     @Override

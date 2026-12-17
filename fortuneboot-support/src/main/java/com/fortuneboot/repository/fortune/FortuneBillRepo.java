@@ -194,4 +194,6 @@ public interface FortuneBillRepo extends IService<FortuneBillEntity> {
     java.math.BigDecimal getMaxSingleExpense(BillIncludeQuery query);
 
     Integer countUnconfirmedBills(BillIncludeQuery query);
+
+    boolean compareAndSetConfirm(Long bookId, Long billId, boolean expectedConfirm, boolean targetConfirm);
 }
