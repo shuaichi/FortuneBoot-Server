@@ -18,6 +18,7 @@ public enum AccountTypeEnum implements BasicEnum<Integer> {
     CREDIT(2, "信用"),
     ASSET(3, "资产"),
     LOAN(4, "贷款"),
+    DEPOSIT(5, "固定存款"),
     ;
     private final Integer value;
 

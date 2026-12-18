@@ -51,6 +51,7 @@ public class FinanceOrderBillFactory {
         target.setOrderId(source.getOrderId());
         target.setOrderComponent(source.getOrderComponent());
         target.setOrderLedgerVersion(source.getOrderLedgerVersion());
+        target.setDepositId(source.getDepositId());
         target.setRemark(source.getRemark());
         target.setRecycleBin(source.getRecycleBin());
         target.setCreatorId(source.getCreatorId());

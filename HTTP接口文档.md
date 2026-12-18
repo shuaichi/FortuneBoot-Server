@@ -2469,3 +2469,95 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 | 30018 | ORDER_HISTORY_EXISTS | 已存在流水历史 |
 | 30019 | ORDER_REFERENCE_INVALID | 引用非法 |
 | 30020 | ORDER_AMOUNT_INVALID | 金额非法 |
+
+---
+
+# 存单 API — `FortuneDepositRest`（2026-12-18 V1.9.0 新增）
+
+> 一张存单 = 一个固定存款账户 + 付息计划表 + 由存单派生的流水。本金只走转账，只有利息走收入「理财收益」；每笔到账必须用户手点确认。
+
+## 方法一览
+
+| 功能 | 方法 | 路径 | 入参 | 出参 | 权限 |
+|---|---|---|---|---|---|
+| 建单 | POST | `/fortune/deposit/add` | `FortuneDepositAddCommand` | `FortuneDepositDetailVo` | bookActor |
+| 列表 | GET | `/fortune/deposit/getPage` | `FortuneDepositQuery` | `PageDTO<FortuneDepositListVo>` | bookVisitor |
+| 详情 | GET | `/fortune/deposit/{bookId}/{depositId}` | path | `FortuneDepositDetailVo` | bookVisitor |
+| 确认到账 | POST | `/fortune/deposit/confirmInstallment` | `FortuneDepositConfirmCommand` | `FortuneDepositConfirmVo` | bookActor |
+| 加额外利息 | POST | `/fortune/deposit/addExtraInterest` | `FortuneDepositExtraCommand` | `FortuneDepositExtraVo` | bookActor |
+| 提前支取试算 | POST | `/fortune/deposit/previewEarlyWithdraw` | `FortuneDepositEarlyWithdrawCommand` | `FortuneDepositEarlyWithdrawPreviewVo` | bookVisitor |
+| 提前支取确认 | POST | `/fortune/deposit/earlyWithdraw` | 同上 | `FortuneDepositEarlyWithdrawVo` | bookActor |
+| 待确认清单 | GET | `/fortune/deposit/reminders?bookId=` | query | `List<FortuneDepositReminderVo>` | bookVisitor |
+| 作废存单 | POST | `/fortune/deposit/void` | `FortuneDepositVoidCommand` | `Void` | bookActor |
+| 人读导出 | GET | `/fortune/deposit/exportHuman` | `FortuneDepositQuery` | `.xlsx` 文件流 | bookVisitor |
+| 机读导出 | GET | `/fortune/deposit/exportMachine` | `FortuneDepositQuery` | `.json` 文件流 | bookVisitor |
+
+## 入参说明
+
+### FortuneDepositAddCommand（建单，JSON）
+
+| 字段 | 类型 | 必填 | 规则 |
+|---|---|---|---|
+| bookId | Long | 是 | 账本id |
+| requestId | String | 否 | 请求幂等ID，同 bookId 重复提交不产生第二张单 |
+| depositName | String | 是 | ≤50字，空则默认「存单-{起存日}」 |
+| bankAccountId | Long | 是 | 银行卡，本金从它出、利息与到期本金回它 |
+| principal | BigDecimal | 是 | >0，最多2位小数 |
+| annualRate | BigDecimal | 是 | 百分数，0<rate≤100（9.00 表示 9%） |
+| startDate | LocalDate | 是 | 起存日=起息日，yyyy-MM-dd，可补录过去 |
+| termMonths | Integer | 是 | 1~360 |
+| interestType | Integer | 是 | 1 到期一次还本付息 / 2 按期付息 |
+| payFrequency | Integer | 条件 | 按期付息必填：1按月 2按季 3按年 |
+| payDay | Integer | 条件 | 按期付息必填：1~31，当月无该日取月末 |
+| remark | String | 否 | ≤200字 |
+
+### FortuneDepositConfirmCommand / FortuneDepositExtraCommand / FortuneDepositEarlyWithdrawCommand
+
+- `confirmInstallment`：`{bookId, depositId, installmentId, confirmDate?}`，confirmDate 默认今天。
+- `addExtraInterest`：`{bookId, depositId, amount, receivedDate?, accountId?, remark?}`，amount>0 且最多2位小数。
+- `previewEarlyWithdraw` / `earlyWithdraw`：`{bookId, depositId, withdrawDate?, demandAnnualRate?, recoverPaidInterest}`，活期利率默认 0.35%。
+
+## 出参说明
+
+### FortuneDepositDetailVo（详情/建单返回）
+
+基础：`depositId/depositName/status/statusDesc/currencyCode/principal/annualRate/startDate/maturityDate/termMonths/interestType/payFrequency/payDay/totalInterest/installmentCount/bankAccountId/bankAccountName/depositAccountId`。
+汇总：`receivedInterest`（累计已收=Σ已确认期次+Σ额外利息+Σ冲回）、`remainingInstallmentCount`（待收期次数）、`nextDueDate`/`nextInterestAmount`（待收期里 due_date 最小者）、`maturityPrincipal`（存续=本金，结清/支取=0）、`heldDays`（today−起存日，负数按0）、`remainingDays`（到期日−today，负数按0）。
+数组：`installments[]`（每期 seq/periodStart/dueDate/days/interestAmount/principalAmount/status/statusDesc/confirmDate）、`extras[]`。
+
+### FortuneDepositEarlyWithdrawPreviewVo（试算）
+
+`heldDays/plannedTotalInterest/demandInterest/lossInterest（少拿）/paidInterest（已收C）/recoverAmount（勾选=max(0,C−I)）/actualReceipt（实到手）`。试算与确认共用同一计算内核，试算不落库。
+
+### FortuneDepositReminderVo（待确认清单）
+
+`depositId/depositName/installmentId/reminderType/reminderTypeDesc/dueDate/overdueDays/interestAmount/principalAmount/totalAmount/text`。筛选 `dueDate<=今天 且 待收 且 存单存续中`，按到期日升序。
+
+## 业务规则摘要
+
+- 计息：年基365天，逐段按实际天数，`利息=本金×年利率÷100÷365×天数`，HALF_UP 2位；全期总利息=Σ每期四舍五入后的利息。
+- 首期付息日=起存月的次月付息日；末期截到到期日且带本金；候选日越过到期日则只生成1期到到期日。
+- 确认幂等：条件更新 `status=待收→已确认`，重复确认返回 33004，账户/流水/期次状态同事务。
+- 最后一期确认：同事务生成「本金转账（存单账户→银行卡）+ 末期利息收入」，存单转「已到期结清」。
+- 提前支取：应得 I=本金×活期利率÷365×持有天数；勾选扣回则差额 D=C−I>0 记负收入「理财收益冲回 −D」，实到手=本金+I−max(0,C−I)；不勾则记正收入 I。
+- 作废：仅无已确认期次且无额外利息时可用，同事务撤销建单转账、期次全作废、存单账户进回收站、存单归档。
+- 资产口径：存单账户 `account_type=5/include=1`，自动进总资产、资产负债与「固定存款」类型分布；本金转账不计收支统计。
+
+## 双轨导出
+
+- `exportHuman`：Excel，中文列头 12 列（存单名称/本金/年利率/起存日/期限/付息方式/付息日/到期日/累计已收利息/剩余期数/下次付息日/状态）。原始账单导出 `FortuneBillDownloadVo` 保持不变。
+- `exportMachine`：JSON，字段名固定英文、枚举原值+枚举名、日期 ISO-8601、金额两位小数字符串。
+
+## 新增错误码（33001—33009）
+
+| code | 常量 | 说明 |
+|------|------|------|
+| 33001 | DEPOSIT_NOT_FOUND | 存单不存在 |
+| 33002 | DEPOSIT_STATUS_INVALID | 存单状态不允许此操作 |
+| 33003 | DEPOSIT_INSTALLMENT_NOT_FOUND | 付息期次不存在 |
+| 33004 | DEPOSIT_INSTALLMENT_ALREADY_CONFIRMED | 期次已确认，不能重复到账 |
+| 33005 | DEPOSIT_PARAM_INVALID | 存单参数非法 |
+| 33006 | DEPOSIT_BANK_ACCOUNT_INVALID | 银行卡账户无效或不可转出 |
+| 33007 | DEPOSIT_CANNOT_VOID | 已有确认期次或额外利息，不能作废 |
+| 33008 | DEPOSIT_AMOUNT_INVALID | 金额非法 |
+| 33009 | DEPOSIT_INSTALLMENT_VOIDED | 期次已作废，不能确认 |

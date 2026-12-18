@@ -7,6 +7,7 @@ import org.springframework.context.annotation.ComponentScan;
 import com.fortuneboot.admin.ApplicationStarter;
 import com.fortuneboot.orderapi.FinanceOrderStage03TestApplication;
 import com.fortuneboot.orderapi.FinanceOrderStage04TestApplication;
+import com.fortuneboot.depositapi.DepositTestApplication;
 import com.fortuneboot.service.fortune.order.FinanceOrderSqliteTestApplication;
 import org.springframework.context.annotation.FilterType;
 
@@ -24,7 +25,8 @@ import org.springframework.context.annotation.FilterType;
                 classes = {ApplicationStarter.class,
                         FinanceOrderStage03TestApplication.class,
                         FinanceOrderStage04TestApplication.class,
-                        FinanceOrderSqliteTestApplication.class}))
+                        FinanceOrderSqliteTestApplication.class,
+                        DepositTestApplication.class}))
 public class IntegrationTestApplication {
     public static void main(String[] args) {
         SpringApplication.run(IntegrationTestApplication.class, args);

@@ -56,7 +56,7 @@ public class FortuneAccountModel extends FortuneAccountEntity {
     public void checkAccountType() {
         AccountTypeEnum accountTypeEnum = AccountTypeEnum.getEnumByValue(this.getAccountType());
         switch (accountTypeEnum) {
-            case CURRENT, CREDIT, ASSET, LOAN -> {
+            case CURRENT, CREDIT, ASSET, LOAN, DEPOSIT -> {
             }
             case null, default -> throw new ApiException(ErrorCode.Business.ACCOUNT_TYPE_ERROR);
         }
