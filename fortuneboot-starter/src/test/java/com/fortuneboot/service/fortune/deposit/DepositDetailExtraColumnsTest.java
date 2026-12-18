@@ -2,9 +2,15 @@ package com.fortuneboot.service.fortune.deposit;
 
 import com.fortuneboot.common.enums.fortune.DepositInterestTypeEnum;
 import com.fortuneboot.common.enums.fortune.DepositPayFrequencyEnum;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.fortuneboot.domain.command.fortune.FortuneBillModifyCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositAddCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositConfirmCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositExtraCommand;
+import com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo;
 import com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositDetailVo;
 import com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositExtraVo;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +29,13 @@ class DepositDetailExtraColumnsTest extends DepositIntegrationTestBase {
 
     @Autowired FortuneDepositService service;
     @Autowired com.fortuneboot.repository.fortune.deposit.FortuneDepositInstallmentRepo installmentRepo;
+    @Autowired com.fortuneboot.service.fortune.FortuneBillService billService;
+
+    /** 与项目全局 Jackson 配置一致：JavaTimeModule + 时间戳关闭 + 未知字段忽略。 */
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .registerModule(new JavaTimeModule())
+            .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
 
     private FortuneDepositDetailVo createXue() {
         FortuneDepositAddCommand cmd = new FortuneDepositAddCommand();
@@ -119,5 +132,42 @@ class DepositDetailExtraColumnsTest extends DepositIntegrationTestBase {
 
         FortuneDepositDetailVo detail = service.detail(901L, created.getDepositId());
         assertThat(detail.getRemark()).isEqualTo("这是一款长期存单");
+    }
+
+    /** 建单+确认首期，返回 detail 里带完整 bill 的期次（tradeTime=11:22:33）。 */
+    private FortuneBillVo confirmedBill() {
+        FortuneDepositDetailVo vo = createXue();
+        Long firstId = installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId();
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?", firstId);
+        FortuneDepositConfirmCommand c = new FortuneDepositConfirmCommand();
+        c.setBookId(901L); c.setDepositId(vo.getDepositId()); c.setInstallmentId(firstId);
+        c.setConfirmDate(LocalDateTime.of(2026, 12, 18, 11, 22, 33));
+        service.confirmInstallment(c);
+        return service.detail(901L, vo.getDepositId()).getInstallments().get(0).getBill();
+    }
+
+    @Test
+    @DisplayName("P1-1 序列化级：FortuneBillVo.tradeTime 输出 yyyy-MM-dd HH:mm:ss，不含 T")
+    void billVoTradeTimeNoT() throws Exception {
+        FortuneBillVo bill = confirmedBill();
+        String json = objectMapper.writeValueAsString(bill);
+        org.assertj.core.api.Assertions.assertThat(json)
+                .contains("\"tradeTime\":\"2026-12-18 11:22:33\"")
+                .doesNotContain("2026-12-18T11:22:33");
+    }
+
+    @Test
+    @DisplayName("P1-1 反序列化级：detail.bill 的 JSON 原样转 ModifyCommand 不抛异常，且 modify 成功（等价不改时间直接保存）")
+    void billJsonRoundTripThenModify() throws Exception {
+        FortuneBillVo bill = confirmedBill();
+        // 模拟接口层：detail 返回的 bill JSON（tradeTime 保持输出字符串）原样提交
+        String billJson = objectMapper.writeValueAsString(bill);
+        // 前端不改时间直接保存 → 后端按 yyyy-MM-dd HH:mm:ss 反序列化
+        FortuneBillModifyCommand cmd = objectMapper.readValue(billJson, FortuneBillModifyCommand.class);
+        assertThat(cmd.getTradeTime()).isEqualTo(LocalDateTime.of(2026, 12, 18, 11, 22, 33));
+        // 再走一遍 modify，应成功（不抛 500）
+        billService.modify(cmd);
+        assertThat(jdbc.queryForObject("select count(*) from fortune_bill where bill_id=?", Integer.class, bill.getBillId()))
+                .isEqualTo(1);
     }
 }

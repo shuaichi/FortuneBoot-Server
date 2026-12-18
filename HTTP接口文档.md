@@ -2627,3 +2627,11 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 - `InstallmentVo` / `ExtraVo` 新增 `bill`（完整 `FortuneBillVo` 对象：billId/bookId/title/billType/accountId/accountName/amount/tradeTime/confirm/include/categoryAmountPair/tagList/memberList/extras/depositId 等）。未确认期次 `bill=null`；前端点「计划利息/实际金额/到账金额」或【修改】时直接把 `bill` 作为账单编辑弹窗入参，不再自行拼装（修复保存报 103/33011、标题被冲的问题）。
 - 详情组装的账户名/附件/账单关联数据改为批量查询（`FortuneBillService.assembleVoMap` + `FortuneFileRepo.getByBillIdList`），无 N+1。
 - 前端【编辑存单】按钮仅在存续中（status=1）显示；非存续存单的修改仍由后端 33015 护栏兜底。
+
+---
+
+## v1.0.6 存单返修说明（2026-12-18）
+
+- **时间格式统一（输入/输出对齐）**：`FortuneBillVo.tradeTime`（以及所有账单/存单详情里 `bill.tradeTime` 的输出）加 `@JsonFormat(shape = STRING, pattern = "yyyy-MM-dd HH:mm:ss")`，与输入 `FortuneBillAddCommand.tradeTime` 一致。此前输出 ISO 带 `T`（`2026-12-18T00:00:00`），前端账单编辑弹窗 `Object.assign(formData, row)` 回填后「只改金额、不动时间直接保存」会把带 T 字符串回传，后端 `FortuneBillModifyCommand` 按空格格式反序列化失败 → 500；现已修复。影响面含普通账单列表编辑弹窗（同样用行数据回填）。
+- 前端加固：`bill-form.vue` 编辑回填时 `formData.tradeTime = dayjs(props.row.tradeTime).format("YYYY-MM-DD HH:mm:ss")`，防御任何来源的怪格式。
+- 未改动 QG-1 计划/实际口径、P1-2 备注回显、P2-1 编辑按钮仅 ACTIVE、P2-2 批量装配。

@@ -1,5 +1,6 @@
 package com.fortuneboot.domain.vo.fortune.bill;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.fortuneboot.common.annotation.ExcelColumn;
@@ -68,6 +69,7 @@ public class FortuneBillVo {
      * 交易时间
      */
     @ExcelColumn(name = "交易时间")
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime tradeTime;
 
     /**
