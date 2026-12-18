@@ -67,4 +67,16 @@ public class FortuneFileRepoImpl extends ServiceImpl<FortuneFileMapper, FortuneF
             .collect(Collectors.toSet());
     }
 
+    @Override
+    public java.util.Map<Long, List<FortuneFileEntity>> getByBillIdList(Collection<Long> billIds) {
+        if (CollectionUtils.isEmpty(billIds)) {
+            return Collections.emptyMap();
+        }
+        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+        queryWrapper.in(FortuneFileEntity::getBillId, billIds);
+        return this.list(queryWrapper).stream()
+            .filter(f -> f.getBillId() != null)
+            .collect(Collectors.groupingBy(FortuneFileEntity::getBillId));
+    }
+
 }

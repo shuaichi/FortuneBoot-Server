@@ -68,6 +68,16 @@ class DepositDetailExtraColumnsTest extends DepositIntegrationTestBase {
         assertThat(first.getActualAmount()).isEqualByComparingTo("1425.21");
         assertThat(first.getAccountName()).isEqualTo("银行卡A");
         assertThat(first.getTradeTime()).isEqualTo(LocalDateTime.of(2026, 12, 18, 11, 22, 33));
+        // P1-1：完整账单对象，供前端账单编辑弹窗直接回显（不再猜字段）
+        var bill = first.getBill();
+        assertThat(bill).isNotNull();
+        assertThat(bill.getBillId()).isEqualTo(first.getInterestBillId());
+        assertThat(bill.getAccountId()).isEqualTo(1001L); // 真账户，不是 null
+        assertThat(bill.getBillType()).isEqualTo(2);      // 收入单（不是猜的转账）
+        assertThat(bill.getConfirm()).isTrue();
+        assertThat(bill.getInclude()).isTrue();
+        assertThat(bill.getTitle()).contains("存单利息"); // 真标题未被冲掉
+        assertThat(bill.getCategoryAmountPair()).isNotEmpty(); // 分类在，提交不会再报103
     }
 
     @Test
@@ -84,5 +94,30 @@ class DepositDetailExtraColumnsTest extends DepositIntegrationTestBase {
         assertThat(extra.getBillId()).isEqualTo(ev.getBillId());
         assertThat(extra.getAmount()).isEqualByComparingTo("1700");
         assertThat(extra.getReceivedDate()).isEqualTo(LocalDateTime.of(2026, 12, 18, 15, 30, 12));
+        assertThat(extra.getBill()).isNotNull();
+        assertThat(extra.getBill().getBillId()).isEqualTo(ev.getBillId());
+        assertThat(extra.getBill().getCategoryAmountPair()).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("P1-2：detail 顶层 remark 回显建单备注")
+    void remarkEcho() {
+        FortuneDepositAddCommand cmd = new FortuneDepositAddCommand();
+        cmd.setBookId(901L);
+        cmd.setDepositName("带备注的存单");
+        cmd.setBankAccountId(1001L);
+        cmd.setPrincipal(new BigDecimal("170000"));
+        cmd.setAnnualRate(new BigDecimal("9.00"));
+        cmd.setStartDate(LocalDate.of(2026, 12, 7));
+        cmd.setTermMonths(6);
+        cmd.setInterestType(DepositInterestTypeEnum.PERIODIC.getValue());
+        cmd.setPayFrequency(DepositPayFrequencyEnum.MONTHLY.getValue());
+        cmd.setPayDay(10);
+        cmd.setRemark("这是一款长期存单");
+        cmd.setRequestId(UUID.randomUUID().toString());
+        FortuneDepositDetailVo created = service.add(cmd);
+
+        FortuneDepositDetailVo detail = service.detail(901L, created.getDepositId());
+        assertThat(detail.getRemark()).isEqualTo("这是一款长期存单");
     }
 }

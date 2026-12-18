@@ -2618,3 +2618,12 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 
 ### G-4 顺手修
 派生流水标题前缀识别改用 `DepositConstants.BILL_TITLE_*_PREFIX` 常量（不再裸写）；派生流水映射多行时报错而非静默取第一条；所有时间列前端统一 `YYYY-MM-DD HH:mm:ss` 格式化（不接受带 T 的 ISO 串）。
+
+---
+
+## v1.0.5 存单返修说明（2026-12-18）
+
+- `FortuneDepositDetailVo` 顶层新增 `remark`（P1-2：编辑弹窗回显存单备注，不再被清空）。
+- `InstallmentVo` / `ExtraVo` 新增 `bill`（完整 `FortuneBillVo` 对象：billId/bookId/title/billType/accountId/accountName/amount/tradeTime/confirm/include/categoryAmountPair/tagList/memberList/extras/depositId 等）。未确认期次 `bill=null`；前端点「计划利息/实际金额/到账金额」或【修改】时直接把 `bill` 作为账单编辑弹窗入参，不再自行拼装（修复保存报 103/33011、标题被冲的问题）。
+- 详情组装的账户名/附件/账单关联数据改为批量查询（`FortuneBillService.assembleVoMap` + `FortuneFileRepo.getByBillIdList`），无 N+1。
+- 前端【编辑存单】按钮仅在存续中（status=1）显示；非存续存单的修改仍由后端 33015 护栏兜底。

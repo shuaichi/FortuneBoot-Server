@@ -32,6 +32,8 @@ public class FortuneDepositDetailVo {
     private Long bankAccountId;
     private String bankAccountName;
     private Long depositAccountId;
+    /** 存单备注（编辑弹窗回显用，P1-2）。 */
+    private String remark;
 
     // 汇总（§2.5）
     /** 累计已收利息 = Σ已确认期次利息 + Σ额外利息 + Σ冲回（负）。 */
@@ -68,6 +70,8 @@ public class FortuneDepositDetailVo {
         private LocalDateTime tradeTime;
         private String remark;
         private List<String> fileNames;
+        /** 派生流水完整账单对象（供前端账单编辑弹窗直接回显；未确认为 null）。 */
+        private com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo bill;
     }
 
     @Data
@@ -82,5 +86,7 @@ public class FortuneDepositDetailVo {
         private String remark;
         /** 附件原文件名列表（来自 fortune_file）。 */
         private List<String> fileNames;
+        /** 派生流水完整账单对象（供前端账单编辑弹窗直接回显）。 */
+        private com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo bill;
     }
 }

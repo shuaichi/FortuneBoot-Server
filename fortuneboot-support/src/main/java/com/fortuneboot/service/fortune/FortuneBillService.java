@@ -21,6 +21,7 @@ import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.domain.entity.fortune.*;
 import com.fortuneboot.domain.query.fortune.FortuneBillQuery;
 import com.fortuneboot.domain.vo.fortune.bill.BillCategoryAmountVo;
+import com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportExcelVo;
 import com.fortuneboot.domain.vo.fortune.include.*;
 import com.fortuneboot.factory.fortune.factory.*;
@@ -174,6 +175,28 @@ public class FortuneBillService {
         // 批量填充附加费用（手续费/优惠）
         this.fillExtras(list);
         return new PageDTO<>(list, page.getTotal());
+    }
+
+    /**
+     * P1-1：按一批 billId 批量装配完整 FortuneBillVo（复用 getPage 的 fill* 链路，零 N+1）。
+     * 供存单详情把派生流水完整回传给前端账单编辑弹窗使用。
+     */
+    public Map<Long, FortuneBillVo> assembleVoMap(java.util.Collection<Long> billIds) {
+        if (CollectionUtils.isEmpty(billIds)) return java.util.Map.of();
+        List<FortuneBillEntity> entities = fortuneBillRepo.listByIds(billIds);
+        if (CollectionUtils.isEmpty(entities)) return java.util.Map.of();
+        List<FortuneBillBo> bos = entities.stream().map(FortuneBillBo::new).toList();
+        this.fillAccount(bos);
+        this.fillBook(bos);
+        this.fillCategory(bos);
+        this.fillTag(bos);
+        this.fillMember(bos);
+        this.fillPayee(bos);
+        this.fillOrder(bos);
+        this.fillHasFiles(bos);
+        this.fillExtras(bos);
+        return bos.stream().collect(java.util.stream.Collectors.toMap(
+                FortuneBillBo::getBillId, FortuneBillVo::new, (a, b) -> a));
     }
 
     private void fillCategory(List<FortuneBillBo> list) {

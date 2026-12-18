@@ -490,6 +490,16 @@ public class FortuneDepositService {
                 billIds.isEmpty() ? java.util.Map.of()
                         : fortuneBillRepo.listByIds(billIds).stream().collect(java.util.stream.Collectors.toMap(
                                 com.fortuneboot.domain.entity.fortune.FortuneBillEntity::getBillId, b -> b));
+        // P1-1/P2-2：一次批量装配完整账单 Vo（含账户名/分类/附件标记）+ 一次批量取附件文件名，零 N+1
+        java.util.Map<Long, com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo> billVoMap =
+                billService.assembleVoMap(billIds);
+        java.util.Map<Long, java.util.List<String>> fileNamesMap =
+                fortuneFileRepo.getByBillIdList(billIds).entrySet().stream()
+                        .collect(java.util.stream.Collectors.toMap(
+                                java.util.Map.Entry::getKey,
+                                e -> e.getValue().stream()
+                                        .map(com.fortuneboot.domain.entity.fortune.FortuneFileEntity::getOriginalName)
+                                        .toList()));
 
         BigDecimal receivedInterest = BigDecimal.ZERO;
         int remaining = 0;
@@ -538,8 +548,9 @@ public class FortuneDepositService {
         vo.setTotalInterest(deposit.getTotalInterest());
         vo.setInstallmentCount(deposit.getInstallmentCount());
         vo.setBankAccountId(deposit.getBankAccountId());
-        vo.setBankAccountName(loadAccountName(deposit.getBankAccountId()));
-        vo.setDepositAccountId(deposit.getAccountId());
+    vo.setBankAccountName(loadAccountName(deposit.getBankAccountId()));
+    vo.setDepositAccountId(deposit.getAccountId());
+    vo.setRemark(deposit.getRemark());
         vo.setReceivedInterest(receivedInterest.setScale(DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING));
         vo.setRemainingInstallmentCount(remaining);
         vo.setNextDueDate(nextDueDate);
@@ -547,8 +558,10 @@ public class FortuneDepositService {
         vo.setMaturityPrincipal(maturityPrincipal);
         vo.setHeldDays(heldDays);
         vo.setRemainingDays(remainingDays);
-        vo.setInstallments(installments.stream().map(r -> toInstallmentVo(r, billMap)).toList());
-        vo.setExtras(extras.stream().map(e -> toExtraVo(e, billMap)).toList());
+        vo.setInstallments(installments.stream()
+                .map(r -> toInstallmentVo(r, billMap, billVoMap, fileNamesMap)).toList());
+        vo.setExtras(extras.stream()
+                .map(e -> toExtraVo(e, billMap, billVoMap, fileNamesMap)).toList());
         return vo;
     }
 
@@ -562,7 +575,9 @@ public class FortuneDepositService {
     }
 
     private FortuneDepositDetailVo.InstallmentVo toInstallmentVo(FortuneDepositInstallmentEntity row,
-            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap) {
+            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap,
+            java.util.Map<Long, com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo> billVoMap,
+            java.util.Map<Long, java.util.List<String>> fileNamesMap) {
         FortuneDepositDetailVo.InstallmentVo vo = new FortuneDepositDetailVo.InstallmentVo();
         vo.setInstallmentId(row.getInstallmentId());
         vo.setSeq(row.getSeq());
@@ -579,47 +594,41 @@ public class FortuneDepositService {
         // 实际金额仅已确认期次有；未确认为 null（前端显示「-」）
         if (row.getStatus().equals(DepositInstallmentStatusEnum.CONFIRMED.getValue())
                 && row.getInterestBillId() != null) {
-            vo.setActualAmount(actualAmountOf(billMap, row.getInterestBillId(), row.getInterestAmount()));
-            fillBillInfo(vo::setAccountName, vo::setTradeTime, vo::setRemark, vo::setFileNames,
-                    billMap.get(row.getInterestBillId()));
+            Long billId = row.getInterestBillId();
+            vo.setActualAmount(actualAmountOf(billMap, billId, row.getInterestAmount()));
+            var billVo = billVoMap.get(billId);
+            vo.setBill(billVo); // P1-1：完整账单，供前端账单编辑弹窗直接回显
+            if (billVo != null) {
+                vo.setAccountName(billVo.getAccountName());
+                vo.setTradeTime(billVo.getTradeTime());
+                vo.setRemark(billVo.getRemark());
+                vo.setFileNames(fileNamesMap.getOrDefault(billId, java.util.List.of()));
+            }
         }
         return vo;
     }
 
-    /** 把派生流水的账户名/交易时间/备注/附件填给消费者（期次与额外利息共用）。 */
-    private void fillBillInfo(java.util.function.Consumer<String> accountName,
-            java.util.function.Consumer<LocalDateTime> tradeTime,
-            java.util.function.Consumer<String> remark,
-            java.util.function.Consumer<java.util.List<String>> fileNames,
-            com.fortuneboot.domain.entity.fortune.FortuneBillEntity bill) {
-        if (bill == null) return;
-        if (bill.getAccountId() != null) {
-            try {
-                accountName.accept(accountFactory.loadById(bill.getAccountId()).getAccountName());
-            } catch (ApiException ignored) {
-                // 账户已删除不影响展示
-            }
-        }
-        tradeTime.accept(bill.getTradeTime());
-        remark.accept(bill.getRemark());
-        fileNames.accept(fortuneFileRepo.getByBillId(bill.getBillId()).stream()
-                .map(com.fortuneboot.domain.entity.fortune.FortuneFileEntity::getOriginalName)
-                .toList());
-    }
-
     private FortuneDepositDetailVo.ExtraVo toExtraVo(FortuneDepositExtraEntity row,
-            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap) {
+            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap,
+            java.util.Map<Long, com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo> billVoMap,
+            java.util.Map<Long, java.util.List<String>> fileNamesMap) {
         FortuneDepositDetailVo.ExtraVo vo = new FortuneDepositDetailVo.ExtraVo();
         vo.setExtraId(row.getExtraId());
         vo.setBillId(row.getBillId());
-        var bill = row.getBillId() == null ? null : billMap.get(row.getBillId());
         vo.setAmount(actualAmountOf(billMap, row.getBillId(), row.getAmount())); // 实际金额取账单
         vo.setReceivedDate(row.getReceivedDate());
         vo.setAccountId(row.getAccountId());
         vo.setRemark(row.getRemark());
-        if (bill != null) {
-            fillBillInfo(vo::setAccountName, receivedDate -> {}, r -> {}, vo::setFileNames, bill);
-        } else if (row.getAccountId() != null) {
+        if (row.getBillId() != null) {
+            var billVo = billVoMap.get(row.getBillId());
+            vo.setBill(billVo); // P1-1
+            if (billVo != null) {
+                vo.setAccountName(billVo.getAccountName());
+                vo.setFileNames(fileNamesMap.getOrDefault(row.getBillId(), java.util.List.of()));
+            }
+        }
+        if (vo.getAccountName() == null && row.getAccountId() != null) {
+            // 账单查不到账户名时回退到 extra 表记录的账户
             try {
                 vo.setAccountName(accountFactory.loadById(row.getAccountId()).getAccountName());
             } catch (ApiException ignored) {

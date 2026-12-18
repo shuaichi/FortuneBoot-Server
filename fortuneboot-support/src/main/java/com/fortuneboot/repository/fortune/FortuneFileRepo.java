@@ -45,4 +45,7 @@ public interface FortuneFileRepo extends IService<FortuneFileEntity> {
      * @return 存在附件的账单ID集合（去重）
      */
     Set<Long> findBillIdsWithFiles(Collection<Long> billIds);
+
+    /** P2-2：批量按 billId 取文件实体（一次 in 查询），避免逐行 getByBillId。 */
+    java.util.Map<Long, List<FortuneFileEntity>> getByBillIdList(Collection<Long> billIds);
 }
