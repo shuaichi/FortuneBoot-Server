@@ -12,6 +12,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderEntity;
 import com.fortuneboot.domain.vo.fortune.order.FinanceOrderMutationVo;
 import com.fortuneboot.service.fortune.order.reconciliation.FinanceOrderManualConfirmMutator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  * @author work.chi.zhang@gmail.com
  * @date 2026/10/9
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FinanceOrderMutationService {
@@ -39,7 +41,10 @@ public class FinanceOrderMutationService {
         auditRecorder.insertRequestPlaceholder(command.getBookId(), command.getRequestId(),
                 FinanceOrderAuditActionEnum.CREATE.name(), requestHash);
         lockBookGroup(command.getBookId());
-        return metadataMutator.create(command, requestHash);
+        FinanceOrderMutationVo result = metadataMutator.create(command, requestHash);
+        log.info("[单据变更] 创建单据完成, bookId={}, orderId={}, type={}, version={}, requestId={}",
+                command.getBookId(), result.getOrderId(), command.getType(), result.getVersion(), command.getRequestId());
+        return result;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -56,7 +61,12 @@ public class FinanceOrderMutationService {
                 command.getAction().name(), requestHash);
         lockBookGroup(command.getBookId());
         FortuneFinanceOrderEntity order = accessGuard.loadOrder(command.getBookId(), command.getOrderId());
-        return transitionMutator.transition(command, order, requestHash);
+        Integer beforeStatus = order.getStatus();
+        FinanceOrderMutationVo result = transitionMutator.transition(command, order, requestHash);
+        log.info("[单据变更] 单据状态流转完成, bookId={}, orderId={}, action={}, beforeStatus={}, replayed={}, newVersion={}",
+                command.getBookId(), command.getOrderId(), command.getAction(), beforeStatus,
+                result.getReplayed(), result.getVersion());
+        return result;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -85,7 +95,11 @@ public class FinanceOrderMutationService {
                 command.getOperation().name(), requestHash);
         lockBookGroup(command.getBookId());
         FortuneBookEntity book = accessGuard.loadBook(command.getBookId());
-        return entryMutator.mutate(book, command, requestHash);
+        FinanceOrderMutationVo result = entryMutator.mutate(book, command, requestHash);
+        log.info("[单据变更] 单据分录操作完成, bookId={}, orderId={}, operation={}, billId={}, replayed={}, newVersion={}",
+                command.getBookId(), command.getOrderId(), command.getOperation(),
+                result.getBillId(), result.getReplayed(), result.getVersion());
+        return result;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -104,5 +118,8 @@ public class FinanceOrderMutationService {
     private void lockBookGroup(Long bookId) {
         FortuneBookEntity bookBeforeLock = accessGuard.loadBook(bookId);
         scopeLock.lockGroup(bookBeforeLock.getGroupId());
+        scopeLock.ensureGroupEnabled(bookBeforeLock.getGroupId());
+        FortuneBookEntity latestBook = accessGuard.loadBook(bookId);
+        accessGuard.checkBookUsable(latestBook);
     }
 }

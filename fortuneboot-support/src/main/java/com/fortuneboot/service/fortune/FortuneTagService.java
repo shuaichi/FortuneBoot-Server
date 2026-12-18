@@ -1,5 +1,7 @@
 package com.fortuneboot.service.fortune;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
@@ -8,13 +10,16 @@ import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.utils.tree.AbstractTreeNode;
 import com.fortuneboot.domain.command.fortune.FortuneTagAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneTagModifyCommand;
+import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneTagEntity;
 import com.fortuneboot.domain.query.fortune.FortuneTagQuery;
 import com.fortuneboot.domain.vo.fortune.FortuneTagVo;
 import com.fortuneboot.factory.fortune.factory.FortuneTagFactory;
 import com.fortuneboot.factory.fortune.model.FortuneTagModel;
+import com.fortuneboot.repository.fortune.FortuneGoodsKeeperRepo;
 import com.fortuneboot.repository.fortune.FortuneTagRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneTagRepo;
+import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillReferenceGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -41,7 +46,14 @@ public class FortuneTagService {
 
     private final FortuneTagRelationRepo fortuneTagRelationRepo;
 
+    private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
+
+    private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
+
     public PageDTO<FortuneTagVo> getPage(FortuneTagQuery query) {
+        if (Boolean.TRUE.equals(query.getRecycleBin())) {
+            return this.getRecycleBinPage(query);
+        }
         // 根据是否条件查询选择不同处理逻辑
         if (!query.conditionQuery()) {
             // 无查询条件时直接获取根节点
@@ -56,8 +68,8 @@ public class FortuneTagService {
                     .map(FortuneTagVo::new)
                     .collect(Collectors.toList());
 
-            // 递归填充子节点（优化点：保持单次数据库交互）
-            this.fillChildrenWithCache(records);
+            // 递归填充子节点（保持与查询一致的 recycleBin 过滤口径）
+            this.fillChildrenWithCache(records, false);
 
             return new PageDTO<>(records, page.getTotal());
         } else {
@@ -138,10 +150,67 @@ public class FortuneTagService {
      * @param allEntities 所有相关实体（包含子节点）
      * @return 构建完成的树结构VO列表
      */
+    private PageDTO<FortuneTagVo> getRecycleBinPage(FortuneTagQuery query) {
+        List<FortuneTagEntity> allRecycled = fortuneTagRepo.list(query.addQueryCondition(Boolean.FALSE));
+        if (CollectionUtils.isEmpty(allRecycled)) {
+            return PageDTO.empty();
+        }
+        Map<Long, FortuneTagEntity> recycledById = allRecycled.stream()
+                .collect(Collectors.toMap(FortuneTagEntity::getTagId, e -> e, (a, b) -> a, LinkedHashMap::new));
+
+        Map<Long, FortuneTagEntity> visibleNodesById;
+        Set<Long> topRecycledRootIds;
+        if (Boolean.TRUE.equals(query.conditionQuery())) {
+            List<FortuneTagEntity> matched = fortuneTagRepo.list(query.addQueryCondition(Boolean.TRUE));
+            if (CollectionUtils.isEmpty(matched)) {
+                return PageDTO.empty();
+            }
+            visibleNodesById = new LinkedHashMap<>();
+            topRecycledRootIds = new LinkedHashSet<>();
+            for (FortuneTagEntity item : matched) {
+                visibleNodesById.put(item.getTagId(), item);
+                FortuneTagEntity cursor = item;
+                Set<Long> visited = new HashSet<>();
+                while (cursor.getParentId() != null
+                        && cursor.getParentId() != -1L
+                        && recycledById.containsKey(cursor.getParentId())
+                        && visited.add(cursor.getTagId())) {
+                    FortuneTagEntity parent = recycledById.get(cursor.getParentId());
+                    visibleNodesById.putIfAbsent(parent.getTagId(), parent);
+                    cursor = parent;
+                }
+                topRecycledRootIds.add(cursor.getTagId());
+            }
+        } else {
+            visibleNodesById = recycledById;
+            topRecycledRootIds = allRecycled.stream()
+                    .filter(e -> e.getParentId() == null
+                            || e.getParentId() == -1L
+                            || !recycledById.containsKey(e.getParentId()))
+                    .map(FortuneTagEntity::getTagId)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+        }
+
+        if (CollectionUtils.isEmpty(topRecycledRootIds)) {
+            return PageDTO.empty();
+        }
+
+        IPage<FortuneTagEntity> rootPage = fortuneTagRepo.page(
+                query.toPage(),
+                query.addQueryCondition(Boolean.FALSE)
+                        .in(FortuneTagEntity::getTagId, topRecycledRootIds)
+        );
+        List<FortuneTagVo> forest = this.buildForestWithCache(
+                rootPage.getRecords(),
+                new ArrayList<>(visibleNodesById.values())
+        );
+        return new PageDTO<>(forest, rootPage.getTotal());
+    }
+
     private List<FortuneTagVo> buildForestWithCache(List<FortuneTagEntity> rootEntities, List<FortuneTagEntity> allEntities) {
         // 创建缓存映射：父ID -> 子节点列表
         Map<Long, List<FortuneTagEntity>> childrenCache = allEntities.stream()
-                .collect(Collectors.groupingBy(FortuneTagEntity::getParentId));
+                .collect(Collectors.groupingBy(e -> Objects.requireNonNullElse(e.getParentId(), -1L)));
 
         // 转换根节点为VO
         return rootEntities.stream()
@@ -170,46 +239,35 @@ public class FortuneTagService {
         return nodeVo;
     }
 
-    private void fillChildrenWithCache(List<FortuneTagVo> parentVos) {
+    private void fillChildrenWithCache(List<FortuneTagVo> parentVos, boolean recycleBin) {
         if (CollectionUtils.isEmpty(parentVos)) {
             return;
         }
-        // 收集所有需要查询的父ID（包括所有层级的）
-        Set<Long> allParentIds = new HashSet<>();
-        Queue<AbstractTreeNode> queue = new LinkedList<>(parentVos);
-
-        while (!queue.isEmpty()) {
-            AbstractTreeNode current = queue.poll();
-            allParentIds.add(current.getId());
-            if (!CollectionUtils.isEmpty(current.getChildren())) {
-                queue.addAll(current.getChildren());
-            }
+        List<Long> parentIds = parentVos.stream()
+                .map(FortuneTagVo::getTagId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (parentIds.isEmpty()) {
+            return;
         }
-
-        // 单次批量查询所有子节点
-        Map<Long, List<FortuneTagEntity>> childrenMap = fortuneTagRepo.getByParentIds(new ArrayList<>(allParentIds));
-
-        // 递归填充子节点（使用内存数据）
-        this.fillChildrenFromCache(parentVos, childrenMap);
-    }
-
-    private void fillChildrenFromCache(List<FortuneTagVo> parentVos, Map<Long, List<FortuneTagEntity>> childrenMap) {
+        Map<Long, List<FortuneTagEntity>> childrenMap = fortuneTagRepo.getByParentIds(parentIds);
+        List<FortuneTagVo> nextLevel = new ArrayList<>();
         for (FortuneTagVo parentVo : parentVos) {
             List<FortuneTagEntity> childrenEntities = childrenMap.getOrDefault(
                     parentVo.getTagId(),
                     Collections.emptyList()
             );
-
             List<FortuneTagVo> childrenVos = childrenEntities.stream()
-                    // 按账本隔离并过滤回收站条目，防止跨账本树注入
                     .filter(e -> Objects.equals(e.getBookId(), parentVo.getBookId()))
-                    .filter(e -> !Boolean.TRUE.equals(e.getRecycleBin()))
-                    .map(FortuneTagVo::new).toList();
-
+                    .filter(e -> Objects.equals(Boolean.TRUE.equals(e.getRecycleBin()), recycleBin))
+                    .map(FortuneTagVo::new)
+                    .toList();
             childrenVos.forEach(parentVo::addChild);
-            // 递归填充子树
-            fillChildrenFromCache(childrenVos, childrenMap);
-            this.fillChildrenWithCache(childrenVos);
+            nextLevel.addAll(childrenVos);
+        }
+        if (!nextLevel.isEmpty()) {
+            this.fillChildrenWithCache(nextLevel, recycleBin);
         }
     }
 
@@ -280,13 +338,47 @@ public class FortuneTagService {
         fortuneTagModel.loadModifyCommand(modifyCommand);
         fortuneTagModel.checkTagExist();
         fortuneTagModel.updateById();
+        if (Objects.isNull(fortuneTagModel.getIcon())
+                || Objects.isNull(fortuneTagModel.getSort())
+                || Objects.isNull(fortuneTagModel.getRemark())) {
+            fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
+                    .eq(FortuneTagEntity::getTagId, fortuneTagModel.getTagId())
+                    .set(Objects.isNull(fortuneTagModel.getIcon()), FortuneTagEntity::getIcon, null)
+                    .set(Objects.isNull(fortuneTagModel.getSort()), FortuneTagEntity::getSort, null)
+                    .set(Objects.isNull(fortuneTagModel.getRemark()), FortuneTagEntity::getRemark, null));
+        }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void moveToRecycleBin(Long bookId, Long tagId) {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
         fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setRecycleBin(Boolean.TRUE);
-        fortuneTagModel.updateById();
+        List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, tagId);
+        fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
+                .eq(FortuneTagEntity::getBookId, bookId)
+                .in(FortuneTagEntity::getTagId, cascadeIds)
+                .set(FortuneTagEntity::getRecycleBin, Boolean.TRUE));
+        log.info("[标签管理] 标签移入回收站（含子孙级联）, bookId={}, rootTagId={}, cascadedIds={}",
+                bookId, tagId, cascadeIds);
+    }
+
+    private List<Long> collectSameBookSubtreeIds(Long bookId, Long rootTagId) {
+        Set<Long> visited = new LinkedHashSet<>();
+        visited.add(rootTagId);
+        List<Long> frontier = List.of(rootTagId);
+        while (!frontier.isEmpty()) {
+            Map<Long, List<FortuneTagEntity>> childrenMap = fortuneTagRepo.getByParentIds(frontier);
+            List<Long> nextFrontier = new ArrayList<>();
+            for (List<FortuneTagEntity> children : childrenMap.values()) {
+                for (FortuneTagEntity child : children) {
+                    if (Objects.equals(child.getBookId(), bookId) && visited.add(child.getTagId())) {
+                        nextFrontier.add(child.getTagId());
+                    }
+                }
+            }
+            frontier = nextFrontier;
+        }
+        return new ArrayList<>(visited);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -294,9 +386,14 @@ public class FortuneTagService {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
         fortuneTagModel.checkBookId(bookId);
         Boolean used = fortuneTagRelationRepo.existByTagId(tagId);
-        if (Boolean.TRUE.equals(used)) {
+        boolean usedInGoodsKeeper = fortuneGoodsKeeperRepo.exists(
+                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>()
+                        .eq(FortuneGoodsKeeperEntity::getTagId, tagId)
+        );
+        if (Boolean.TRUE.equals(used) || usedInGoodsKeeper) {
             throw new ApiException(ErrorCode.Business.TAG_ALREADY_USED);
         }
+        recurringBillReferenceGuard.ensureTagNotReferenced(bookId, tagId);
         fortuneTagModel.deleteById();
         // 递归删除同账本下的子级标签
         List<FortuneTagEntity> children = fortuneTagRepo.getByParentId(tagId);
@@ -314,6 +411,7 @@ public class FortuneTagService {
         fortuneTagModel.checkParentInRecycleBin();
         fortuneTagModel.setRecycleBin(Boolean.FALSE);
         fortuneTagModel.updateById();
+        log.info("[标签管理] 标签移出回收站, bookId={}, tagId={}", bookId, tagId);
     }
 
     public void canExpense(Long bookId, Long tagId) {
@@ -361,14 +459,23 @@ public class FortuneTagService {
     public void enable(Long bookId, Long tagId) {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
         fortuneTagModel.checkBookId(bookId);
+        fortuneTagModel.checkParentInRecycleBin();
+        fortuneTagModel.checkParentDisabled();
         fortuneTagModel.setEnable(Boolean.TRUE);
         fortuneTagModel.updateById();
+        log.info("[标签管理] 启用标签, bookId={}, tagId={}", bookId, tagId);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void disable(Long bookId, Long tagId) {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
         fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setEnable(Boolean.FALSE);
-        fortuneTagModel.updateById();
+        List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, tagId);
+        fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
+                .eq(FortuneTagEntity::getBookId, bookId)
+                .in(FortuneTagEntity::getTagId, cascadeIds)
+                .set(FortuneTagEntity::getEnable, Boolean.FALSE));
+        log.info("[标签管理] 停用标签（含子孙级联）, bookId={}, rootTagId={}, cascadedIds={}",
+                bookId, tagId, cascadeIds);
     }
 }

@@ -86,13 +86,17 @@ public class LoginService {
             ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, e.getMessage()));
             throw new ApiException(e, Business.LOGIN_ERROR, e.getMessage());
         }
+        if (authentication == null || !(authentication.getPrincipal() instanceof SystemLoginUser loginUser)) {
+            throw new ApiException(Business.LOGIN_ERROR, "认证主体无效");
+        }
         // 把当前登录用户 放入上下文中
         SecurityContextHolder.getContext().setAuthentication(authentication);
-        // 这里获取的loginUser是UserDetailsServiceImpl#loadUserByUsername方法返回的LoginUser
-        SystemLoginUser loginUser = (SystemLoginUser) authentication.getPrincipal();
         recordLoginInfo(loginUser);
         // 生成token
-        return tokenService.createTokenAndPutUserInCache(loginUser);
+        String jwt = tokenService.createTokenAndPutUserInCache(loginUser);
+        log.info("[认证服务] 用户登录成功, userId={}, username={}, roleId={}, isAdmin={}",
+                loginUser.getUserId(), loginUser.getUsername(), loginUser.getRoleId(), loginUser.getIsAdmin());
+        return jwt;
     }
 
     /**
@@ -175,10 +179,12 @@ public class LoginService {
             LoginStatusEnum.LOGIN_SUCCESS.getDescription()));
     
         SysUserEntity entity = cacheService.userCache.getObjectById(loginUser.getUserId());
-    
-        entity.setLoginIp(JakartaServletUtil.getClientIP(ServletHolderUtil.getRequest()));
-        entity.setLoginDate(DateUtil.date());
-        entity.updateById();
+        if (entity != null) {
+            jakarta.servlet.http.HttpServletRequest request = ServletHolderUtil.getRequest();
+            entity.setLoginIp(request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1");
+            entity.setLoginDate(DateUtil.date());
+            entity.updateById();
+        }
     }
 
     public String decryptPassword(String originalPassword) {

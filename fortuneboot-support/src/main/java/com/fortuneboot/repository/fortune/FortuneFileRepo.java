@@ -45,4 +45,14 @@ public interface FortuneFileRepo extends IService<FortuneFileEntity> {
      * @return 存在附件的账单ID集合（去重）
      */
     Set<Long> findBillIdsWithFiles(Collection<Long> billIds);
+
+    List<FortuneFileEntity> getByGoodsKeeperId(Long goodsKeeperId);
+
+    void removeByGoodsKeeperId(Long goodsKeeperId);
+
+    void removeByGoodsKeeperIds(Collection<Long> goodsKeeperIds);
+
+    void phyRemoveByGoodsKeeperId(Long goodsKeeperId);
+
+    Set<Long> findGoodsKeeperIdsWithFiles(Collection<Long> goodsKeeperIds);
 }

@@ -7,6 +7,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneTagEntity;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.Objects;
@@ -18,6 +19,7 @@ import java.util.Objects;
  * @date 2024/12/11 16:45
  **/
 @Data
+@EqualsAndHashCode(callSuper = true)
 public class FortuneTagQuery extends AbstractLambdaPageQuery<FortuneTagEntity> {
 
     /**
@@ -79,6 +81,10 @@ public class FortuneTagQuery extends AbstractLambdaPageQuery<FortuneTagEntity> {
     }
 
     public Boolean conditionQuery() {
-        return StringUtils.isNotBlank(tagName) | Objects.nonNull(canExpense) | Objects.nonNull(canIncome) | Objects.nonNull(canTransfer) | Objects.nonNull(enable);
+        return StringUtils.isNotBlank(tagName)
+                || Objects.nonNull(canExpense)
+                || Objects.nonNull(canIncome)
+                || Objects.nonNull(canTransfer)
+                || Objects.nonNull(enable);
     }
 }

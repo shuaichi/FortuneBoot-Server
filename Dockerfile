@@ -65,6 +65,7 @@ RUN mkdir -p /data
 # 默认 SQLite 模式，零配置开箱即用
 ENV DB_TYPE=sqlite
 ENV DB_PATH=/data/fortuneboot.db
+ENV FILE_BASE_DIR=/data/fortuneboot
 
 # 声明数据卷，确保容器重启数据不丢失
 VOLUME ["/data"]

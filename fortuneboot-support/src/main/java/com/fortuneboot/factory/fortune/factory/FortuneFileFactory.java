@@ -38,9 +38,17 @@ public class FortuneFileFactory {
     }
 
     public List<FortuneFileModel> createByMultipartFileList(Long billId, List<MultipartFile> fileList) {
-        return fileList.stream().map(item -> {
+        return fileList.stream().filter(Objects::nonNull).map(item -> {
             FortuneFileModel fortuneFileModel = this.create();
             fortuneFileModel.loadByMultipartFile(billId, item);
+            return fortuneFileModel;
+        }).toList();
+    }
+
+    public List<FortuneFileModel> createByGoodsKeeperMultipartFileList(Long goodsKeeperId, List<MultipartFile> fileList) {
+        return fileList.stream().filter(Objects::nonNull).map(item -> {
+            FortuneFileModel fortuneFileModel = this.create();
+            fortuneFileModel.loadByGoodsKeeperMultipartFile(goodsKeeperId, item);
             return fortuneFileModel;
         }).toList();
     }

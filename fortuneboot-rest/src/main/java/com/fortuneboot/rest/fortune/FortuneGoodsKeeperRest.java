@@ -7,6 +7,7 @@ import com.fortuneboot.customize.accessLog.AccessLog;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperModifyCommand;
 import com.fortuneboot.domain.query.fortune.FortuneGoodsKeeperQuery;
+import com.fortuneboot.domain.vo.fortune.FortuneFileVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperVo;
 import com.fortuneboot.service.fortune.FortuneGoodsKeeperService;
@@ -71,11 +72,27 @@ public class FortuneGoodsKeeperRest {
         return ResponseDTO.ok();
     }
 
+    @Operation(summary = "查询归物附件列表")
+    @GetMapping("/{bookId}/{keeperId}/files")
+    @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
+    public ResponseDTO<List<FortuneFileVo>> getFiles(@PathVariable("bookId") @Positive Long bookId,
+                                                     @PathVariable("keeperId") @Positive Long keeperId) {
+        return ResponseDTO.ok(fortuneGoodsKeeperService.getFilesByGoodsKeeperId(bookId, keeperId));
+    }
+
+    @Operation(summary = "根据归物ID查询附件列表")
+    @GetMapping("/file/{keeperId}/getByGoodsKeeperId")
+    @PreAuthorize("@fortune.goodsKeeperVisitorPermission(#keeperId)")
+    public ResponseDTO<List<FortuneFileVo>> getByGoodsKeeperId(@PathVariable("keeperId") @Positive Long keeperId) {
+        return ResponseDTO.ok(fortuneGoodsKeeperService.getFilesByGoodsKeeperId(null, keeperId));
+    }
+
     @Operation(summary = "删除物品")
     @DeleteMapping("/{bookId}/{keeperId}/remove")
     @AccessLog(title = "好记-归物", businessType = BusinessTypeEnum.DELETE)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
-    public ResponseDTO<Void> remove(@PathVariable("bookId") Long bookId, @PathVariable Long keeperId) {
+    public ResponseDTO<Void> remove(@PathVariable("bookId") @Positive Long bookId,
+                                    @PathVariable("keeperId") @Positive Long keeperId) {
         fortuneGoodsKeeperService.remove(bookId, keeperId);
         return ResponseDTO.ok();
     }

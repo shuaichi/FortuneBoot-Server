@@ -2,6 +2,7 @@ package com.fortuneboot.infrastructure.user.app;
 
 import com.fortuneboot.infrastructure.user.base.BaseLoginUser;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 
 /**
@@ -10,6 +11,7 @@ import lombok.NoArgsConstructor;
  */
 @Data
 @NoArgsConstructor
+@EqualsAndHashCode(callSuper = true)
 public class AppLoginUser extends BaseLoginUser {
 
     private static final long serialVersionUID = 1L;

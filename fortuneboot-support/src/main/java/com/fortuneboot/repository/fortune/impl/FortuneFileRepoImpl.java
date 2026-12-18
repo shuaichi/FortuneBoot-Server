@@ -67,4 +67,60 @@ public class FortuneFileRepoImpl extends ServiceImpl<FortuneFileMapper, FortuneF
             .collect(Collectors.toSet());
     }
 
+    @Override
+    public List<FortuneFileEntity> getByGoodsKeeperId(Long goodsKeeperId) {
+        if (Objects.isNull(goodsKeeperId)) {
+            return Collections.emptyList();
+        }
+        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+        queryWrapper.eq(FortuneFileEntity::getGoodsKeeperId, goodsKeeperId);
+        return this.list(queryWrapper);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void removeByGoodsKeeperId(Long goodsKeeperId) {
+        if (Objects.isNull(goodsKeeperId)) {
+            return;
+        }
+        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+        queryWrapper.eq(FortuneFileEntity::getGoodsKeeperId, goodsKeeperId);
+        this.remove(queryWrapper);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void removeByGoodsKeeperIds(Collection<Long> goodsKeeperIds) {
+        if (CollectionUtils.isEmpty(goodsKeeperIds)) {
+            return;
+        }
+        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+        queryWrapper.in(FortuneFileEntity::getGoodsKeeperId, goodsKeeperIds);
+        this.remove(queryWrapper);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void phyRemoveByGoodsKeeperId(Long goodsKeeperId) {
+        if (Objects.isNull(goodsKeeperId)) {
+            return;
+        }
+        fortuneFileMapper.phyDeleteByGoodsKeeperId(goodsKeeperId);
+    }
+
+    @Override
+    public Set<Long> findGoodsKeeperIdsWithFiles(Collection<Long> goodsKeeperIds) {
+        if (CollectionUtils.isEmpty(goodsKeeperIds)) {
+            return Collections.emptySet();
+        }
+        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+        queryWrapper.select(FortuneFileEntity::getGoodsKeeperId)
+                .in(FortuneFileEntity::getGoodsKeeperId, goodsKeeperIds);
+        List<FortuneFileEntity> list = this.list(queryWrapper);
+        return list.stream()
+                .map(FortuneFileEntity::getGoodsKeeperId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
 }

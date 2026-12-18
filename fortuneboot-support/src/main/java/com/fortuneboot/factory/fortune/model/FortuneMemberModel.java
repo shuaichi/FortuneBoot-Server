@@ -43,7 +43,7 @@ public class FortuneMemberModel extends FortuneMemberEntity {
 
     public void loadModifyCommand(FortuneMemberModifyCommand command) {
         if (Objects.nonNull(command)) {
-            this.loadAddCommand(command);
+            BeanUtil.copyProperties(command, this, "memberId", "bookId", "recycleBin");
         }
     }
 

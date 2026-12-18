@@ -24,9 +24,10 @@ import com.fortuneboot.factory.fortune.model.FortuneAccountModel;
 import com.fortuneboot.repository.fortune.FortuneAccountRepo;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
 import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
-import lombok.RequiredArgsConstructor;
+import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillReferenceGuard;
 import org.apache.commons.lang3.StringUtils;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +37,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.domain.bo.fortune.tenplate.CurrencyTemplateBo;
@@ -46,7 +48,6 @@ import com.fortuneboot.domain.bo.fortune.tenplate.CurrencyTemplateBo;
  **/
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class FortuneAccountService {
 
     private final FortuneAccountRepo fortuneAccountRepo;
@@ -65,6 +66,41 @@ public class FortuneAccountService {
 
     private final ApplicationScopeBo applicationScopeBo;
 
+    private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
+
+    public FortuneAccountService(FortuneAccountRepo fortuneAccountRepo,
+                                 FortuneAccountFactory fortuneAccountFactory,
+                                 FortuneBillRepo fortuneBillRepo,
+                                 FinanceOrderReferenceGuard financeOrderReferenceGuard,
+                                 FortuneBillService fortuneBillService,
+                                 FortuneGroupFactory fortuneGroupFactory,
+                                 FortuneBookFactory fortuneBookFactory,
+                                 ApplicationScopeBo applicationScopeBo) {
+        this(fortuneAccountRepo, fortuneAccountFactory, fortuneBillRepo, financeOrderReferenceGuard,
+                fortuneBillService, fortuneGroupFactory, fortuneBookFactory, applicationScopeBo, null);
+    }
+
+    @Autowired
+    public FortuneAccountService(FortuneAccountRepo fortuneAccountRepo,
+                                 FortuneAccountFactory fortuneAccountFactory,
+                                 FortuneBillRepo fortuneBillRepo,
+                                 FinanceOrderReferenceGuard financeOrderReferenceGuard,
+                                 FortuneBillService fortuneBillService,
+                                 FortuneGroupFactory fortuneGroupFactory,
+                                 FortuneBookFactory fortuneBookFactory,
+                                 ApplicationScopeBo applicationScopeBo,
+                                 FortuneRecurringBillReferenceGuard recurringBillReferenceGuard) {
+        this.fortuneAccountRepo = fortuneAccountRepo;
+        this.fortuneAccountFactory = fortuneAccountFactory;
+        this.fortuneBillRepo = fortuneBillRepo;
+        this.financeOrderReferenceGuard = financeOrderReferenceGuard;
+        this.fortuneBillService = fortuneBillService;
+        this.fortuneGroupFactory = fortuneGroupFactory;
+        this.fortuneBookFactory = fortuneBookFactory;
+        this.applicationScopeBo = applicationScopeBo;
+        this.recurringBillReferenceGuard = recurringBillReferenceGuard;
+    }
+
     public IPage<FortuneAccountEntity> getPage(FortuneAccountQuery query) {
         return fortuneAccountRepo.page(query.toPage(), query.addQueryCondition());
     }
@@ -78,6 +114,10 @@ public class FortuneAccountService {
         fortuneAccountModel.loadAddCommand(addCommand);
         fortuneAccountModel.checkAccountType();
         fortuneAccountModel.insert();
+        log.info("[账户管理] 新增账户成功, groupId={}, accountId={}, accountName={}, type={}, currency={}, initialBalance={}",
+                fortuneAccountModel.getGroupId(), fortuneAccountModel.getAccountId(),
+                fortuneAccountModel.getAccountName(), fortuneAccountModel.getAccountType(),
+                fortuneAccountModel.getCurrencyCode(), fortuneAccountModel.getBalance());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -95,6 +135,26 @@ public class FortuneAccountService {
         // 显式置空 balance，防止全字段 updateById 将旧余额回写覆盖并发原子更新
         fortuneAccountModel.setBalance(null);
         fortuneAccountModel.updateById();
+        if (Objects.isNull(fortuneAccountModel.getCardNo())
+                || Objects.isNull(fortuneAccountModel.getIcon())
+                || Objects.isNull(fortuneAccountModel.getBillDay())
+                || Objects.isNull(fortuneAccountModel.getRepayDay())
+                || Objects.isNull(fortuneAccountModel.getCreditLimit())
+                || Objects.isNull(fortuneAccountModel.getApr())
+                || Objects.isNull(fortuneAccountModel.getSort())
+                || Objects.isNull(fortuneAccountModel.getRemark())) {
+            fortuneAccountRepo.update(null, new LambdaUpdateWrapper<FortuneAccountEntity>()
+                    .eq(FortuneAccountEntity::getAccountId, fortuneAccountModel.getAccountId())
+                    .eq(FortuneAccountEntity::getGroupId, fortuneAccountModel.getGroupId())
+                    .set(Objects.isNull(fortuneAccountModel.getCardNo()), FortuneAccountEntity::getCardNo, null)
+                    .set(Objects.isNull(fortuneAccountModel.getIcon()), FortuneAccountEntity::getIcon, null)
+                    .set(Objects.isNull(fortuneAccountModel.getBillDay()), FortuneAccountEntity::getBillDay, null)
+                    .set(Objects.isNull(fortuneAccountModel.getRepayDay()), FortuneAccountEntity::getRepayDay, null)
+                    .set(Objects.isNull(fortuneAccountModel.getCreditLimit()), FortuneAccountEntity::getCreditLimit, null)
+                    .set(Objects.isNull(fortuneAccountModel.getApr()), FortuneAccountEntity::getApr, null)
+                    .set(Objects.isNull(fortuneAccountModel.getSort()), FortuneAccountEntity::getSort, null)
+                    .set(Objects.isNull(fortuneAccountModel.getRemark()), FortuneAccountEntity::getRemark, ""));
+        }
     }
 
     private <T> void updateAccountField(Long groupId, Long accountId,
@@ -106,6 +166,7 @@ public class FortuneAccountService {
                 .eq(FortuneAccountEntity::getGroupId, groupId)
                 .set(column, value);
         fortuneAccountRepo.update(null, wrapper);
+        log.info("[账户管理] 账户状态/开关变更完成, groupId={}, accountId={}, newValue={}", groupId, accountId, value);
     }
 
     public void moveToRecycleBin(Long groupId, Long accountId) {
@@ -120,6 +181,9 @@ public class FortuneAccountService {
         Boolean exist = fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(accountId);
         if (exist) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, fortuneAccountModel.getAccountName());
+        }
+        if (Objects.nonNull(recurringBillReferenceGuard)) {
+            recurringBillReferenceGuard.ensureAccountNotReferenced(groupId, accountId, fortuneAccountModel.getAccountName());
         }
         fortuneAccountModel.deleteById();
     }
@@ -463,11 +527,17 @@ public class FortuneAccountService {
             throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, adjustCommand.getAccountId(), "账户");
         }
         FortuneBookModel bookModel = fortuneBookFactory.loadById(adjustCommand.getBookId());
+        bookModel.checkUsable();
         FortuneAccountModel fortuneAccountModel = new FortuneAccountModel(lockedAccount, fortuneAccountRepo);
         fortuneAccountModel.checkGroupId(bookModel.getGroupId());
+        fortuneAccountModel.checkEnable();
+        BigDecimal beforeBalance = fortuneAccountModel.getBalance();
         FortuneBillAddCommand fortuneBillAddCommand = fortuneAccountModel.loadAdjustCommand(adjustCommand);
-        fortuneBillService.addAdjustBill(fortuneBillAddCommand);
+        Long adjustBillId = fortuneBillService.addAdjustBill(fortuneBillAddCommand);
         fortuneAccountModel.addBalanceAtomic(fortuneBillAddCommand.getAmount());
+        log.info("[账户管理] 余额调整完成, groupId={}, bookId={}, accountId={}, beforeBalance={}, targetBalance={}, delta={}, adjustBillId={}",
+                fortuneAccountModel.getGroupId(), adjustCommand.getBookId(), fortuneAccountModel.getAccountId(),
+                beforeBalance, adjustCommand.getBalance(), fortuneBillAddCommand.getAmount(), adjustBillId);
     }
 
 }

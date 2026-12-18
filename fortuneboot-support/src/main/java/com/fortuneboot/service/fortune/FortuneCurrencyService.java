@@ -2,10 +2,9 @@ package com.fortuneboot.service.fortune;
 
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.ObjectUtil;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
+import tools.jackson.databind.JsonNode;
 import com.fortuneboot.domain.bo.fortune.tenplate.CurrencyTemplateBo;
 import com.fortuneboot.domain.entity.fortune.FortuneCurrencyEntity;
 import com.fortuneboot.domain.query.fortune.FortuneCurrencyQuery;
@@ -61,14 +60,17 @@ public class FortuneCurrencyService {
             List<FortuneCurrencyEntity> currencyEntityList = fortuneCurrencyRepo.getAll();
             if (CollectionUtils.isEmpty(currencyEntityList)) {
                 Resource resource = new ClassPathResource("currency-template.json");
-                ObjectMapper objectMapper = new ObjectMapper();
-                currencyDetailsList = objectMapper.readValue(resource.getInputStream(), new TypeReference<>() {
-                });
-            }else {
+                try (java.io.InputStream in = resource.getInputStream()) {
+                    currencyDetailsList = JacksonUtil.fromList(in, CurrencyTemplateBo.class);
+                }
+                log.info("[汇率服务] 数据库无汇率记录，已从 currency-template.json 加载 {} 种货币默认汇率",
+                        currencyDetailsList.size());
+            } else {
                 currencyDetailsList = currencyEntityList.stream().map(CurrencyTemplateBo::new).toList();
+                log.info("[汇率服务] 已从数据库加载 {} 种货币汇率", currencyDetailsList.size());
             }
         } catch (Exception e) {
-            log.error("初始化货币失败：", e);
+            log.error("[汇率服务] 初始化货币模板失败，使用内置 USD/CNY 兜底汇率", e);
             currencyDetailsList.add(new CurrencyTemplateBo(1L, "USD", new BigDecimal("1.0")));
             currencyDetailsList.add(new CurrencyTemplateBo(2L, "CNY", new BigDecimal("7.25")));
         }
@@ -108,16 +110,15 @@ public class FortuneCurrencyService {
                 log.warn("汇率接口返回空响应，跳过本次刷新");
                 return;
             }
-            ObjectMapper mapper = new ObjectMapper();
-            JsonNode root = mapper.readTree(res);
+            JsonNode root = JacksonUtil.readTree(res);
             JsonNode rates = root != null ? root.get("rates") : null;
             if (rates == null || !rates.isObject()) {
-                log.warn("汇率接口返回格式异常（缺少 rates 对象），跳过本次刷新");
+                log.warn("[汇率服务] 汇率接口返回格式异常（缺少 rates 对象），跳过本次刷新");
                 return;
             }
             Map<String, BigDecimal> rateMap = new HashMap<>();
             // 转成map，过滤非数字或 <= 0 的非法汇率
-            rates.properties().forEach(property -> {
+            for (Map.Entry<String, JsonNode> property : rates.properties()) {
                 String key = property.getKey();
                 JsonNode valueNode = property.getValue();
                 if (valueNode != null && valueNode.isNumber()) {
@@ -126,7 +127,7 @@ public class FortuneCurrencyService {
                         rateMap.put(key, value);
                     }
                 }
-            });
+            }
             if (rateMap.isEmpty()) {
                 log.warn("汇率接口未返回任何有效正数汇率，跳过本次刷新");
                 return;
@@ -148,6 +149,7 @@ public class FortuneCurrencyService {
             List<FortuneCurrencyEntity> list = refreshedList.stream().map(FortuneCurrencyEntity::new).toList();
             fortuneCurrencyRepo.saveOrUpdateBatch(list);
             applicationScopeBo.setCurrencyTemplateBoList(refreshedList);
+            log.info("[汇率服务] 汇率刷新并持久化完成，共更新 {} 种货币汇率", refreshedList.size());
         } catch (Exception e) {
             log.error("刷新汇率失败: {}", e.getMessage(), e);
         } finally {

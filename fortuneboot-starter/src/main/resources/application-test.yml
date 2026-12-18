@@ -2,6 +2,8 @@
 # 测试环境配置（使用 SQLite）
 db:
     type: sqlite
+    sqlite:
+        path: data/fortuneboot-test.db
 
 spring:
     datasource:
@@ -21,3 +23,6 @@ fortuneboot:
     file-base-dir: data/fortuneboot-test
     api-prefix: /test-api
     demo-enabled: false
+    secret-persist-enabled: false
+    currency:
+        auto-refresh-enabled: false

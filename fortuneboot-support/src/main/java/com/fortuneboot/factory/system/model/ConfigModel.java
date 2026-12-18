@@ -12,6 +12,7 @@ import com.fortuneboot.domain.entity.system.SysConfigEntity;
 import com.fortuneboot.repository.system.SysConfigRepo;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.extern.slf4j.Slf4j;
 
 import java.util.HashSet;
 import java.util.List;
@@ -21,6 +22,7 @@ import java.util.Set;
 /**
  * @author valarchie
  */
+@Slf4j
 @EqualsAndHashCode(callSuper = true)
 @Data
 public class ConfigModel extends SysConfigEntity {
@@ -36,10 +38,7 @@ public class ConfigModel extends SysConfigEntity {
     public ConfigModel(SysConfigEntity entity, SysConfigRepo configRepository) {
         BeanUtil.copyProperties(entity, this);
 
-        List<String> options = StrUtil.isNotBlank(entity.getConfigOptions()) ?
-                JacksonUtil.fromList(entity.getConfigOptions(), String.class) : ListUtil.empty();
-
-        this.configOptionSet = new HashSet<>(options);
+        this.configOptionSet = parseConfigOptions(entity.getConfigOptions());
 
         this.configRepository = configRepository;
     }
@@ -62,6 +61,10 @@ public class ConfigModel extends SysConfigEntity {
     public void loadAddCommand(ConfigAddCommand configAddCommand) {
         if (Objects.nonNull(configAddCommand)) {
             BeanUtil.copyProperties(configAddCommand, this, "configId");
+            if (Objects.isNull(this.getConfigOptions())) {
+                this.setConfigOptions("");
+            }
+            this.configOptionSet = parseConfigOptions(this.getConfigOptions());
         }
     }
 
@@ -71,4 +74,21 @@ public class ConfigModel extends SysConfigEntity {
         }
     }
 
+    private Set<String> parseConfigOptions(String rawOptions) {
+        if (StrUtil.isBlank(rawOptions)) {
+            return new HashSet<>();
+        }
+        String trimmed = rawOptions.trim();
+        if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) {
+            log.warn("[系统参数] 参数可选项 JSON 非数组格式，已降级为空选项集, configKey={}", this.getConfigKey());
+            return new HashSet<>();
+        }
+        try {
+            List<String> options = JacksonUtil.fromList(trimmed, String.class);
+            return options == null ? new HashSet<>() : new HashSet<>(options);
+        } catch (Exception e) {
+            log.warn("[系统参数] 参数可选项 JSON 解析失败，已降级为空选项集, configKey={}", this.getConfigKey());
+            return new HashSet<>();
+        }
+    }
 }

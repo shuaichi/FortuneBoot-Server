@@ -6,6 +6,7 @@ import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.aot.hint.TypeReference;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
+import org.springframework.util.ClassUtils;
 
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -100,8 +101,12 @@ public class ResourcesNativeConfig {
                     MemberCategory.INVOKE_PUBLIC_METHODS,
                     MemberCategory.ACCESS_DECLARED_FIELDS);
 
-            // ================= 2.1.1 自定义 SQLite BLOB 处理器 =================
+            // ================= 2.1.1 自定义 SQLite BLOB / LocalDateTime 处理器 =================
             hints.reflection().registerType(TypeReference.of("com.fortuneboot.infrastructure.handler.SqliteBlobTypeHandler"),
+                    MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+                    MemberCategory.INVOKE_PUBLIC_METHODS,
+                    MemberCategory.ACCESS_DECLARED_FIELDS);
+            hints.reflection().registerType(TypeReference.of("com.fortuneboot.infrastructure.handler.SqliteLocalDateTimeTypeHandler"),
                     MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
                     MemberCategory.INVOKE_PUBLIC_METHODS,
                     MemberCategory.ACCESS_DECLARED_FIELDS);
@@ -291,7 +296,11 @@ public class ResourcesNativeConfig {
 
         private void registerPoiOoxmlSchemaImplementations(RuntimeHints hints, ClassLoader classLoader) {
             try {
-                Class<?> workbookType = classLoader.loadClass(
+                ClassLoader effectiveLoader = classLoader != null ? classLoader : ClassUtils.getDefaultClassLoader();
+                if (effectiveLoader == null) {
+                    effectiveLoader = FortuneBootResourceHints.class.getClassLoader();
+                }
+                Class<?> workbookType = effectiveLoader.loadClass(
                         "org.openxmlformats.schemas.spreadsheetml.x2006.main.CTWorkbook");
                 Path schemaJarPath = Path.of(workbookType.getProtectionDomain().getCodeSource().getLocation().toURI());
                 try (JarFile schemaJar = new JarFile(schemaJarPath.toFile())) {

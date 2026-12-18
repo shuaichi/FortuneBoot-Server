@@ -119,8 +119,9 @@ public class FortuneBillAddCommand {
     private List<Long> memberIdList;
 
     /**
-     * 附件
+     * 附件（通过 multipart files 部分单独注入，忽略 JSON 序列化防止操作日志切面序列化流报错）
      */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private List<MultipartFile> fileList;
 
     /**

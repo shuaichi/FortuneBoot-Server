@@ -93,12 +93,15 @@ public class SecurityConfig {
     @Bean
     public LogoutSuccessHandler logOutSuccessHandler() {
         return (request, response, authentication) -> {
-            SystemLoginUser loginUser = tokenService.getLoginUser(request, response, false);
+            SystemLoginUser loginUser = null;
+            try {
+                loginUser = tokenService.getLoginUser(request, response, false);
+            } catch (Exception ignored) {
+                // 令牌已过期、失效或格式异常时按幂等退出处理，确保前端总能正常登出清理本地状态
+            }
             if (Objects.nonNull(loginUser)) {
                 String userName = loginUser.getUsername();
-                // 删除用户缓存记录
                 cacheService.removeLoginUser(loginUser.getCachedKey());
-                // 记录用户退出日志
                 ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(
                         userName, LoginStatusEnum.LOGOUT, LoginStatusEnum.LOGOUT.getDescription()));
             }

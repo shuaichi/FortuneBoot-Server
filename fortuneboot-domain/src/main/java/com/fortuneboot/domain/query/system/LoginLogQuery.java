@@ -26,8 +26,6 @@ public class LoginLogQuery extends AbstractPageQuery<SysLoginInfoEntity> {
             .eq(StrUtil.isNotEmpty(status), "status", status)
             .like(StrUtil.isNotEmpty(username), "username", username);
 
-        addSortCondition(queryWrapper);
-
         // 可以手动设置  也可以由前端传回
 //        this.timeRangeColumn = "login_time";
 //        addTimeCondition(queryWrapper, "login_time");

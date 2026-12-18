@@ -1,5 +1,6 @@
 package com.fortuneboot.service.fortune;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
@@ -15,6 +16,7 @@ import com.fortuneboot.repository.fortune.FortuneBillRepo;
 import com.fortuneboot.repository.fortune.FortunePayeeRepo;
 import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
+import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillReferenceGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * @author zhangchi118
@@ -41,6 +44,8 @@ public class FortunePayeeService {
     private final FortuneBookRepo fortuneBookRepo;
 
     private final FinanceOrderReferenceGuard financeOrderReferenceGuard;
+
+    private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
 
     public IPage<FortunePayeeEntity> getPage(FortunePayeeQuery query) {
         return fortunePayeeRepo.page(query.toPage(),query.addQueryCondition());
@@ -74,6 +79,15 @@ public class FortunePayeeService {
         fortunePayeeModel.loadModifyCommand(modifyCommand);
         fortunePayeeModel.checkPayeeExist();
         fortunePayeeModel.updateById();
+        if (Objects.isNull(fortunePayeeModel.getIcon())
+                || Objects.isNull(fortunePayeeModel.getSort())
+                || Objects.isNull(fortunePayeeModel.getRemark())) {
+            fortunePayeeRepo.update(null, new LambdaUpdateWrapper<FortunePayeeEntity>()
+                    .eq(FortunePayeeEntity::getPayeeId, fortunePayeeModel.getPayeeId())
+                    .set(Objects.isNull(fortunePayeeModel.getIcon()), FortunePayeeEntity::getIcon, null)
+                    .set(Objects.isNull(fortunePayeeModel.getSort()), FortunePayeeEntity::getSort, null)
+                    .set(Objects.isNull(fortunePayeeModel.getRemark()), FortunePayeeEntity::getRemark, null));
+        }
     }
 
     public void moveToRecycleBin(Long bookId, Long payeeId) {
@@ -93,7 +107,10 @@ public class FortunePayeeService {
             throw new ApiException(ErrorCode.Business.PAYEE_ALREADY_USED);
         }
         financeOrderReferenceGuard.ensurePayeeHasNoOrderReference(payeeId);
+        recurringBillReferenceGuard.ensurePayeeNotReferenced(bookId, payeeId);
         fortunePayeeModel.deleteById();
+        log.info("[交易对象] 删除交易对象成功, bookId={}, payeeId={}, payeeName={}",
+                bookId, payeeId, fortunePayeeModel.getPayeeName());
     }
 
     public void putBack(Long bookId, Long payeeId) {

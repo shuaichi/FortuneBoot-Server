@@ -80,9 +80,7 @@ public class FlywayConfiguration {
                     "V1.7.2__account_icon.sql",
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
-                    "V1.8.1__fix_bill_to_account_id_bigint.sql",
-                    "V1.8.2__fix_group_default_book_id_bigint.sql",
-                    "V1.8.3__bill_book_converted_amount.sql"
+                    "V1.8.1__fix_bigint_and_bill_book_converted_amount.sql"
             }
     );
 
@@ -263,13 +261,48 @@ public class FlywayConfiguration {
                 return "0";
             }
 
-            // SQLite 只有全量脚本，已有数据库 baseline 到 V1.5.1
+            // SQLite 已有数据库：按表/列特征从高版本往低版本检测，防止无 flyway_schema_history 的存量库重复 ADD COLUMN 崩溃
             if (DbType.SQLITE.getDb().equals(dbType)) {
-                log.info(">>> SQLite 已有数据库，baseline 到 V1.5.1");
+                if (hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
+                        && hasColumn(metaData, catalog, "fortune_file", "goods_keeper_id")) {
+                    log.info(">>> SQLite 检测到 V1.8.1 完整列特征，当前版本 >= V1.8.1");
+                    return "1.8.1";
+                }
+                if (hasTable(metaData, catalog, "fortune_finance_order_request")) {
+                    log.info(">>> SQLite 检测到 fortune_finance_order_request 表，当前版本 >= V1.8.0");
+                    return "1.8.0";
+                }
+                if (hasColumn(metaData, catalog, "fortune_category", "icon")) {
+                    log.info(">>> SQLite 检测到 fortune_category.icon 列，当前版本 >= V1.7.3");
+                    return "1.7.3";
+                }
+                if (hasColumn(metaData, catalog, "fortune_account", "icon")) {
+                    log.info(">>> SQLite 检测到 fortune_account.icon 列，当前版本 >= V1.7.2");
+                    return "1.7.2";
+                }
+                if (hasTable(metaData, catalog, "fortune_bill_extra_category_repair_audit")) {
+                    log.info(">>> SQLite 检测到 fortune_bill_extra_category_repair_audit 表，当前版本 >= V1.7.1");
+                    return "1.7.1";
+                }
+                if (hasTable(metaData, catalog, "fortune_balance_snapshot")) {
+                    log.info(">>> SQLite 检测到 fortune_balance_snapshot 表，当前版本 >= V1.7.0");
+                    return "1.7.0";
+                }
+                if (hasTable(metaData, catalog, "fortune_member")) {
+                    log.info(">>> SQLite 检测到 fortune_member 表，当前版本 >= V1.6.0");
+                    return "1.6.0";
+                }
+                log.info(">>> SQLite 已有基础数据库，baseline 到 V1.5.1");
                 return "1.5.1";
             }
 
-            // MySQL 已有数据库：按特征从高版本往低版本检测（避免已有高版本表重复执行 CREATE TABLE 报错）
+            // MySQL 已有数据库：按特征从高版本往低版本检测（兼容手工导入 fortune-all.sql 或各历史版本升级）
+            if (hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
+                    && hasColumn(metaData, catalog, "fortune_file", "goods_keeper_id")) {
+                log.info(">>> 检测到 V1.8.1 完整列特征，当前版本 >= V1.8.1");
+                return "1.8.1";
+            }
+
             if (hasTable(metaData, catalog, "fortune_finance_order_request")) {
                 log.info(">>> 检测到 fortune_finance_order_request 表，当前版本 >= V1.8.0");
                 return "1.8.0";
@@ -283,6 +316,11 @@ public class FlywayConfiguration {
             if (hasColumn(metaData, catalog, "fortune_account", "icon")) {
                 log.info(">>> 检测到 fortune_account.icon 列，当前版本 >= V1.7.2");
                 return "1.7.2";
+            }
+
+            if (hasTable(metaData, catalog, "fortune_bill_extra_category_repair_audit")) {
+                log.info(">>> 检测到 fortune_bill_extra_category_repair_audit 表，当前版本 >= V1.7.1");
+                return "1.7.1";
             }
 
             if (hasTable(metaData, catalog, "fortune_balance_snapshot")) {

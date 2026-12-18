@@ -85,7 +85,9 @@ public class FortuneBalanceSnapshotJob {
     private void releaseMysqlLock(Connection conn) {
         try (PreparedStatement ps = conn.prepareStatement("SELECT RELEASE_LOCK(?)")) {
             ps.setString(1, REBUILD_LOCK_NAME);
-            ps.executeQuery();
+            try (ResultSet ignored = ps.executeQuery()) {
+                // MySQL RELEASE_LOCK 通过查询触发，显式关闭游标避免资源泄漏
+            }
         } catch (Exception e) {
             log.warn("释放 MySQL 快照重算锁失败: {}", e.getMessage());
         }

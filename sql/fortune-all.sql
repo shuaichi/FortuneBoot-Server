@@ -252,10 +252,11 @@ create table if not exists fortune_currency
 
 create table if not exists fortune_file
 (
-    file_id       bigint auto_increment comment '主键'
+    file_id         bigint auto_increment comment '主键'
     primary key,
-    bill_id       bigint               not null comment '账单流水ID',
-    content_type  varchar(128)         null comment '内容类型',
+    bill_id         bigint               null comment '账单流水ID',
+    goods_keeper_id bigint               null comment '归物ID',
+    content_type    varchar(128)         null comment '内容类型',
     file_data     longblob             null comment '文件数据',
     size          bigint               null comment '文件大小',
     original_name varchar(255)         null comment '原始名称',
@@ -269,6 +270,9 @@ create table if not exists fortune_file
 
 create index idx_fortune_file_bill
     on fortune_file (bill_id);
+
+create index idx_fortune_file_goods_keeper
+    on fortune_file (goods_keeper_id);
 
 create index idx_fortune_file_deleted
     on fortune_file (deleted);
@@ -313,7 +317,7 @@ create table if not exists fortune_goods_keeper
     status          tinyint    default 1 not null comment '状态',
     retired_date    date                 null comment '退役日期',
     sold_price      decimal(20, 4)       null comment '出二手价格',
-    remark          varchar(255)         null comment '备注',
+    remark          varchar(512)         null comment '备注',
     creator_id      bigint               null comment '创建者ID',
     updater_id      bigint               null comment '更新者ID',
     update_time     datetime             null comment '更新时间',
@@ -905,7 +909,7 @@ create table if not exists sys_login_token
 ) comment '登录令牌持久化表';
 
 -- ----------------------------
--- 以下增量表与字段已同步至 V1.8.2（对应 V1.6.0 fortune_bill_extra 及 V1.7.2 ~ V1.8.2 迁移）
+-- 以下增量表与字段已同步至 V1.8.1（对应 V1.6.0 fortune_bill_extra 及 V1.7.2 ~ V1.8.1 迁移）
 -- ----------------------------
 CREATE TABLE IF NOT EXISTS `fortune_bill_extra`
 (

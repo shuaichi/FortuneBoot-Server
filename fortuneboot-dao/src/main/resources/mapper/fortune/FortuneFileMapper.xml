@@ -12,4 +12,8 @@
         DELETE FROM fortune_file
         WHERE bill_id = #{billId}
     </delete>
+    <delete id="phyDeleteByGoodsKeeperId">
+        DELETE FROM fortune_file
+        WHERE goods_keeper_id = #{goodsKeeperId}
+    </delete>
 </mapper>

@@ -55,7 +55,7 @@ public class FortuneCategoryModel extends FortuneCategoryEntity {
         int height = 1;
         Set<Long> visited = new HashSet<>();
         while (pId != null && pId != -1) {
-            if (height > 3 || !visited.add(pId)) {
+            if (height >= 3 || !visited.add(pId)) {
                 throw new ApiException(ErrorCode.Business.TAG_HEIGHT_EXCEEDS_THREE);
             }
             FortuneCategoryEntity parent = fortuneCategoryRepo.getById(pId);
@@ -63,6 +63,9 @@ public class FortuneCategoryModel extends FortuneCategoryEntity {
                     || !Objects.equals(parent.getBookId(), this.getBookId())
                     || (this.getCategoryType() != null && !Objects.equals(parent.getCategoryType(), this.getCategoryType()))) {
                 throw new ApiException(ErrorCode.Business.CATEGORY_NOT_MATCH_BOOK);
+            }
+            if (Boolean.TRUE.equals(parent.getRecycleBin())) {
+                throw new ApiException(ErrorCode.Business.CATEGORY_PARENT_IN_RECYCLE, parent.getCategoryName());
             }
             pId = parent.getParentId();
             height++;
@@ -94,6 +97,25 @@ public class FortuneCategoryModel extends FortuneCategoryEntity {
             }
             if (Boolean.TRUE.equals(parent.getRecycleBin())) {
                 throw new ApiException(ErrorCode.Business.CATEGORY_PARENT_IN_RECYCLE, parent.getCategoryName());
+            }
+            pId = parent.getParentId();
+        }
+    }
+
+    public void checkParentDisabled() {
+        Long pId = this.getParentId();
+        Set<Long> visited = new HashSet<>();
+        while (pId != null && pId != -1) {
+            if (!visited.add(pId)) {
+                break;
+            }
+            FortuneCategoryEntity parent = fortuneCategoryRepo.getById(pId);
+            if (parent == null) {
+                break;
+            }
+            if (Boolean.FALSE.equals(parent.getEnable())) {
+                throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION,
+                        "父级分类【" + parent.getCategoryName() + "】已停用，请先启用父级分类");
             }
             pId = parent.getParentId();
         }

@@ -7,9 +7,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -35,10 +33,15 @@ public class FortuneBookVo {
             BeanUtil.copyProperties(entity, this);
         }
 
-        FortuneAccountEntity expenseAccount = accountMap.get(defaultExpenseAccountId);
-        FortuneAccountEntity incomeAccount = accountMap.get(defaultIncomeAccountId);
-        FortuneAccountEntity transferInAccount = accountMap.get(defaultTransferInAccountId);
-        FortuneAccountEntity transferOutAccount = accountMap.get(defaultTransferOutAccountId);
+        Long expAccountId = entity != null ? entity.getDefaultExpenseAccountId() : null;
+        Long incAccountId = entity != null ? entity.getDefaultIncomeAccountId() : null;
+        Long inAccountId = entity != null ? entity.getDefaultTransferInAccountId() : null;
+        Long outAccountId = entity != null ? entity.getDefaultTransferOutAccountId() : null;
+
+        FortuneAccountEntity expenseAccount = (accountMap != null && expAccountId != null) ? accountMap.get(expAccountId) : null;
+        FortuneAccountEntity incomeAccount = (accountMap != null && incAccountId != null) ? accountMap.get(incAccountId) : null;
+        FortuneAccountEntity transferInAccount = (accountMap != null && inAccountId != null) ? accountMap.get(inAccountId) : null;
+        FortuneAccountEntity transferOutAccount = (accountMap != null && outAccountId != null) ? accountMap.get(outAccountId) : null;
 
         defaultExpenseAccountName = Optional.ofNullable(expenseAccount)
                 .map(FortuneAccountEntity::getAccountName)

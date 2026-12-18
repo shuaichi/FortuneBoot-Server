@@ -210,6 +210,16 @@ public class JacksonUtil {
     }
 
     /**
+     * 解析为 JsonNode 树节点
+     */
+    public static JsonNode readTree(String json) {
+        if (StringUtils.isBlank(json)) {
+            return null;
+        }
+        return mapper.readTree(json);
+    }
+
+    /**
      * JSON反序列化（Map）
      */
     public static Map<String, Object> fromMap(String json) {

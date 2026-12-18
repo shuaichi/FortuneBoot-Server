@@ -39,6 +39,9 @@ public class FortuneGoodsKeeperModel extends FortuneGoodsKeeperEntity {
     public void loadAddCommand(FortuneGoodsKeeperAddCommand addCommand) {
         if (Objects.nonNull(addCommand)) {
             BeanUtil.copyProperties(addCommand, this, "goodsKeeperId");
+            if (Objects.isNull(this.getUseByTimes())) {
+                this.setUseByTimes(Boolean.FALSE);
+            }
         }
     }
 
@@ -46,7 +49,10 @@ public class FortuneGoodsKeeperModel extends FortuneGoodsKeeperEntity {
         if (Objects.isNull(modifyCommand)) {
             return;
         }
-        this.loadAddCommand(modifyCommand);
+        BeanUtil.copyProperties(modifyCommand, this, "goodsKeeperId", "bookId");
+        if (Objects.isNull(this.getUseByTimes())) {
+            this.setUseByTimes(Boolean.FALSE);
+        }
     }
 
 

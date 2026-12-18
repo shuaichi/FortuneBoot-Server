@@ -92,16 +92,27 @@ public class FortuneFileModel extends FortuneFileEntity {
 
     public void loadByMultipartFile(Long billId, MultipartFile file) {
         if (Objects.nonNull(file)) {
-            validateAttachment(file);
+            populateMultipartBytes(file);
             this.setBillId(billId);
-            this.setOriginalName(file.getOriginalFilename());
-            this.setContentType(file.getContentType());
-            this.setSize(file.getSize());
-            try {
-                this.setFileData(file.getBytes());
-            } catch (IOException e) {
-                throw new ApiException(ErrorCode.Business.UPLOAD_FILE_FAILED, e.getMessage());
-            }
+        }
+    }
+
+    public void loadByGoodsKeeperMultipartFile(Long goodsKeeperId, MultipartFile file) {
+        if (Objects.nonNull(file)) {
+            populateMultipartBytes(file);
+            this.setGoodsKeeperId(goodsKeeperId);
+        }
+    }
+
+    private void populateMultipartBytes(MultipartFile file) {
+        validateAttachment(file);
+        this.setOriginalName(file.getOriginalFilename());
+        this.setContentType(file.getContentType());
+        this.setSize(file.getSize());
+        try {
+            this.setFileData(file.getBytes());
+        } catch (IOException e) {
+            throw new ApiException(ErrorCode.Business.UPLOAD_FILE_FAILED, e.getMessage());
         }
     }
 }

@@ -43,6 +43,7 @@ public class FinanceOrderBillFactory {
         target.setAccountId(source.getAccountId());
         target.setAmount(source.getAmount());
         target.setConvertedAmount(source.getConvertedAmount());
+        target.setBookConvertedAmount(source.getBookConvertedAmount());
         target.setPayeeId(source.getPayeeId());
         target.setBillType(source.getBillType());
         target.setToAccountId(source.getToAccountId());
@@ -74,6 +75,7 @@ public class FinanceOrderBillFactory {
         bill.setAccountId(command.getAccountId());
         bill.setAmount(command.getAmount());
         bill.setConvertedAmount(command.getConvertedAmount());
+        bill.setBookConvertedAmount(command.getConvertedAmount());
         bill.setPayeeId(command.getPayeeId());
         bill.setConfirm(command.getConfirm());
         bill.setInclude(command.getInclude());

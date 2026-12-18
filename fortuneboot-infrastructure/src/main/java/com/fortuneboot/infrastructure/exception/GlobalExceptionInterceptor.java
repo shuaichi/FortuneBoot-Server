@@ -11,12 +11,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.BindException;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-import java.util.Objects;
+import java.util.List;
 
 /**
  * 全局异常处理器
@@ -90,7 +92,8 @@ public class GlobalExceptionInterceptor {
     @ExceptionHandler(BindException.class)
     public ResponseDTO<?> handleBindException(BindException e) {
         log.error(e.getMessage(), e);
-        String message = e.getAllErrors().getFirst().getDefaultMessage();
+        List<ObjectError> allErrors = e.getAllErrors();
+        String message = allErrors.isEmpty() ? "请求参数校验失败" : allErrors.getFirst().getDefaultMessage();
         return ResponseDTO.fail(new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, message));
     }
 
@@ -100,13 +103,12 @@ public class GlobalExceptionInterceptor {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseDTO<?> handleMethodArgumentNotValidException(MethodArgumentNotValidException e) {
         log.error(e.getMessage(), e);
-        String message = e.getBindingResult().getFieldError() != null
-                ? e.getBindingResult().getFieldError().getDefaultMessage()
-                : (e.getBindingResult().getAllErrors().isEmpty()
-                    ? "请求参数校验失败"
-                    : e.getBindingResult().getAllErrors().getFirst().getDefaultMessage());
+        FieldError fieldError = e.getBindingResult().getFieldError();
+        List<ObjectError> allErrors = e.getBindingResult().getAllErrors();
+        String message = fieldError != null
+                ? fieldError.getDefaultMessage()
+                : (allErrors.isEmpty() ? "请求参数校验失败" : allErrors.getFirst().getDefaultMessage());
         return ResponseDTO.fail(new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, message));
     }
-
 
 }

@@ -13,6 +13,7 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.UnsupportedJwtException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -21,7 +22,7 @@ import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.SignatureException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.Data;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -35,7 +36,7 @@ import javax.crypto.SecretKey;
  * @author valarchie
  */
 @Slf4j
-@Data
+@Getter
 @Component
 @RequiredArgsConstructor
 public class TokenService {
@@ -52,13 +53,27 @@ public class TokenService {
     @Value("${token.secret:}")
     private String secret;
 
+    @Value("${db.sqlite.path:./data/fortuneboot.db}")
+    private String sqliteDbPath;
+
+    @Value("${fortuneboot.secret-file:}")
+    private String secretFile;
+
+    @Value("${fortuneboot.secret-persist-enabled:true}")
+    private boolean secretPersistEnabled = true;
+
     @jakarta.annotation.PostConstruct
     public void initEphemeralSecretIfAbsent() {
         if (StrUtil.isBlank(this.secret)) {
-            byte[] randomBytes = new byte[64];
-            new java.security.SecureRandom().nextBytes(randomBytes);
-            this.secret = java.util.Base64.getEncoder().encodeToString(randomBytes);
-            log.warn("未配置 TOKEN_SECRET，已生成本次启动专用的临时随机 JWT 签名密钥（重启后旧令牌将失效，生产环境请配置固定环境变量）");
+            com.fortuneboot.common.config.LocalSecretBootstrap.SecretBundle bundle =
+                    com.fortuneboot.common.config.LocalSecretBootstrap.resolveOrGenerate(
+                            this.secretFile, this.sqliteDbPath, this.secretPersistEnabled);
+            this.secret = bundle.tokenSecret();
+            if (bundle.persisted()) {
+                log.info("未显式注入 TOKEN_SECRET，已加载数据目录持久化的实例专属 JWT 签名密钥（重启后会话保持有效）");
+            } else {
+                log.warn("未配置 TOKEN_SECRET，已生成本次启动专用的临时随机 JWT 签名密钥（重启后旧令牌将失效，多实例部署请配置固定 TOKEN_SECRET）");
+            }
         }
     }
 
@@ -66,7 +81,7 @@ public class TokenService {
      * 过期时间，30天
      */
 //    private static final Long EXP_TIME = 20 * 1000L;
-    private static final Long EXP_TIME = 24 * 30  * 60 * 60 * 1000L;
+    private static final Long EXP_TIME = 24 * 30 * 60 * 60 * 1000L;
 
     /**
      * 自动刷新token的时间，当过期时间不足autoRefreshTime的值的时候，会触发刷新用户登录缓存的时间
@@ -180,7 +195,7 @@ public class TokenService {
      * @return 令牌
      */
     private String generateToken(Map<String, Object> claims) {
-        SecretKey key = Keys.hmacShaKeyFor(secret.getBytes());
+        SecretKey key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         return Jwts.builder()
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + EXP_TIME))
@@ -196,23 +211,12 @@ public class TokenService {
      * @return 数据声明
      */
     private Claims parseToken(String token) {
-        SecretKey key = Keys.hmacShaKeyFor(secret.getBytes());
+        SecretKey key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         return Jwts.parser()
                 .verifyWith(key)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
-    }
-
-    /**
-     * 从令牌中获取用户名
-     *
-     * @param token 令牌
-     * @return 用户名
-     */
-    private String getUsernameFromToken(String token) {
-        Claims claims = parseToken(token);
-        return claims.getSubject();
     }
 
     /**

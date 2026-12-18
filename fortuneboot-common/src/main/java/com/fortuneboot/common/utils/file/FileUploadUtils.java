@@ -19,8 +19,11 @@ import org.springframework.util.MimeType;
 import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import lombok.extern.slf4j.Slf4j;
+
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Objects;
@@ -30,6 +33,7 @@ import java.util.Objects;
  *
  * @author valarchie
  */
+@Slf4j
 public class FileUploadUtils {
 
     /**
@@ -120,14 +124,19 @@ public class FileUploadUtils {
             throw new ApiException(Internal.INVALID_PARAMETER, "subDir or fileName");
         }
 
-        File destination = new File(getFileAbsolutePath(subDir, fileName));
-        if (!destination.exists()) {
-            if (!destination.getParentFile().exists()) {
-                destination.getParentFile().mkdirs();
-            }
+        Path destinationPath = Paths.get(getFileAbsolutePath(subDir, fileName)).toAbsolutePath().normalize();
+        Path baseDir = getNormalizedBaseDir();
+        if (!destinationPath.startsWith(baseDir)) {
+            throw new ApiException(Internal.INVALID_PARAMETER, "illegal destination path");
+        }
+        Path parent = destinationPath.getParent();
+        if (parent != null && !Files.exists(parent)) {
+            Files.createDirectories(parent);
         }
 
-        file.transferTo(destination);
+        file.transferTo(destinationPath.toFile());
+        log.info("[文件存储] 文件保存成功, subDir={}, fileName={}, size={}, targetPath={}",
+                subDir, fileName, file.getSize(), destinationPath);
     }
 
     /**
@@ -178,7 +187,7 @@ public class FileUploadUtils {
         if (StrUtil.isBlank(resource) || StrUtil.contains(resource, "..") || StrUtil.contains(resource, "\\")) {
             return false;
         }
-        Path baseDir = Paths.get(FortuneBootConfig.getFileBaseDir()).toAbsolutePath().normalize();
+        Path baseDir = getNormalizedBaseDir();
         Path resolved = baseDir.resolve(resource.startsWith("/") ? resource.substring(1) : resource).normalize();
         if (!resolved.startsWith(baseDir)) {
             return false;
@@ -246,8 +255,14 @@ public class FileUploadUtils {
     }
 
 
+    public static Path getNormalizedBaseDir() {
+        String rawBaseDir = FortuneBootConfig.getFileBaseDir();
+        String effectiveBaseDir = StrUtil.isBlank(rawBaseDir) ? "./data/files" : rawBaseDir.trim();
+        return Paths.get(effectiveBaseDir).toAbsolutePath().normalize();
+    }
+
     public static String getFileAbsolutePath(String subDir, String fileName) {
-        return FortuneBootConfig.getFileBaseDir() + File.separator + subDir + File.separator + fileName;
+        return getNormalizedBaseDir().resolve(subDir).resolve(fileName).normalize().toString();
     }
 
 

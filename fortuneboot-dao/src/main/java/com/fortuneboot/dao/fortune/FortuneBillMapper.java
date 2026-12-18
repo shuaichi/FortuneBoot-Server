@@ -79,8 +79,8 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
             FROM (
                 SELECT\s
                     bill.bill_id,
-                    MAX(CASE WHEN bill.bill_type = 1 THEN COALESCE(bill.converted_amount, bill.amount) ELSE 0 END) AS expense,
-                    MAX(CASE WHEN bill.bill_type = 2 THEN COALESCE(bill.converted_amount, bill.amount) ELSE 0 END) AS income
+                    MAX(CASE WHEN bill.bill_type = 1 THEN COALESCE(bill.book_converted_amount, COALESCE(bill.converted_amount, bill.amount)) ELSE 0 END) AS expense,
+                    MAX(CASE WHEN bill.bill_type = 2 THEN COALESCE(bill.book_converted_amount, COALESCE(bill.converted_amount, bill.amount)) ELSE 0 END) AS income
                 FROM fortune_bill AS bill
                 LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id AND fcr.deleted = 0
                 LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id AND ftr.deleted = 0

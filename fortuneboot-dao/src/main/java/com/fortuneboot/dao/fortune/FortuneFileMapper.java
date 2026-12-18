@@ -27,4 +27,11 @@ public interface FortuneFileMapper extends BaseMapper<FortuneFileEntity> {
      * @param billId 账单id
      */
     void phyDeleteByBillId(Long billId);
+
+    /**
+     * 根据归物id物理删除附件（避免加载 file_data BLOB）
+     *
+     * @param goodsKeeperId 归物id
+     */
+    void phyDeleteByGoodsKeeperId(Long goodsKeeperId);
 }

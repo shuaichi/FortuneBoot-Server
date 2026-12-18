@@ -136,6 +136,10 @@ public class FortuneGroupService {
         // 更新默认账本id
         fortuneGroupModel.setDefaultBookId(fortuneBookModel.getBookId());
         fortuneGroupModel.updateById();
+        log.info("[分组管理] 新增分组及默认账本成功, groupId={}, groupName={}, ownerUserId={}, defaultBookId={}, currency={}",
+                fortuneGroupModel.getGroupId(), fortuneGroupModel.getGroupName(),
+                fortuneUserGroupRelationAddCommand.getUserId(), fortuneBookModel.getBookId(),
+                fortuneGroupModel.getDefaultCurrency());
     }
 
     public void modify(FortuneGroupModifyCommand groupModifyCommand) {
@@ -151,9 +155,22 @@ public class FortuneGroupService {
             if (Boolean.TRUE.equals(defaultBook.getRecycleBin())) {
                 throw new ApiException(ErrorCode.Business.BOOK_PLEASE_MOVE_OUT_RECYCLE_BIN_FIRST);
             }
+            fortuneGroupModel.setDefaultBookId(groupModifyCommand.getDefaultBookId());
+        }
+        if (Objects.nonNull(groupModifyCommand.getEnable())
+                && !Objects.equals(groupModifyCommand.getEnable(), fortuneGroupModel.getEnable())) {
+            if (Boolean.FALSE.equals(groupModifyCommand.getEnable())) {
+                this.checkDefault(groupModifyCommand.getGroupId());
+            }
+            fortuneGroupModel.setEnable(groupModifyCommand.getEnable());
         }
         fortuneGroupModel.loadModifyCommand(groupModifyCommand);
         fortuneGroupModel.updateById();
+        if (Objects.isNull(fortuneGroupModel.getRemark())) {
+            fortuneGroupRepo.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<FortuneGroupEntity>()
+                    .eq(FortuneGroupEntity::getGroupId, fortuneGroupModel.getGroupId())
+                    .set(FortuneGroupEntity::getRemark, null));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -198,6 +215,8 @@ public class FortuneGroupService {
         fortuneAccountRepo.remove(
                 new LambdaQueryWrapper<FortuneAccountEntity>()
                         .eq(FortuneAccountEntity::getGroupId, groupId));
+        log.info("[分组管理] 分组及全部下属账本/账户/快照清理完成, groupId={}, checkOrderHistory={}, bookCount={}",
+                groupId, checkOrderHistory, bookIds.size());
     }
 
     public PageDTO<FortuneGroupVo> getFortuneGroupPage(FortuneGroupQuery query) {

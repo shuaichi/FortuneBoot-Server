@@ -17,11 +17,13 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
  * @author valarchie
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ConfigApplicationService {
@@ -49,7 +51,11 @@ public class ConfigApplicationService {
 
         configModel.updateById();
 
-        CacheCenter.configCache.invalidate(configModel.getConfigKey());
+        if (CacheCenter.configCache != null) {
+            CacheCenter.configCache.invalidate(configModel.getConfigKey());
+        }
+        log.info("[系统参数] 更新参数成功并已刷新缓存, configId={}, configKey={}, newValue={}",
+                configModel.getConfigId(), configModel.getConfigKey(), configModel.getConfigValue());
     }
 
     public List<configKeyDTO> getSystemConfigOptions() {
@@ -61,11 +67,22 @@ public class ConfigApplicationService {
         ConfigModel configModel = configModelFactory.create();
         configModel.loadAddCommand(configAddCommand);
         configModel.checkConfigKeyUnique();
+        configModel.checkCanBeModify();
         configModel.insert();
+        if (CacheCenter.configCache != null) {
+            CacheCenter.configCache.invalidate(configModel.getConfigKey());
+        }
+        log.info("[系统参数] 新增参数成功并已清理负缓存, configId={}, configKey={}, configValue={}",
+                configModel.getConfigId(), configModel.getConfigKey(), configModel.getConfigValue());
     }
 
     public void deleteSystemConfig(Long configId) {
         ConfigModel configModel = configModelFactory.loadById(configId);
+        String configKey = configModel.getConfigKey();
         configModel.deleteById();
+        if (CacheCenter.configCache != null && configKey != null) {
+            CacheCenter.configCache.invalidate(configKey);
+        }
+        log.info("[系统参数] 删除参数成功并已清理缓存, configId={}, configKey={}", configId, configKey);
     }
 }

@@ -35,10 +35,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("单据账本V1.8.0双库迁移")
 class FinanceOrderMigrationTest {
 
-    private static final String PREVIOUS_VERSION = "1.7.1";
+    private static final String PREVIOUS_VERSION = "1.7.3";
     private static final String TARGET_VERSION = "1.8.0";
-    private static final int SQLITE_BASELINE_MIGRATION_COUNT = 5;
-    private static final int MYSQL_BASELINE_MIGRATION_COUNT = 11;
+    private static final int SQLITE_BASELINE_MIGRATION_COUNT = 7;
+    private static final int MYSQL_BASELINE_MIGRATION_COUNT = 13;
 
     @Test
     @DisplayName("SQLite: 历史现金与流水不变，新增默认值/索引/唯一键正确，重复迁移no-op")

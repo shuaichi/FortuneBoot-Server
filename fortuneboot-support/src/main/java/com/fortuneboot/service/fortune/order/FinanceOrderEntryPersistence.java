@@ -67,7 +67,7 @@ public class FinanceOrderEntryPersistence {
             fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
                     .eq(FortuneBillEntity::getBillId, bill.getBillId())
                     .set(bill.getPayeeId() == null, FortuneBillEntity::getPayeeId, null)
-                    .set(bill.getRemark() == null, FortuneBillEntity::getRemark, null));
+                    .set(bill.getRemark() == null, FortuneBillEntity::getRemark, ""));
         }
         categoryRelationRepo.phyRemoveByBillId(bill.getBillId());
         tagRelationRepo.phyRemoveByBillId(bill.getBillId());

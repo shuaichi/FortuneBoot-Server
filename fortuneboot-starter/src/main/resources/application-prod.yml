@@ -3,8 +3,8 @@ spring:
   datasource:
     druid:
       url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:fortune_boot}?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&useSSL=true&serverTimezone=GMT%2B8
-      username: ${DB_USERNAME}
-      password: ${DB_PASSWORD}
+      username: ${DB_USERNAME:}
+      password: ${DB_PASSWORD:}
       # 初始连接数
       initialSize: 5
       # 最小连接池数量
@@ -44,7 +44,7 @@ spring:
 
 logging:
   file:
-    path: /var/log/fortuneboot/fortuneboot-prod
+    path: ${LOG_PATH:logs/fortuneboot-prod}
   level:
     com.fortuneboot: info
     org.springframework: warn
@@ -63,14 +63,15 @@ springdoc:
 
 # 项目相关配置
 fortuneboot:
-  # 文件基路径 示例（ Windows配置D:\fortuneboot，Linux配置 /home/fortuneboot）
-  file-base-dir: /home/fortuneboot
+  # 文件基路径：默认落入 Docker /data 持久化数据卷，确保容器升级/重启后头像与上传文件不丢失；支持 FILE_BASE_DIR 覆盖
+  file-base-dir: ${FILE_BASE_DIR:/data/fortuneboot}
   # 前端url请求转发前缀
   api-prefix: /prod-api
   demo-enabled: false
-  # 生产环境强制通过环境变量注入密钥，缺失时启动快速失败（请同步轮换历史泄露密钥）
-  rsaPrivateKey: ${RSA_PRIVATE_KEY}
-  rsaPublicKey: ${RSA_PUBLIC_KEY}
+  # 推荐多实例/生产集群通过环境变量显式注入密钥；单机一键自托管未注入时自动在数据卷生成并持久化实例专属随机密钥（同时兼容 GraalVM AOT 构建）
+  secret-file: ${FORTUNEBOOT_SECRET_FILE:}
+  rsaPrivateKey: ${RSA_PRIVATE_KEY:}
+  rsaPublicKey: ${RSA_PUBLIC_KEY:}
 
 token:
-  secret: ${TOKEN_SECRET}
+  secret: ${TOKEN_SECRET:}

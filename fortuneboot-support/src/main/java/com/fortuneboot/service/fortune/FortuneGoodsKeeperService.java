@@ -1,61 +1,99 @@
 package com.fortuneboot.service.fortune;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
+import com.fortuneboot.common.enums.fortune.GoodsKeeperStatusEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperModifyCommand;
 import com.fortuneboot.domain.entity.fortune.FortuneCategoryEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneFileEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneTagEntity;
 import com.fortuneboot.domain.query.fortune.FortuneGoodsKeeperQuery;
+import com.fortuneboot.domain.vo.fortune.FortuneFileVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperVo;
+import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
 import com.fortuneboot.factory.fortune.factory.FortuneGoodsKeeperFactory;
 import com.fortuneboot.factory.fortune.model.FortuneGoodsKeeperModel;
 import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
+import com.fortuneboot.repository.fortune.FortuneFileRepo;
 import com.fortuneboot.repository.fortune.FortuneGoodsKeeperRepo;
 import com.fortuneboot.repository.fortune.FortuneTagRepo;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 归物
+ * 归物服务
  *
  * @author zhangchi118
  * @date 2025/5/6 10:58
  **/
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class FortuneGoodsKeeperService {
 
     private final FortuneGoodsKeeperFactory fortuneGoodsKeeperFactory;
-
     private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
-
     private final FortuneCategoryRepo fortuneCategoryRepo;
-
     private final FortuneTagRepo fortuneTagRepo;
+    private final FortuneBookFactory fortuneBookFactory;
+    private final FortuneFileService fortuneFileService;
+    private final FortuneFileRepo fortuneFileRepo;
+
+    public FortuneGoodsKeeperService(FortuneGoodsKeeperFactory fortuneGoodsKeeperFactory,
+                                     FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo,
+                                     FortuneCategoryRepo fortuneCategoryRepo,
+                                     FortuneTagRepo fortuneTagRepo) {
+        this(fortuneGoodsKeeperFactory, fortuneGoodsKeeperRepo, fortuneCategoryRepo, fortuneTagRepo,
+                null, null, null);
+    }
+
+    @Autowired
+    public FortuneGoodsKeeperService(FortuneGoodsKeeperFactory fortuneGoodsKeeperFactory,
+                                     FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo,
+                                     FortuneCategoryRepo fortuneCategoryRepo,
+                                     FortuneTagRepo fortuneTagRepo,
+                                     FortuneBookFactory fortuneBookFactory,
+                                     FortuneFileService fortuneFileService,
+                                     FortuneFileRepo fortuneFileRepo) {
+        this.fortuneGoodsKeeperFactory = fortuneGoodsKeeperFactory;
+        this.fortuneGoodsKeeperRepo = fortuneGoodsKeeperRepo;
+        this.fortuneCategoryRepo = fortuneCategoryRepo;
+        this.fortuneTagRepo = fortuneTagRepo;
+        this.fortuneBookFactory = fortuneBookFactory;
+        this.fortuneFileService = fortuneFileService;
+        this.fortuneFileRepo = fortuneFileRepo;
+    }
 
     public PageDTO<FortuneGoodsKeeperVo> getPage(FortuneGoodsKeeperQuery query) {
         IPage<FortuneGoodsKeeperEntity> page = fortuneGoodsKeeperRepo.page(query.toPage(), query.addQueryCondition());
         List<FortuneGoodsKeeperVo> records = page.getRecords().stream().map(FortuneGoodsKeeperVo::new).toList();
         this.fillCategory(records);
         this.fillTag(records);
+        this.fillHasFiles(records);
         return new PageDTO<>(records, page.getTotal());
     }
 
     private void fillCategory(List<FortuneGoodsKeeperVo> dataList) {
-        List<Long> idList = dataList.stream().map(FortuneGoodsKeeperVo::getCategoryId).toList();
+        List<Long> idList = dataList.stream()
+                .map(FortuneGoodsKeeperVo::getCategoryId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
         if (CollectionUtils.isEmpty(idList)) {
             return;
         }
@@ -66,7 +104,11 @@ public class FortuneGoodsKeeperService {
     }
 
     private void fillTag(List<FortuneGoodsKeeperVo> dataList) {
-        List<Long> idList = dataList.stream().map(FortuneGoodsKeeperVo::getTagId).toList();
+        List<Long> idList = dataList.stream()
+                .map(FortuneGoodsKeeperVo::getTagId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
         if (CollectionUtils.isEmpty(idList)) {
             return;
         }
@@ -76,11 +118,39 @@ public class FortuneGoodsKeeperService {
         dataList.forEach(data -> data.setTagName(map.get(data.getTagId())));
     }
 
+    private void fillHasFiles(List<FortuneGoodsKeeperVo> dataList) {
+        if (CollectionUtils.isEmpty(dataList)) {
+            return;
+        }
+        if (Objects.isNull(fortuneFileRepo)) {
+            dataList.forEach(vo -> vo.setHasFile(Boolean.FALSE));
+            return;
+        }
+        List<Long> keeperIds = dataList.stream()
+                .map(FortuneGoodsKeeperVo::getGoodsKeeperId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Set<Long> hasFileIds = keeperIds.isEmpty()
+                ? Collections.emptySet()
+                : fortuneFileRepo.findGoodsKeeperIdsWithFiles(keeperIds);
+        dataList.forEach(vo -> vo.setHasFile(hasFileIds.contains(vo.getGoodsKeeperId())));
+    }
+
+    private void ensureBookUsable(Long bookId) {
+        if (Objects.nonNull(fortuneBookFactory) && Objects.nonNull(bookId)) {
+            fortuneBookFactory.loadById(bookId).checkUsable();
+        }
+    }
+
     private void validateCategoryAndTagBelongToBook(Long bookId, Long categoryId, Long tagId) {
         if (Objects.nonNull(categoryId)) {
             FortuneCategoryEntity category = fortuneCategoryRepo.getById(categoryId);
             if (category == null || !Objects.equals(category.getBookId(), bookId)) {
                 throw new ApiException(ErrorCode.Business.CATEGORY_NOT_MATCH_BOOK);
+            }
+            if (Boolean.FALSE.equals(category.getEnable()) || Boolean.TRUE.equals(category.getRecycleBin())) {
+                throw new ApiException(ErrorCode.Business.BILL_CATEGORY_DISABLE, category.getCategoryName());
             }
         }
         if (Objects.nonNull(tagId)) {
@@ -88,38 +158,96 @@ public class FortuneGoodsKeeperService {
             if (tag == null || !Objects.equals(tag.getBookId(), bookId)) {
                 throw new ApiException(ErrorCode.Business.TAG_NOT_MATCH_BOOK);
             }
+            if (Boolean.FALSE.equals(tag.getEnable()) || Boolean.TRUE.equals(tag.getRecycleBin())) {
+                throw new ApiException(ErrorCode.Business.BILL_TAG_DISABLE, tag.getTagName());
+            }
         }
     }
 
-    public void add(FortuneGoodsKeeperAddCommand addCommand) {
+    @Transactional(rollbackFor = Exception.class)
+    public Long add(FortuneGoodsKeeperAddCommand addCommand) {
+        this.ensureBookUsable(addCommand.getBookId());
         this.validateCategoryAndTagBelongToBook(addCommand.getBookId(), addCommand.getCategoryId(), addCommand.getTagId());
         FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.create();
         model.checkStatus(addCommand.getStatus());
         model.checkRetiredDate(addCommand.getStatus(), addCommand.getRetiredDate());
         model.loadAddCommand(addCommand);
         model.insert();
+        if (Objects.nonNull(fortuneFileService)) {
+            fortuneFileService.batchAddForGoodsKeeper(model.getGoodsKeeperId(), addCommand.getFileList());
+        }
+        int fileCount = CollectionUtils.size(addCommand.getFileList());
+        log.info("[归物管理] 新增归物成功, bookId={}, goodsKeeperId={}, goodsName={}, price={}, status={}, useByTimes={}, fileCount={}",
+                model.getBookId(), model.getGoodsKeeperId(), model.getGoodsName(),
+                model.getPrice(), model.getStatus(), model.getUseByTimes(), fileCount);
+        return model.getGoodsKeeperId();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneGoodsKeeperModifyCommand modifyCommand) {
+        this.ensureBookUsable(modifyCommand.getBookId());
         FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(modifyCommand.getGoodsKeeperId());
         model.checkBookId(modifyCommand.getBookId());
+        Integer oldStatus = model.getStatus();
         this.validateCategoryAndTagBelongToBook(modifyCommand.getBookId(), modifyCommand.getCategoryId(), modifyCommand.getTagId());
         model.checkStatus(modifyCommand.getStatus());
         model.checkRetiredDate(modifyCommand.getStatus(), modifyCommand.getRetiredDate());
         model.loadModifyCommand(modifyCommand);
-        if (Objects.equals(model.getStatus(), com.fortuneboot.common.enums.fortune.GoodsKeeperStatusEnum.ACTIVE.getValue())) {
+        if (Objects.equals(model.getStatus(), GoodsKeeperStatusEnum.ACTIVE.getValue())) {
             model.setRetiredDate(null);
             model.setSoldPrice(null);
-        } else if (!Objects.equals(model.getStatus(), com.fortuneboot.common.enums.fortune.GoodsKeeperStatusEnum.SOLD.getValue())) {
+        } else if (!Objects.equals(model.getStatus(), GoodsKeeperStatusEnum.SOLD.getValue())) {
             model.setSoldPrice(null);
         }
         model.updateById();
+        if (Objects.isNull(model.getTagId())
+                || Objects.isNull(model.getWarrantyDate())
+                || Objects.isNull(model.getUsageNum())
+                || Objects.isNull(model.getRetiredDate())
+                || Objects.isNull(model.getSoldPrice())
+                || Objects.isNull(model.getRemark())) {
+            fortuneGoodsKeeperRepo.update(null, new LambdaUpdateWrapper<FortuneGoodsKeeperEntity>()
+                    .eq(FortuneGoodsKeeperEntity::getGoodsKeeperId, model.getGoodsKeeperId())
+                    .eq(FortuneGoodsKeeperEntity::getBookId, model.getBookId())
+                    .set(Objects.isNull(model.getTagId()), FortuneGoodsKeeperEntity::getTagId, null)
+                    .set(Objects.isNull(model.getWarrantyDate()), FortuneGoodsKeeperEntity::getWarrantyDate, null)
+                    .set(Objects.isNull(model.getUsageNum()), FortuneGoodsKeeperEntity::getUsageNum, null)
+                    .set(Objects.isNull(model.getRetiredDate()), FortuneGoodsKeeperEntity::getRetiredDate, null)
+                    .set(Objects.isNull(model.getSoldPrice()), FortuneGoodsKeeperEntity::getSoldPrice, null)
+                    .set(Objects.isNull(model.getRemark()), FortuneGoodsKeeperEntity::getRemark, null));
+        }
+        if (Objects.nonNull(fortuneFileService)) {
+            fortuneFileService.phyRemoveByGoodsKeeperId(model.getGoodsKeeperId());
+            fortuneFileService.batchAddForGoodsKeeper(model.getGoodsKeeperId(), modifyCommand.getFileList());
+        }
+        int fileCount = CollectionUtils.size(modifyCommand.getFileList());
+        log.info("[归物管理] 修改归物成功, bookId={}, goodsKeeperId={}, oldStatus={}, newStatus={}, price={}, soldPrice={}, fileCount={}",
+                model.getBookId(), model.getGoodsKeeperId(), oldStatus, model.getStatus(),
+                model.getPrice(), model.getSoldPrice(), fileCount);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long goodsKeeperId) {
+        this.ensureBookUsable(bookId);
         FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(goodsKeeperId);
         model.checkBookId(bookId);
         model.deleteById();
+        if (Objects.nonNull(fortuneFileRepo)) {
+            fortuneFileRepo.removeByGoodsKeeperId(goodsKeeperId);
+        }
+        log.info("[归物管理] 删除归物及关联附件成功, bookId={}, goodsKeeperId={}", bookId, goodsKeeperId);
+    }
+
+    public List<FortuneFileVo> getFilesByGoodsKeeperId(Long bookId, Long goodsKeeperId) {
+        FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(goodsKeeperId);
+        if (Objects.nonNull(bookId)) {
+            model.checkBookId(bookId);
+        }
+        if (Objects.isNull(fortuneFileRepo)) {
+            return Collections.emptyList();
+        }
+        List<FortuneFileEntity> files = fortuneFileRepo.getByGoodsKeeperId(goodsKeeperId);
+        return files.stream().map(FortuneFileVo::new).toList();
     }
 
     public FortuneGoodsKeeperStatisticsVo getGoodsKeeperStatistics(Long bookId) {

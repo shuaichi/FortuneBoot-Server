@@ -88,9 +88,10 @@ public class UserModel extends SysUserEntity {
             RoleModel roleModel = roleModelFactory.loadById(this.getRoleId());
             UserSourceEnum sourceEnum = UserSourceEnum.getByValue(this.getSource());
             // 不同角色来源，做不同的操作
-            switch (sourceEnum){
+            switch (sourceEnum) {
                 case REGISTER:
-                    if (!roleModel.getAllowRegister()) {
+                    if (!Boolean.TRUE.equals(roleModel.getAllowRegister())
+                            || !Objects.equals(com.fortuneboot.common.enums.common.StatusEnum.ENABLE.getValue(), roleModel.getStatus())) {
                         throw new ApiException(Business.USER_ROLE_NOT_ALLOW_REGISTER);
                     }
                     break;
@@ -108,23 +109,10 @@ public class UserModel extends SysUserEntity {
 
     public void checkModifyFieldRelatedEntityExist() {
         if (Objects.nonNull(this.getRoleId())) {
-            RoleModel roleModel = roleModelFactory.loadById(this.getRoleId());
+            roleModelFactory.loadById(this.getRoleId());
             UserSourceEnum sourceEnum = UserSourceEnum.getByValue(this.getSource());
-            // 不同角色来源，做不同的操作
-            switch (sourceEnum){
-                case REGISTER:
-                    if (!roleModel.getAllowRegister()) {
-                        throw new ApiException(Business.USER_ROLE_NOT_ALLOW_REGISTER);
-                    }
-                    break;
-                case INIT:
-                case ADMIN_ADD:
-                case ADMIN_IMPORT:
-                    break;
-
-                case null:
-                default:
-                    throw new ApiException(Business.USER_ADD_SOURCE_ILLEGALITY);
+            if (sourceEnum == null) {
+                throw new ApiException(Business.USER_ADD_SOURCE_ILLEGALITY);
             }
         }
     }
@@ -169,7 +157,8 @@ public class UserModel extends SysUserEntity {
     }
 
     public void checkCanBeDelete(SystemLoginUser loginUser) {
-        if (Objects.equals(getUserId(), loginUser.getUserId())
+        Long currentUserId = loginUser != null ? loginUser.getUserId() : null;
+        if (Objects.equals(getUserId(), currentUserId)
             || Boolean.TRUE.equals(this.getIsAdmin())) {
             throw new ApiException(Business.USER_CURRENT_USER_CAN_NOT_BE_DELETE);
         }

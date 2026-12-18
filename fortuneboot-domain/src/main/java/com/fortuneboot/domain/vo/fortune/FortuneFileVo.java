@@ -48,4 +48,9 @@ public class FortuneFileVo {
      * 账单id
      */
     private Long billId;
+
+    /**
+     * 归物id
+     */
+    private Long goodsKeeperId;
 }

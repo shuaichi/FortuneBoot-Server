@@ -140,6 +140,17 @@
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <skipTests>false</skipTests>
+                    <!-- RateLimitTypeTest 为早期遗留断言（同时在无 ByteBuddy MockMaker 扩展下依赖旧版 mockito-all cglib），与 fortuneboot-common 一致排除 -->
+                    <excludes>
+                        <exclude>**/RateLimitTypeTest.java</exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-war-plugin</artifactId>
                 <configuration>
                     <failOnMissingWebXml>false</failOnMissingWebXml>

@@ -383,8 +383,9 @@ public class FortuneBillService {
             fortuneBillModel.checkPayeeEnable(payee);
         }
 
-        // 构建策略执行上下文
+        // 构建策略执行上下文并校验账本/分组可用状态
         BillStrategyContext context = this.buildContext(fortuneBillModel);
+        context.getBookModel().checkUsable();
 
         // 上下文设置command
         context.setCommand(addCommand);
@@ -419,6 +420,11 @@ public class FortuneBillService {
         this.validateExtraCategories(addCommand.getExtras(), fortuneBillModel);
         fortuneBillExtraService.batchAdd(fortuneBillModel.getBillId(), addCommand.getExtras());
 
+        log.info("[账单流水] 新增流水成功, bookId={}, billId={}, billType={}, amount={}, convertedAmount={}, bookConvertedAmount={}, accountId={}, toAccountId={}, confirm={}, include={}",
+                fortuneBillModel.getBookId(), fortuneBillModel.getBillId(), fortuneBillModel.getBillType(),
+                fortuneBillModel.getAmount(), fortuneBillModel.getConvertedAmount(),
+                fortuneBillModel.getBookConvertedAmount(), fortuneBillModel.getAccountId(),
+                fortuneBillModel.getToAccountId(), fortuneBillModel.getConfirm(), fortuneBillModel.getInclude());
         return fortuneBillModel.getBillId();
     }
 
@@ -538,8 +544,9 @@ public class FortuneBillService {
         originalBill.checkBookId(modifyCommand.getBookId());
         this.validatePublicBillType(originalBill.getBillType());
 
-        // 构建策略执行上下文
+        // 构建策略执行上下文并校验账本/分组可用状态
         BillStrategyContext context = this.buildContext(originalBill);
+        context.getBookModel().checkUsable();
 
         // 获取对应策略并执行
         BillProcessStrategy strategy = strategyFactory.getStrategy(originalBill.getBillType());
@@ -596,7 +603,8 @@ public class FortuneBillService {
                     : (incomingAmount == null || previousAmount.compareTo(incomingAmount) != 0))
                 || !Objects.equals(previousAccountId, originalBill.getAccountId())
                 || !Objects.equals(previousToAccountId, originalBill.getToAccountId())
-                || Objects.isNull(previousConvertedAmount);
+                || Objects.isNull(previousConvertedAmount)
+                || Objects.isNull(originalBill.getBookConvertedAmount());
         if (moneyFactorChanged) {
             strategy.convertRate(context);
         } else {
@@ -609,16 +617,18 @@ public class FortuneBillService {
         // 操作单据
         strategy.operateFinanceOrder(context);
 
-        // 7. 更新账单主记录（并显式写回可能被清空为 null 的外键字段，避免 MyBatis-Plus 忽略 null 导致旧 account_id 残留）
+        // 7. 更新账单主记录（并显式写回可能被清空为 null 的外键与置空备注字段，避免 MyBatis-Plus 忽略 null 导致旧值残留）
         originalBill.updateById();
         if (Objects.isNull(originalBill.getAccountId())
                 || Objects.isNull(originalBill.getToAccountId())
-                || Objects.isNull(originalBill.getPayeeId())) {
+                || Objects.isNull(originalBill.getPayeeId())
+                || Objects.isNull(originalBill.getRemark())) {
             LambdaUpdateWrapper<FortuneBillEntity> clearWrapper = new LambdaUpdateWrapper<FortuneBillEntity>()
                     .eq(FortuneBillEntity::getBillId, originalBill.getBillId())
                     .set(Objects.isNull(originalBill.getAccountId()), FortuneBillEntity::getAccountId, null)
                     .set(Objects.isNull(originalBill.getToAccountId()), FortuneBillEntity::getToAccountId, null)
-                    .set(Objects.isNull(originalBill.getPayeeId()), FortuneBillEntity::getPayeeId, null);
+                    .set(Objects.isNull(originalBill.getPayeeId()), FortuneBillEntity::getPayeeId, null)
+                    .set(Objects.isNull(originalBill.getRemark()), FortuneBillEntity::getRemark, "");
             fortuneBillRepo.update(null, clearWrapper);
         }
 
@@ -647,7 +657,12 @@ public class FortuneBillService {
         fortuneBillExtraService.phyRemoveByBillId(modifyCommand.getBillId());
         fortuneBillExtraService.batchAdd(modifyCommand.getBillId(), modifyCommand.getExtras());
 
-
+        log.info("[账单流水] 修改流水成功, bookId={}, billId={}, billType={}, amount={}, convertedAmount={}, bookConvertedAmount={}, accountId={}, toAccountId={}, confirm={}, include={}, moneyFactorChanged={}",
+                originalBill.getBookId(), originalBill.getBillId(), originalBill.getBillType(),
+                originalBill.getAmount(), originalBill.getConvertedAmount(),
+                originalBill.getBookConvertedAmount(), originalBill.getAccountId(),
+                originalBill.getToAccountId(), originalBill.getConfirm(), originalBill.getInclude(),
+                moneyFactorChanged);
     }
 
     public void remove(Long bookId, Long billId) {
@@ -664,6 +679,7 @@ public class FortuneBillService {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
+        fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
@@ -685,6 +701,9 @@ public class FortuneBillService {
         }
         // 删除账单附件
         fortuneFileRepo.removeByBillId(billId);
+        log.info("[账单流水] 删除流水并回滚余额成功, bookId={}, billId={}, billType={}, amount={}, wasConfirmed={}",
+                bookId, billId, fortuneBillModel.getBillType(), fortuneBillModel.getAmount(),
+                fortuneBillModel.getConfirm());
     }
 
     /**
@@ -850,8 +869,9 @@ public class FortuneBillService {
         }
         fortuneBillModel.setConfirm(Boolean.TRUE);
 
-        // 获取对应策略并执行
+        // 获取对应策略并执行（校验账本与分组处于启用且非回收站状态）
         BillStrategyContext context = this.buildContext(fortuneBillModel);
+        context.getBookModel().checkUsable();
         BillProcessStrategy strategy = strategyFactory.getStrategy(fortuneBillModel.getBillType());
         strategy.confirmBalance(context);
     }
@@ -870,6 +890,7 @@ public class FortuneBillService {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
+        fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
@@ -891,6 +912,7 @@ public class FortuneBillService {
             orderPipelineAdapter.legacyInclude(bookId, billId, true);
             return;
         }
+        fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
@@ -908,6 +930,7 @@ public class FortuneBillService {
             orderPipelineAdapter.legacyInclude(bookId, billId, false);
             return;
         }
+        fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }

@@ -20,9 +20,16 @@ public class ResourcesConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        /* 仅暴露头像静态目录，禁止将整个 file-base-dir（含日志/下载/私有上传）直接映射到 /profile/** */
+        /* 仅暴露头像静态目录，统一使用规范化绝对路径，避免相对 file-base-dir 与上传目录不一致 */
+        java.nio.file.Path avatarDir = com.fortuneboot.common.utils.file.FileUploadUtils.getNormalizedBaseDir()
+                .resolve("avatar")
+                .normalize();
+        String avatarUri = avatarDir.toUri().toString();
+        if (!avatarUri.endsWith("/")) {
+            avatarUri = avatarUri + "/";
+        }
         registry.addResourceHandler("/" + Constants.RESOURCE_PREFIX + "/avatar/**")
-            .addResourceLocations("file:" + FortuneBootConfig.getFileBaseDir() + "/avatar/");
+                .addResourceLocations(avatarUri);
 
         /* 前端静态资源（Vite 产物带 hash，可长期缓存） */
         registry.addResourceHandler("/assets/**")

@@ -22,7 +22,8 @@ RUN mkdir -p /data && \
 # 环境变量 设置默认时区、默认 SQLite 模式，零配置开箱即用
 ENV TZ=Asia/Shanghai \
     DB_TYPE=sqlite \
-    DB_PATH=/data/fortuneboot.db
+    DB_PATH=/data/fortuneboot.db \
+    FILE_BASE_DIR=/data/fortuneboot
 
 # 声明数据卷，确保容器重启数据不丢失
 VOLUME ["/data"]

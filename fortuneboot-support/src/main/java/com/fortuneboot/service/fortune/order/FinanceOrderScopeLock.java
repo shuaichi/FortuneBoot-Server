@@ -17,4 +17,12 @@ public class FinanceOrderScopeLock {
             throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, groupId, "分组");
         }
     }
+
+    public void ensureGroupEnabled(Long groupId) {
+        var group = fortuneGroupRepo.getById(groupId);
+        if (group != null && Boolean.FALSE.equals(group.getEnable())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION,
+                    "分组已停用，无法执行该操作：" + group.getGroupName());
+        }
+    }
 }

@@ -68,7 +68,10 @@ public @interface RateLimit {
             @Override
             public String generateCombinedKey(RateLimit rateLimiter) {
                 // 使用容器解析的 remoteAddr（受信任代理交由 ForwardedHeaderFilter 处理），防止伪造 X-Forwarded-For 绕过限流
-                String clientIP = ServletHolderUtil.getRequest().getRemoteAddr();
+                jakarta.servlet.http.HttpServletRequest request = ServletHolderUtil.getRequest();
+                String clientIP = (request != null && request.getRemoteAddr() != null)
+                        ? request.getRemoteAddr()
+                        : "127.0.0.1";
                 return rateLimiter.key() + clientIP;
             }
         },

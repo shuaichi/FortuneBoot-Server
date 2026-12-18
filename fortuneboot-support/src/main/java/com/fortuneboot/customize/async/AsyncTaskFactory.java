@@ -33,15 +33,15 @@ public class AsyncTaskFactory {
      * @return 任务task
      */
     public static Runnable loginInfoTask(final String username, final LoginStatusEnum loginStatusEnum, final String message) {
-        // 优化一下这个类
+        jakarta.servlet.http.HttpServletRequest request = ServletHolderUtil.getRequest();
         final UserAgent userAgent = UserAgent.parseUserAgentString(
-            ServletHolderUtil.getRequest().getHeader("User-Agent"));
-        // 获取客户端浏览器
-        final String browser = userAgent.getBrowser() != null ? userAgent.getBrowser().getName() : "";
-        final String ip = JakartaServletUtil.getClientIP(ServletHolderUtil.getRequest());
+                request != null ? request.getHeader("User-Agent") : "");
+        final String browser = (userAgent != null && userAgent.getBrowser() != null)
+                ? userAgent.getBrowser().getName() : "";
+        final String ip = request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1";
         final String address = IpRegionUtil.getBriefLocationByIp(ip);
-        // 获取客户端操作系统
-        final String os = userAgent.getOperatingSystem() != null ? userAgent.getOperatingSystem().getName() : "";
+        final String os = (userAgent != null && userAgent.getOperatingSystem() != null)
+                ? userAgent.getOperatingSystem().getName() : "";
 
         log.info("ip: {}, address: {}, username: {}, loginStatusEnum: {}, message: {}", ip, address, username,
             loginStatusEnum, message);

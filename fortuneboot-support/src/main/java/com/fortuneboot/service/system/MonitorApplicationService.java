@@ -76,6 +76,8 @@ public class MonitorApplicationService {
             }
         }
         cacheService.removeLoginUser(tokenEntity.getTokenKey());
+        log.info("[会话监控] 强制下线用户成功, operatorUserId={}, sessionId={}, targetUserId={}",
+                current.getUserId(), id, tokenEntity.getUserId());
     }
 
     public ServerInfo getServerInfo() {
