@@ -11,6 +11,7 @@ import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositConfirmComma
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositEarlyWithdrawCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositExtraCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositVoidCommand;
+import com.fortuneboot.domain.command.fortune.deposit.DepositPreviewScheduleCommand;
 import com.fortuneboot.domain.query.fortune.deposit.FortuneDepositQuery;
 import com.fortuneboot.domain.vo.fortune.deposit.*;
 import com.fortuneboot.service.fortune.deposit.FortuneDepositService;
@@ -65,6 +66,14 @@ public class FortuneDepositRest {
     public ResponseDTO<FortuneDepositDetailVo> detail(@PathVariable @Positive Long bookId,
                                                       @PathVariable @Positive Long depositId) {
         return ResponseDTO.ok(depositService.detail(bookId, depositId));
+    }
+
+    @Operation(summary = "派息计划预览（只读不落库，与建单同内核）")
+    @PostMapping("/previewSchedule")
+    @PreAuthorize("@fortune.bookVisitorPermission(#command.getBookId())")
+    public ResponseDTO<DepositSchedulePreviewVo> previewSchedule(
+            @Valid @RequestBody DepositPreviewScheduleCommand command) {
+        return ResponseDTO.ok(depositService.previewSchedule(command));
     }
 
     @Operation(summary = "确认到账")

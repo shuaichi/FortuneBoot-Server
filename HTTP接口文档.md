@@ -2483,6 +2483,7 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 | 建单 | POST | `/fortune/deposit/add` | `FortuneDepositAddCommand` | `FortuneDepositDetailVo` | bookActor |
 | 列表 | GET | `/fortune/deposit/getPage` | `FortuneDepositQuery` | `PageDTO<FortuneDepositListVo>` | bookVisitor |
 | 详情 | GET | `/fortune/deposit/{bookId}/{depositId}` | path | `FortuneDepositDetailVo` | bookVisitor |
+| 派息计划预览 | POST | `/fortune/deposit/previewSchedule` | `DepositPreviewScheduleCommand` | `DepositSchedulePreviewVo`（只读不落库，与建单同内核） | bookVisitor |
 | 确认到账 | POST | `/fortune/deposit/confirmInstallment` | `FortuneDepositConfirmCommand` | `FortuneDepositConfirmVo` | bookActor |
 | 加额外利息 | POST | `/fortune/deposit/addExtraInterest` | `FortuneDepositExtraCommand` | `FortuneDepositExtraVo` | bookActor |
 | 提前支取试算 | POST | `/fortune/deposit/previewEarlyWithdraw` | `FortuneDepositEarlyWithdrawCommand` | `FortuneDepositEarlyWithdrawPreviewVo` | bookVisitor |
@@ -2493,6 +2494,9 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 | 机读导出 | GET | `/fortune/deposit/exportMachine` | `FortuneDepositQuery` | `.json` 文件流 | bookVisitor |
 
 ## 入参说明
+
+### DepositPreviewScheduleCommand（派息计划预览，JSON）
+字段与建单计息部分一致：`bookId, principal, annualRate, startDate, termMonths, interestType, payFrequency?, payDay?`（无 requestId/银行卡/名称）。校验规则与建单完全相同（非法参数走同一 33xxx 错误码）。出参 `maturityDate / installmentCount / totalInterest / installments[{seq,periodStart,dueDate,days,interestAmount,principalAmount}]`。**不落库**，且与建单后详情的期次逐字段一致（共用计息内核）。
 
 ### FortuneDepositAddCommand（建单，JSON）
 

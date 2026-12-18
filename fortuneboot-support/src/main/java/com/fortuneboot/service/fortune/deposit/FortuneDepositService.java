@@ -12,6 +12,7 @@ import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.FortuneAccountAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
 import com.fortuneboot.domain.command.fortune.deposit.DepositScheduleCommand;
+import com.fortuneboot.domain.command.fortune.deposit.DepositPreviewScheduleCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositAddCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositConfirmCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositExtraCommand;
@@ -28,6 +29,7 @@ import com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositEntity;
 import com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositExtraEntity;
 import com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity;
 import com.fortuneboot.domain.vo.fortune.deposit.DepositScheduleInstallment;
+import com.fortuneboot.domain.vo.fortune.deposit.DepositSchedulePreviewVo;
 import com.fortuneboot.domain.vo.fortune.deposit.DepositSchedulePlan;
 import com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositDetailVo;
 import com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositListVo;
@@ -171,6 +173,38 @@ public class FortuneDepositService {
                 String.format(DepositConstants.BILL_TITLE_CREATE, depositName), depositId);
 
         return detail(command.getBookId(), depositId);
+    }
+
+    // =====================================================================
+    // 派息计划预览（只读，不落库；与 add 共用同一计息内核）
+    // =====================================================================
+    /** 预览结果与建单后详情的期次逐字段一致：两者都走 calculator.calculate。 */
+    public DepositSchedulePreviewVo previewSchedule(DepositPreviewScheduleCommand command) {
+        DepositScheduleCommand schedule = DepositScheduleCommand.builder()
+                .principal(command.getPrincipal())
+                .annualRate(command.getAnnualRate())
+                .startDate(command.getStartDate())
+                .termMonths(command.getTermMonths())
+                .interestType(command.getInterestType())
+                .payFrequency(command.getPayFrequency())
+                .payDay(command.getPayDay())
+                .build();
+        DepositSchedulePlan plan = calculator.calculate(schedule);
+        return DepositSchedulePreviewVo.builder()
+                .maturityDate(plan.getMaturityDate())
+                .installmentCount(plan.getInstallments().size())
+                .totalInterest(plan.getTotalInterest())
+                .installments(plan.getInstallments().stream()
+                        .map(i -> DepositSchedulePreviewVo.InstallmentVo.builder()
+                                .seq(i.getSeq())
+                                .periodStart(i.getPeriodStart())
+                                .dueDate(i.getDueDate())
+                                .days(i.getDays())
+                                .interestAmount(i.getInterestAmount())
+                                .principalAmount(i.getPrincipalAmount())
+                                .build())
+                        .toList())
+                .build();
     }
 
     // =====================================================================
