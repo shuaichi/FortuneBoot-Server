@@ -95,7 +95,7 @@ public class FortuneDepositService {
         // 幂等：同 requestId 直接返回原单
         FortuneDepositEntity existing = depositRepo.getByRequestId(command.getBookId(), command.getRequestId());
         if (existing != null) {
-            return detail(existing.getDepositId());
+            return detail(command.getBookId(), existing.getDepositId());
         }
 
         FortuneBookModel book = bookFactory.loadById(command.getBookId());
@@ -170,14 +170,14 @@ public class FortuneDepositService {
                 command.getPrincipal(), command.getStartDate().atStartOfDay(),
                 String.format(DepositConstants.BILL_TITLE_CREATE, depositName), depositId);
 
-        return detail(depositId);
+        return detail(command.getBookId(), depositId);
     }
 
     // =====================================================================
     // 详情与汇总（T-04）
     // =====================================================================
-    public FortuneDepositDetailVo detail(Long depositId) {
-        FortuneDepositEntity deposit = loadDeposit(depositId);
+    public FortuneDepositDetailVo detail(Long bookId, Long depositId) {
+        FortuneDepositEntity deposit = loadDeposit(bookId, depositId);
         return assembleDetail(deposit);
     }
 
@@ -376,7 +376,7 @@ public class FortuneDepositService {
     // =====================================================================
     @Transactional(rollbackFor = Exception.class)
     public FortuneDepositConfirmVo confirmInstallment(FortuneDepositConfirmCommand command) {
-        FortuneDepositEntity deposit = loadDeposit(command.getDepositId());
+        FortuneDepositEntity deposit = loadDeposit(command.getBookId(), command.getDepositId());
         if (!deposit.getStatus().equals(DepositStatusEnum.ACTIVE.getValue())) {
             throw new ApiException(ErrorCode.Business.DEPOSIT_STATUS_INVALID,
                     DepositStatusEnum.getEnumByValue(deposit.getStatus()).getDescription());
@@ -440,10 +440,7 @@ public class FortuneDepositService {
     // =====================================================================
     @Transactional(rollbackFor = Exception.class)
     public void voidDeposit(Long bookId, Long depositId) {
-        FortuneDepositEntity deposit = loadDeposit(depositId);
-        if (!Objects.equals(deposit.getBookId(), bookId)) {
-            throw new ApiException(ErrorCode.Business.DEPOSIT_NOT_FOUND, depositId);
-        }
+        FortuneDepositEntity deposit = loadDeposit(bookId, depositId);
         // 仅当没有任何已确认期次、没有任何额外利息时允许
         List<FortuneDepositInstallmentEntity> installments = installmentRepo.listByDepositId(depositId);
         boolean hasConfirmed = installments.stream()
@@ -477,7 +474,7 @@ public class FortuneDepositService {
     // =====================================================================
     @Transactional(rollbackFor = Exception.class)
     public FortuneDepositExtraVo addExtraInterest(FortuneDepositExtraCommand command) {
-        FortuneDepositEntity deposit = loadDeposit(command.getDepositId());
+        FortuneDepositEntity deposit = loadDeposit(command.getBookId(), command.getDepositId());
         if (!deposit.getStatus().equals(DepositStatusEnum.ACTIVE.getValue())) {
             throw new ApiException(ErrorCode.Business.DEPOSIT_STATUS_INVALID,
                     DepositStatusEnum.getEnumByValue(deposit.getStatus()).getDescription());
@@ -525,7 +522,7 @@ public class FortuneDepositService {
     // =====================================================================
     /** 试算：纯计算，不落库。 */
     public FortuneDepositEarlyWithdrawPreviewVo previewEarlyWithdraw(FortuneDepositEarlyWithdrawCommand command) {
-        FortuneDepositEntity deposit = loadDeposit(command.getDepositId());
+        FortuneDepositEntity deposit = loadDeposit(command.getBookId(), command.getDepositId());
         EarlyWithdrawCalculation calc = calcEarlyWithdraw(deposit, command);
         return FortuneDepositEarlyWithdrawPreviewVo.builder()
                 .heldDays(calc.getHeldDays())
@@ -540,7 +537,7 @@ public class FortuneDepositService {
 
     @Transactional(rollbackFor = Exception.class)
     public FortuneDepositEarlyWithdrawVo earlyWithdraw(FortuneDepositEarlyWithdrawCommand command) {
-        FortuneDepositEntity deposit = loadDeposit(command.getDepositId());
+        FortuneDepositEntity deposit = loadDeposit(command.getBookId(), command.getDepositId());
         if (!deposit.getStatus().equals(DepositStatusEnum.ACTIVE.getValue())) {
             throw new ApiException(ErrorCode.Business.DEPOSIT_STATUS_INVALID,
                     DepositStatusEnum.getEnumByValue(deposit.getStatus()).getDescription());
@@ -726,9 +723,10 @@ public class FortuneDepositService {
         return billService.add(bill);
     }
 
-    private FortuneDepositEntity loadDeposit(Long depositId) {
+    /** 按 bookId + depositId 取存单：跨账本与不存在统一抛 33001，避免泄露 id 归属。 */
+    private FortuneDepositEntity loadDeposit(Long bookId, Long depositId) {
         FortuneDepositEntity deposit = depositRepo.getById(depositId);
-        if (deposit == null) {
+        if (deposit == null || !Objects.equals(deposit.getBookId(), bookId)) {
             throw new ApiException(ErrorCode.Business.DEPOSIT_NOT_FOUND, depositId);
         }
         return deposit;

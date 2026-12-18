@@ -1,6 +1,7 @@
 package com.fortuneboot.domain.command.fortune.deposit;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
@@ -14,9 +15,9 @@ import java.time.LocalDate;
  */
 @Data
 public class FortuneDepositEarlyWithdrawCommand {
-    @Positive
+    @NotNull @Positive
     private Long bookId;
-    @Positive
+    @NotNull @Positive
     private Long depositId;
     /** 支取日，默认今天。 */
     @JsonFormat(pattern = "yyyy-MM-dd")

@@ -64,7 +64,7 @@ public class FortuneDepositExtraTest extends DepositIntegrationTestBase {
         FortuneDepositDetailVo before = createXue();
         service.addExtraInterest(extraCmd(before.getDepositId(), "1700"));
 
-        FortuneDepositDetailVo after = service.detail(before.getDepositId());
+        FortuneDepositDetailVo after = service.detail(901L, before.getDepositId());
         assertThat(after.getReceivedInterest()).isEqualByComparingTo("1700.00");
         assertThat(after.getRemainingInstallmentCount()).isEqualTo(6);
         assertThat(after.getNextDueDate()).isEqualTo(before.getNextDueDate());
@@ -85,7 +85,7 @@ public class FortuneDepositExtraTest extends DepositIntegrationTestBase {
         c.setConfirmDate(LocalDate.of(2027, 1, 10));
         service.confirmInstallment(c);
 
-        assertThat(service.detail(vo.getDepositId()).getReceivedInterest()).isEqualByComparingTo("3125.21");
+        assertThat(service.detail(901L, vo.getDepositId()).getReceivedInterest()).isEqualByComparingTo("3125.21");
     }
 
     @Test

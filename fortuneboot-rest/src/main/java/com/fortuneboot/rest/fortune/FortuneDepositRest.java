@@ -64,7 +64,7 @@ public class FortuneDepositRest {
     @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
     public ResponseDTO<FortuneDepositDetailVo> detail(@PathVariable @Positive Long bookId,
                                                       @PathVariable @Positive Long depositId) {
-        return ResponseDTO.ok(depositService.detail(depositId));
+        return ResponseDTO.ok(depositService.detail(bookId, depositId));
     }
 
     @Operation(summary = "确认到账")

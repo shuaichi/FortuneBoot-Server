@@ -94,7 +94,7 @@ public class FortuneDepositConfirmTest extends DepositIntegrationTestBase {
         assertThat(jdbc.queryForObject("select status from fortune_deposit_installment where installment_id=?", Integer.class, firstInstallmentId(vo.getDepositId())))
                 .isEqualTo(2);
         // 详情累计已收
-        assertThat(service.detail(vo.getDepositId()).getReceivedInterest()).isEqualByComparingTo("1425.21");
+        assertThat(service.detail(901L, vo.getDepositId()).getReceivedInterest()).isEqualByComparingTo("1425.21");
         // 重复确认拒绝
         assertThatThrownBy(() -> service.confirmInstallment(confirmCmd(vo.getDepositId(), firstInstallmentId(vo.getDepositId()))))
                 .isInstanceOf(ApiException.class);

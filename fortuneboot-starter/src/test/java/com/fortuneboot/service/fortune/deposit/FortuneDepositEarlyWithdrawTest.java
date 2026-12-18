@@ -108,7 +108,7 @@ public class FortuneDepositEarlyWithdrawTest extends DepositIntegrationTestBase 
         assertThat(jdbc.queryForObject("select status from fortune_deposit where deposit_id=?", Integer.class, vo.getDepositId()))
                 .isEqualTo(DepositStatusEnum.EARLY_WITHDRAWN.getValue());
         // 剩余期数 0
-        assertThat(service.detail(vo.getDepositId()).getRemainingInstallmentCount()).isZero();
+        assertThat(service.detail(901L, vo.getDepositId()).getRemainingInstallmentCount()).isZero();
         // 重复支取拒绝
         assertThatThrownBy(() -> service.earlyWithdraw(withdrawCmd(vo.getDepositId(), true))).isInstanceOf(ApiException.class);
     }

@@ -1,5 +1,6 @@
 package com.fortuneboot.domain.command.fortune.deposit;
 
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
@@ -10,8 +11,8 @@ import lombok.Data;
  */
 @Data
 public class FortuneDepositVoidCommand {
-    @Positive
+    @NotNull @Positive
     private Long bookId;
-    @Positive
+    @NotNull @Positive
     private Long depositId;
 }
