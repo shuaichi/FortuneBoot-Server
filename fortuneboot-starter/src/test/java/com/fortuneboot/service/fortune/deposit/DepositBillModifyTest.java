@@ -82,7 +82,7 @@ class DepositBillModifyTest extends DepositIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("C-2：改期次利息单金额 → installment.interest_amount 回填 + total_interest 重算")
+    @DisplayName("QG-1：改期次利息单金额 → 计划值不动、实际金额取账单、汇总按实际算")
     void interestAmountBackfill() {
         FortuneDepositDetailVo vo = createXue();
         long[] ids = confirmFirst(vo);
@@ -90,14 +90,21 @@ class DepositBillModifyTest extends DepositIntegrationTestBase {
 
         billService.modify(modifyCmd(ids[0], newAmount, LocalDateTime.of(2026, 12, 18, 9, 0, 0)));
 
-        BigDecimal interest = jdbc.queryForObject(
+        // 计划值保持建单时的值，不被账单修改覆盖
+        BigDecimal plan = jdbc.queryForObject(
                 "select interest_amount from fortune_deposit_installment where installment_id=?",
                 BigDecimal.class, ids[1]);
-        assertThat(interest).isEqualByComparingTo("1500.00");
+        assertThat(plan).isEqualByComparingTo("1425.21");
         BigDecimal total = jdbc.queryForObject(
                 "select total_interest from fortune_deposit where deposit_id=?", BigDecimal.class, vo.getDepositId());
-        // 原6期合计7629.04，第1期1425.21→1500.00，+74.79
-        assertThat(total).isEqualByComparingTo("7703.83");
+        assertThat(total).isEqualByComparingTo("7629.04"); // 计划合计不变
+        // 实际金额从派生账单读 = 1500.00；汇总按实际算 = 1500.00
+        BigDecimal actual = jdbc.queryForObject(
+                "select amount from fortune_bill where bill_id=?", BigDecimal.class, ids[0]);
+        assertThat(actual).isEqualByComparingTo("1500.00");
+        FortuneDepositDetailVo after = service.detail(901L, vo.getDepositId());
+        assertThat(after.getInstallments().get(0).getActualAmount()).isEqualByComparingTo("1500.00");
+        assertThat(after.getReceivedInterest()).isEqualByComparingTo("1500.00");
     }
 
     @Test
@@ -129,7 +136,7 @@ class DepositBillModifyTest extends DepositIntegrationTestBase {
     }
 
     @Test
-    @DisplayName("C-2：额外利息单改金额 → extra.amount 回填；末期本金单改金额 → 33011")
+    @DisplayName("QG-1：额外利息单改金额 → extra.amount原值不动/实际从账单读1800；末期本金单改金额→33011")
     void extraAndPrincipal() {
         FortuneDepositDetailVo vo = createXue();
         // 额外利息单
@@ -140,7 +147,9 @@ class DepositBillModifyTest extends DepositIntegrationTestBase {
         billService.modify(modifyCmd(ev.getBillId(), new BigDecimal("1800"), LocalDateTime.of(2026, 12, 18, 10, 0, 0)));
         BigDecimal extraAmount = jdbc.queryForObject(
                 "select amount from fortune_deposit_extra where bill_id=?", BigDecimal.class, ev.getBillId());
-        assertThat(extraAmount).isEqualByComparingTo("1800");
+        assertThat(extraAmount).isEqualByComparingTo("1700"); // 原值不动
+        assertThat(service.detail(901L, vo.getDepositId()).getExtras().get(0).getAmount())
+                .isEqualByComparingTo("1800"); // 实际金额从账单读
 
         // 末期本金单：确认末期（先提前付息日）
         var rows = installmentRepo.listByDepositId(vo.getDepositId());

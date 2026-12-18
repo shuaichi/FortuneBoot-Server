@@ -2592,3 +2592,29 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 - 金额回填：期次利息单（`installment.interest_bill_id`）改金额→回写 `interest_amount` 并重算 `total_interest`；额外利息单（`extra.bill_id`）→回写 `amount`。**本金类（末期本金 `principal_bill_id`、建单转账、提前支取、收益冲回）金额锁定**，改则 33011（提示作废重开/在存单里操作）。
 - 时间回填：改 `trade_time` → 同步 `installment.confirm_date` / `extra.received_date`（同一事实只存一处）。
 - `FortuneBillVo` 增 `depositId`，前端账单编辑页据此置灰不可改字段并给提示。
+
+---
+
+## v1.0.4 存单增量说明（2026-12-18）
+
+### 新增接口：编辑存单
+`POST /fortune/deposit/modify`，权限 bookActor，入参 `FortuneDepositModifyCommand`（bookId/depositId/depositName/bankAccountId/principal/annualRate/startDate/termMonths/interestType/payFrequency/payDay/remark），返回 `FortuneDepositDetailVo`。校验同建单；跨账本 33001、非合法参数 33005、银行卡无效 33006。
+
+两档规则：
+- **档1 干净存单**（存续中、无已确认期次、无额外利息）：全字段可改；保存时重算计划表（删除旧期次并重建）、重写主表、撤销并重建建单转账流水（金额/交易日/账户同步）、同步存单账户（名称/余额=新本金/币种）；`requestId` 不变，可反复编辑。
+- **档2 已有流水**（含已结清/已提前支取）：仅名称与备注可改；其余字段变化抛 **33015 DEPOSIT_PARAMS_LOCKED**（已产生利息流水的存单只可改名称与备注）。
+
+### QG-1：计划 vs 实际（修正 v1.0.3 C-2）
+- v1.0.3「改派生利息账单金额 → 覆盖 installment.interest_amount 并重算 total_interest」**已撤回**：计划利息与计划总利息保持建单值不变。
+- `FortuneDepositDetailVo.InstallmentVo` 新增：`interestBillId/principalBillId/actualAmount/accountName/tradeTime/remark/fileNames`。`actualAmount` = 派生利息流水账单金额（未确认为 null）；账户/时间/备注/附件均从派生流水读取。批量查询防 N+1。
+- `ExtraVo` 新增 `billId`；实际金额从派生收入账单读。
+- `receivedInterest`（详情汇总）及提前支取试算的已收利息一律按**实际账单金额**算（账单缺失回退原值）。
+- 机读导出 `exportMachine.installments[]` 增加上述字段（金额两位小数字符串）；人读导出 12 列不变。
+
+### 新错误码
+| code | 常量 | 说明 |
+|---|---|---|
+| 33015 | DEPOSIT_PARAMS_LOCKED | 已产生利息流水的存单只可改名称与备注 |
+
+### G-4 顺手修
+派生流水标题前缀识别改用 `DepositConstants.BILL_TITLE_*_PREFIX` 常量（不再裸写）；派生流水映射多行时报错而非静默取第一条；所有时间列前端统一 `YYYY-MM-DD HH:mm:ss` 格式化（不接受带 T 的 ISO 串）。

@@ -77,6 +77,15 @@ public class FortuneDepositRest {
         return ResponseDTO.ok(depositService.previewSchedule(command));
     }
 
+    @Operation(summary = "编辑存单（干净单全字段重建；已有流水仅名称/备注）")
+    @PostMapping("/modify")
+    @AccessLog(title = "好记-存单", businessType = BusinessTypeEnum.MODIFY)
+    @PreAuthorize("@fortune.bookActorPermission(#command.getBookId())")
+    public ResponseDTO<FortuneDepositDetailVo> modify(
+            @Valid @RequestBody com.fortuneboot.domain.command.fortune.deposit.FortuneDepositModifyCommand command) {
+        return ResponseDTO.ok(depositService.modify(command));
+    }
+
     @Operation(summary = "确认到账")
     @PostMapping("/confirmInstallment")
     @AccessLog(title = "好记-存单", businessType = BusinessTypeEnum.ADD)

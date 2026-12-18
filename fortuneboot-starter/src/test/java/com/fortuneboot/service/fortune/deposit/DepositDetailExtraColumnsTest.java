@@ -1,0 +1,88 @@
+package com.fortuneboot.service.fortune.deposit;
+
+import com.fortuneboot.common.enums.fortune.DepositInterestTypeEnum;
+import com.fortuneboot.common.enums.fortune.DepositPayFrequencyEnum;
+import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositAddCommand;
+import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositConfirmCommand;
+import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositExtraCommand;
+import com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositDetailVo;
+import com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositExtraVo;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** QG-1/G-1/G-2：详情补列（实际金额/银行/时间/备注/附件/billId）。 */
+class DepositDetailExtraColumnsTest extends DepositIntegrationTestBase {
+
+    @Autowired FortuneDepositService service;
+    @Autowired com.fortuneboot.repository.fortune.deposit.FortuneDepositInstallmentRepo installmentRepo;
+
+    private FortuneDepositDetailVo createXue() {
+        FortuneDepositAddCommand cmd = new FortuneDepositAddCommand();
+        cmd.setBookId(901L);
+        cmd.setDepositName("薛的6月期9%存单");
+        cmd.setBankAccountId(1001L);
+        cmd.setPrincipal(new BigDecimal("170000"));
+        cmd.setAnnualRate(new BigDecimal("9.00"));
+        cmd.setStartDate(LocalDate.of(2026, 12, 7));
+        cmd.setTermMonths(6);
+        cmd.setInterestType(DepositInterestTypeEnum.PERIODIC.getValue());
+        cmd.setPayFrequency(DepositPayFrequencyEnum.MONTHLY.getValue());
+        cmd.setPayDay(10);
+        cmd.setRequestId(UUID.randomUUID().toString());
+        return service.add(cmd);
+    }
+
+    @Test
+    @DisplayName("未确认期次：实际金额/银行/时间/备注均为null，计划利息有值")
+    void pendingColumnsNull() {
+        FortuneDepositDetailVo vo = createXue();
+        var first = service.detail(901L, vo.getDepositId()).getInstallments().get(0);
+        assertThat(first.getInterestAmount()).isEqualByComparingTo("1425.21");
+        assertThat(first.getActualAmount()).isNull();
+        assertThat(first.getAccountName()).isNull();
+        assertThat(first.getTradeTime()).isNull();
+        assertThat(first.getRemark()).isNull();
+    }
+
+    @Test
+    @DisplayName("已确认期次：实际金额=账单金额、账户名/时间到秒/备注有值")
+    void confirmedColumns() {
+        FortuneDepositDetailVo vo = createXue();
+        Long firstId = installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId();
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?", firstId);
+        FortuneDepositConfirmCommand c = new FortuneDepositConfirmCommand();
+        c.setBookId(901L); c.setDepositId(vo.getDepositId()); c.setInstallmentId(firstId);
+        c.setConfirmDate(LocalDateTime.of(2026, 12, 18, 11, 22, 33));
+        service.confirmInstallment(c);
+
+        var first = service.detail(901L, vo.getDepositId()).getInstallments().get(0);
+        assertThat(first.getInterestBillId()).isNotNull();
+        assertThat(first.getActualAmount()).isEqualByComparingTo("1425.21");
+        assertThat(first.getAccountName()).isEqualTo("银行卡A");
+        assertThat(first.getTradeTime()).isEqualTo(LocalDateTime.of(2026, 12, 18, 11, 22, 33));
+    }
+
+    @Test
+    @DisplayName("额外利息：ExtraVo带billId、实际金额=账单金额")
+    void extraColumns() {
+        FortuneDepositDetailVo vo = createXue();
+        FortuneDepositExtraCommand ec = new FortuneDepositExtraCommand();
+        ec.setBookId(901L); ec.setDepositId(vo.getDepositId());
+        ec.setAmount(new BigDecimal("1700"));
+        ec.setReceivedDate(LocalDateTime.of(2026, 12, 18, 15, 30, 12));
+        FortuneDepositExtraVo ev = service.addExtraInterest(ec);
+
+        var extra = service.detail(901L, vo.getDepositId()).getExtras().get(0);
+        assertThat(extra.getBillId()).isEqualTo(ev.getBillId());
+        assertThat(extra.getAmount()).isEqualByComparingTo("1700");
+        assertThat(extra.getReceivedDate()).isEqualTo(LocalDateTime.of(2026, 12, 18, 15, 30, 12));
+    }
+}

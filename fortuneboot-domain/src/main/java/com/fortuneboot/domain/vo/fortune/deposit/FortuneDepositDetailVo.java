@@ -53,17 +53,29 @@ public class FortuneDepositDetailVo {
         private LocalDate periodStart;
         private LocalDate dueDate;
         private Integer days;
+        /** 计划利息（建单时的计划值，不随账单修改变化）。 */
         private BigDecimal interestAmount;
+        /** 派生利息流水金额（实际到账，未确认期为 null）。 */
+        private BigDecimal actualAmount;
         private BigDecimal principalAmount;
         private Integer status;
         private String statusDesc;
         private LocalDateTime confirmDate;
+        private Long interestBillId;
+        private Long principalBillId;
+        /** 派生流水到账账户名 / 交易时间 / 备注 / 附件名列表。 */
+        private String accountName;
+        private LocalDateTime tradeTime;
+        private String remark;
+        private List<String> fileNames;
     }
 
     @Data
     public static class ExtraVo {
         private Long extraId;
+        /** 派生收入流水金额（实际到账）。 */
         private BigDecimal amount;
+        private Long billId;
         private LocalDateTime receivedDate;
         private Long accountId;
         private String accountName;

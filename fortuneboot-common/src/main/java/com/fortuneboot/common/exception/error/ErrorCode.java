@@ -411,6 +411,8 @@ public enum ErrorCode implements ErrorCodeInterface {
         DEPOSIT_BILL_LOCKED(33011, "存单派生流水只能改金额、时间、备注与附件", "Business.DEPOSIT_BILL_LOCKED"),
 
         DEPOSIT_CONFIRM_TOO_EARLY(33013, "第 {} 期付息日还有 {} 天，付息日前 {} 天才可确认", "Business.DEPOSIT_CONFIRM_TOO_EARLY"),
+
+        DEPOSIT_PARAMS_LOCKED(33015, "已产生利息流水的存单只可改名称与备注", "Business.DEPOSIT_PARAMS_LOCKED"),
         ;
 
         private final int code;

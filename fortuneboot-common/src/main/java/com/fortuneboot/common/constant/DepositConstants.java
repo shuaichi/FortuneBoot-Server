@@ -69,6 +69,11 @@ public final class DepositConstants {
     public static final String BILL_TITLE_EARLY_WITHDRAW = "存单提前支取-%s";
     public static final String BILL_TITLE_REVERSE = "存单收益冲回-%s";
 
+    /** 标题前缀（本金类流水识别用，去掉模板的 %s 后段）。 */
+    public static final String BILL_TITLE_CREATE_PREFIX = "存单建单-";
+    public static final String BILL_TITLE_EARLY_WITHDRAW_PREFIX = "存单提前支取-";
+    public static final String BILL_TITLE_REVERSE_PREFIX = "存单收益冲回-";
+
     // ---------------------------- 提醒文案模板 ----------------------------
     // 注意：%s 是存单名（可能自带"存单"二字），模板里不能再写"存单"避免重复。
     public static final String REMINDER_INTEREST_TEXT = "%s本期利息 %s 元到了，点一下确认";

@@ -43,8 +43,14 @@ public class FortuneDepositMachineExportVo {
         private String dueDate;
         private Integer days;
         private String interestAmount;
+        /** 派生流水实际金额（两位小数字符串，未确认为空）。 */
+        private String actualAmount;
         private String principalAmount;
         private Integer status;
         private String statusName;
+        private String accountName;
+        private String tradeTime;
+        private String remark;
+        private java.util.List<String> fileNames;
     }
 }

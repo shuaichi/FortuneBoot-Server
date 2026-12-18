@@ -183,6 +183,150 @@ public class FortuneDepositService {
     }
 
     // =====================================================================
+    // 存单编辑（G-3）：档1干净单全字段重建；档2已有流水仅名称/备注
+    // =====================================================================
+    @Transactional(rollbackFor = Exception.class)
+    public FortuneDepositDetailVo modify(com.fortuneboot.domain.command.fortune.deposit.FortuneDepositModifyCommand command) {
+        FortuneDepositEntity deposit = loadDeposit(command.getBookId(), command.getDepositId());
+        if (!deposit.getStatus().equals(DepositStatusEnum.ACTIVE.getValue())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_PARAMS_LOCKED);
+        }
+        var installments = installmentRepo.listByDepositId(command.getDepositId());
+        boolean hasConfirmed = installments.stream()
+                .anyMatch(r -> r.getStatus().equals(DepositInstallmentStatusEnum.CONFIRMED.getValue()));
+        boolean clean = !hasConfirmed && extraRepo.listByDepositId(command.getDepositId()).isEmpty();
+        if (!clean) {
+            // 档2：只允许改名称与备注，其余字段变化一律 33015
+            // BigDecimal 用 compareTo 比较（DB 读出的 scale 与入参可能不同，equals 会误判）
+            boolean principalChanged = command.getPrincipal() == null
+                    || deposit.getPrincipal() == null
+                    || command.getPrincipal().compareTo(deposit.getPrincipal()) != 0;
+            boolean rateChanged = command.getAnnualRate() == null
+                    || deposit.getAnnualRate() == null
+                    || command.getAnnualRate().compareTo(deposit.getAnnualRate()) != 0;
+            boolean otherChanged = !java.util.Objects.equals(command.getBankAccountId(), deposit.getBankAccountId())
+                    || principalChanged || rateChanged
+                    || !java.util.Objects.equals(command.getStartDate(), deposit.getStartDate())
+                    || !java.util.Objects.equals(command.getTermMonths(), deposit.getTermMonths())
+                    || !java.util.Objects.equals(command.getInterestType(), deposit.getInterestType())
+                    || !java.util.Objects.equals(command.getPayFrequency(), deposit.getPayFrequency())
+                    || !java.util.Objects.equals(command.getPayDay(), deposit.getPayDay());
+            if (otherChanged) {
+                throw new ApiException(ErrorCode.Business.DEPOSIT_PARAMS_LOCKED);
+            }
+            deposit.setDepositName(command.getDepositName());
+            deposit.setRemark(command.getRemark());
+            depositRepo.updateById(deposit);
+            return detail(command.getBookId(), command.getDepositId());
+        }
+
+        // 档1：校验参数（同建单口径）
+        validateModifyParams(command);
+        FortuneBookModel book = bookFactory.loadById(command.getBookId());
+        FortuneBookEntity bookEntity = unwrapBook(book);
+        Long groupId = bookEntity.getGroupId();
+        String currency = bookEntity.getDefaultCurrency();
+        FortuneAccountModel bankAccount;
+        try {
+            bankAccount = loadBankAccount(command.getBankAccountId(), groupId);
+        } catch (ApiException ex) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BANK_ACCOUNT_INVALID, command.getBankAccountId());
+        }
+        String depositName = (command.getDepositName() == null || command.getDepositName().isBlank())
+                ? DepositConstants.DEFAULT_DEPOSIT_NAME_PREFIX + command.getStartDate()
+                : command.getDepositName();
+        DepositSchedulePlan plan = calculator.calculate(DepositScheduleCommand.builder()
+                .principal(command.getPrincipal()).annualRate(command.getAnnualRate())
+                .startDate(command.getStartDate()).termMonths(command.getTermMonths())
+                .interestType(command.getInterestType()).payFrequency(command.getPayFrequency())
+                .payDay(command.getPayDay()).build());
+
+        // 1) 撤销旧建单转账流水（回滚余额）
+        LambdaQueryWrapper<FortuneBillEntity> billWrapper = new LambdaQueryWrapper<>();
+        billWrapper.eq(FortuneBillEntity::getDepositId, command.getDepositId())
+                .eq(FortuneBillEntity::getBookId, command.getBookId())
+                .eq(FortuneBillEntity::getBillType, BillTypeEnum.TRANSFER.getValue());
+        for (FortuneBillEntity bill : fortuneBillRepo.list(billWrapper)) {
+            billService.remove(command.getBookId(), bill.getBillId());
+        }
+        // 2) 删除旧期次并重建
+        LambdaQueryWrapper<FortuneDepositInstallmentEntity> oldRows = new LambdaQueryWrapper<>();
+        oldRows.eq(FortuneDepositInstallmentEntity::getDepositId, command.getDepositId());
+        installmentRepo.remove(oldRows);
+        for (DepositScheduleInstallment item : plan.getInstallments()) {
+            FortuneDepositInstallmentEntity row = new FortuneDepositInstallmentEntity();
+            row.setDepositId(command.getDepositId());
+            row.setBookId(command.getBookId());
+            row.setSeq(item.getSeq());
+            row.setPeriodStart(item.getPeriodStart());
+            row.setDueDate(item.getDueDate());
+            row.setDays(item.getDays());
+            row.setInterestAmount(item.getInterestAmount());
+            row.setPrincipalAmount(item.getPrincipalAmount());
+            row.setStatus(DepositInstallmentStatusEnum.PENDING.getValue());
+            installmentRepo.save(row);
+        }
+        // 3) 同步存单账户名称/币种（余额由下面的建单转账流水驱动，不在这里直接改，避免重复加钱）
+        if (deposit.getAccountId() != null) {
+            FortuneAccountModel depositAccount = accountFactory.loadById(deposit.getAccountId());
+            depositAccount.setAccountName(depositName);
+            depositAccount.setCurrencyCode(currency);
+            depositAccount.updateById();
+        }
+        // 4) 重写存单主表（requestId 不变）
+        deposit.setDepositName(depositName);
+        deposit.setBankAccountId(command.getBankAccountId());
+        deposit.setPrincipal(command.getPrincipal());
+        deposit.setAnnualRate(command.getAnnualRate());
+        deposit.setStartDate(command.getStartDate());
+        deposit.setMaturityDate(plan.getMaturityDate());
+        deposit.setTermMonths(command.getTermMonths());
+        deposit.setInterestType(command.getInterestType());
+        deposit.setPayFrequency(command.getPayFrequency());
+        deposit.setPayDay(command.getPayDay());
+        deposit.setInstallmentCount(plan.getInstallments().size());
+        deposit.setTotalInterest(plan.getTotalInterest());
+        deposit.setCurrencyCode(currency);
+        deposit.setRemark(command.getRemark());
+        depositRepo.updateById(deposit);
+        // 5) 重建建单转账流水（新本金/起存日/账户）
+        createTransferBill(command.getBookId(), command.getBankAccountId(), deposit.getAccountId(),
+                command.getPrincipal(), command.getStartDate().atStartOfDay(),
+                String.format(DepositConstants.BILL_TITLE_CREATE, depositName), command.getDepositId());
+        // 存单账户余额以新本金为准（转账可能带利息/精度差，这里显式对齐）
+        if (deposit.getAccountId() != null) {
+            FortuneAccountModel depositAccount = accountFactory.loadById(deposit.getAccountId());
+            depositAccount.setBalance(command.getPrincipal());
+            depositAccount.updateById();
+        }
+        return detail(command.getBookId(), command.getDepositId());
+    }
+
+    private void validateModifyParams(
+            com.fortuneboot.domain.command.fortune.deposit.FortuneDepositModifyCommand command) {
+        if (command.getPrincipal() == null || command.getPrincipal().compareTo(BigDecimal.ZERO) <= 0
+                || command.getPrincipal().scale() > DepositConstants.AMOUNT_SCALE) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_PARAM_INVALID, "本金非法");
+        }
+        if (command.getAnnualRate() == null || command.getAnnualRate().compareTo(BigDecimal.ZERO) <= 0
+                || command.getAnnualRate().compareTo(new BigDecimal("100")) > 0) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_PARAM_INVALID, "年利率非法");
+        }
+        if (command.getTermMonths() == null || command.getTermMonths() < 1 || command.getTermMonths() > 360) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_PARAM_INVALID, "期限非法");
+        }
+        if (command.getInterestType() == null) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_PARAM_INVALID, "付息方式必填");
+        }
+        if (command.getInterestType().equals(DepositInterestTypeEnum.PERIODIC.getValue())) {
+            if (command.getPayFrequency() == null || command.getPayDay() == null
+                    || command.getPayDay() < 1 || command.getPayDay() > 31) {
+                throw new ApiException(ErrorCode.Business.DEPOSIT_PARAM_INVALID, "付息频率或付息日非法");
+            }
+        }
+    }
+
+    // =====================================================================
     // 派息计划预览（只读，不落库；与 add 共用同一计息内核）
     // =====================================================================
     /** 预览结果与建单后详情的期次逐字段一致：两者都走 calculator.calculate。 */
@@ -287,9 +431,14 @@ public class FortuneDepositService {
                                 .dueDate(iso(i.getDueDate()))
                                 .days(i.getDays())
                                 .interestAmount(money(i.getInterestAmount()))
+                                .actualAmount(i.getActualAmount() == null ? null : money(i.getActualAmount()))
                                 .principalAmount(money(i.getPrincipalAmount()))
                                 .status(i.getStatus())
                                 .statusName(i.getStatusDesc())
+                                .accountName(i.getAccountName())
+                                .tradeTime(i.getTradeTime() == null ? null : i.getTradeTime().toString())
+                                .remark(i.getRemark())
+                                .fileNames(i.getFileNames())
                                 .build())
                         .toList())
                 .build()).toList();
@@ -329,13 +478,28 @@ public class FortuneDepositService {
         List<FortuneDepositExtraEntity> extras = extraRepo.listByDepositId(depositId);
         LocalDate today = today();
 
+        // QG-1：一次批量取所有派生流水（防 N+1），实际金额/账户/时间/备注都从账单读
+        java.util.List<Long> billIds = new java.util.ArrayList<>();
+        for (var row : installments) {
+            if (row.getInterestBillId() != null) billIds.add(row.getInterestBillId());
+        }
+        for (var extra : extras) {
+            if (extra.getBillId() != null) billIds.add(extra.getBillId());
+        }
+        java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap =
+                billIds.isEmpty() ? java.util.Map.of()
+                        : fortuneBillRepo.listByIds(billIds).stream().collect(java.util.stream.Collectors.toMap(
+                                com.fortuneboot.domain.entity.fortune.FortuneBillEntity::getBillId, b -> b));
+
         BigDecimal receivedInterest = BigDecimal.ZERO;
         int remaining = 0;
         LocalDate nextDueDate = null;
         BigDecimal nextInterestAmount = null;
         for (FortuneDepositInstallmentEntity row : installments) {
             if (row.getStatus().equals(DepositInstallmentStatusEnum.CONFIRMED.getValue())) {
-                receivedInterest = receivedInterest.add(nvl(row.getInterestAmount()));
+                // 实际到账金额：优先派生账单金额，找不到回退计划值
+                receivedInterest = receivedInterest.add(actualAmountOf(billMap, row.getInterestBillId(),
+                        row.getInterestAmount()));
             } else if (row.getStatus().equals(DepositInstallmentStatusEnum.PENDING.getValue())) {
                 remaining++;
                 if (nextDueDate == null || row.getDueDate().isBefore(nextDueDate)) {
@@ -345,7 +509,7 @@ public class FortuneDepositService {
             }
         }
         for (FortuneDepositExtraEntity extra : extras) {
-            receivedInterest = receivedInterest.add(nvl(extra.getAmount()));
+            receivedInterest = receivedInterest.add(actualAmountOf(billMap, extra.getBillId(), extra.getAmount()));
         }
 
         boolean finished = !deposit.getStatus().equals(DepositStatusEnum.ACTIVE.getValue());
@@ -383,44 +547,84 @@ public class FortuneDepositService {
         vo.setMaturityPrincipal(maturityPrincipal);
         vo.setHeldDays(heldDays);
         vo.setRemainingDays(remainingDays);
-        vo.setInstallments(installments.stream().map(this::toInstallmentVo).toList());
-        vo.setExtras(extras.stream().map(this::toExtraVo).toList());
+        vo.setInstallments(installments.stream().map(r -> toInstallmentVo(r, billMap)).toList());
+        vo.setExtras(extras.stream().map(e -> toExtraVo(e, billMap)).toList());
         return vo;
     }
 
-    private FortuneDepositDetailVo.InstallmentVo toInstallmentVo(FortuneDepositInstallmentEntity row) {
+    /** 派生流水实际金额：账单存在取账单金额，否则回退原值。 */
+    private BigDecimal actualAmountOf(
+            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap,
+            Long billId, BigDecimal fallback) {
+        if (billId == null) return nvl(fallback);
+        var bill = billMap.get(billId);
+        return bill == null || bill.getAmount() == null ? nvl(fallback) : bill.getAmount();
+    }
+
+    private FortuneDepositDetailVo.InstallmentVo toInstallmentVo(FortuneDepositInstallmentEntity row,
+            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap) {
         FortuneDepositDetailVo.InstallmentVo vo = new FortuneDepositDetailVo.InstallmentVo();
         vo.setInstallmentId(row.getInstallmentId());
         vo.setSeq(row.getSeq());
         vo.setPeriodStart(row.getPeriodStart());
         vo.setDueDate(row.getDueDate());
         vo.setDays(row.getDays());
-        vo.setInterestAmount(row.getInterestAmount());
+        vo.setInterestAmount(row.getInterestAmount()); // 计划值（不变）
         vo.setPrincipalAmount(row.getPrincipalAmount());
         vo.setStatus(row.getStatus());
         vo.setStatusDesc(DepositInstallmentStatusEnum.getEnumByValue(row.getStatus()).getDescription());
         vo.setConfirmDate(row.getConfirmDate());
+        vo.setInterestBillId(row.getInterestBillId());
+        vo.setPrincipalBillId(row.getPrincipalBillId());
+        // 实际金额仅已确认期次有；未确认为 null（前端显示「-」）
+        if (row.getStatus().equals(DepositInstallmentStatusEnum.CONFIRMED.getValue())
+                && row.getInterestBillId() != null) {
+            vo.setActualAmount(actualAmountOf(billMap, row.getInterestBillId(), row.getInterestAmount()));
+            fillBillInfo(vo::setAccountName, vo::setTradeTime, vo::setRemark, vo::setFileNames,
+                    billMap.get(row.getInterestBillId()));
+        }
         return vo;
     }
 
-    private FortuneDepositDetailVo.ExtraVo toExtraVo(FortuneDepositExtraEntity row) {
+    /** 把派生流水的账户名/交易时间/备注/附件填给消费者（期次与额外利息共用）。 */
+    private void fillBillInfo(java.util.function.Consumer<String> accountName,
+            java.util.function.Consumer<LocalDateTime> tradeTime,
+            java.util.function.Consumer<String> remark,
+            java.util.function.Consumer<java.util.List<String>> fileNames,
+            com.fortuneboot.domain.entity.fortune.FortuneBillEntity bill) {
+        if (bill == null) return;
+        if (bill.getAccountId() != null) {
+            try {
+                accountName.accept(accountFactory.loadById(bill.getAccountId()).getAccountName());
+            } catch (ApiException ignored) {
+                // 账户已删除不影响展示
+            }
+        }
+        tradeTime.accept(bill.getTradeTime());
+        remark.accept(bill.getRemark());
+        fileNames.accept(fortuneFileRepo.getByBillId(bill.getBillId()).stream()
+                .map(com.fortuneboot.domain.entity.fortune.FortuneFileEntity::getOriginalName)
+                .toList());
+    }
+
+    private FortuneDepositDetailVo.ExtraVo toExtraVo(FortuneDepositExtraEntity row,
+            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap) {
         FortuneDepositDetailVo.ExtraVo vo = new FortuneDepositDetailVo.ExtraVo();
         vo.setExtraId(row.getExtraId());
-        vo.setAmount(row.getAmount());
+        vo.setBillId(row.getBillId());
+        var bill = row.getBillId() == null ? null : billMap.get(row.getBillId());
+        vo.setAmount(actualAmountOf(billMap, row.getBillId(), row.getAmount())); // 实际金额取账单
         vo.setReceivedDate(row.getReceivedDate());
         vo.setAccountId(row.getAccountId());
         vo.setRemark(row.getRemark());
-        if (row.getAccountId() != null) {
+        if (bill != null) {
+            fillBillInfo(vo::setAccountName, receivedDate -> {}, r -> {}, vo::setFileNames, bill);
+        } else if (row.getAccountId() != null) {
             try {
                 vo.setAccountName(accountFactory.loadById(row.getAccountId()).getAccountName());
             } catch (ApiException ignored) {
                 // 账户已删除不影响详情展示
             }
-        }
-        if (row.getBillId() != null) {
-            vo.setFileNames(fortuneFileRepo.getByBillId(row.getBillId()).stream()
-                    .map(com.fortuneboot.domain.entity.fortune.FortuneFileEntity::getOriginalName)
-                    .toList());
         }
         return vo;
     }
@@ -694,13 +898,26 @@ public class FortuneDepositService {
 
     private BigDecimal receivedInterestOf(Long depositId) {
         BigDecimal sum = BigDecimal.ZERO;
-        for (FortuneDepositInstallmentEntity row : installmentRepo.listByDepositId(depositId)) {
+        var rows = installmentRepo.listByDepositId(depositId);
+        var extras = extraRepo.listByDepositId(depositId);
+        // QG-1：批量取账单，已确认期次/额外利息按实际到账金额算
+        java.util.List<Long> billIds = new java.util.ArrayList<>();
+        for (var r : rows) {
+            if (r.getStatus().equals(DepositInstallmentStatusEnum.CONFIRMED.getValue())
+                    && r.getInterestBillId() != null) billIds.add(r.getInterestBillId());
+        }
+        for (var e : extras) if (e.getBillId() != null) billIds.add(e.getBillId());
+        java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneBillEntity> billMap =
+                billIds.isEmpty() ? java.util.Map.of()
+                        : fortuneBillRepo.listByIds(billIds).stream().collect(java.util.stream.Collectors.toMap(
+                                com.fortuneboot.domain.entity.fortune.FortuneBillEntity::getBillId, b -> b));
+        for (FortuneDepositInstallmentEntity row : rows) {
             if (row.getStatus().equals(DepositInstallmentStatusEnum.CONFIRMED.getValue())) {
-                sum = sum.add(nvl(row.getInterestAmount()));
+                sum = sum.add(actualAmountOf(billMap, row.getInterestBillId(), row.getInterestAmount()));
             }
         }
-        for (FortuneDepositExtraEntity extra : extraRepo.listByDepositId(depositId)) {
-            sum = sum.add(nvl(extra.getAmount()));
+        for (FortuneDepositExtraEntity extra : extras) {
+            sum = sum.add(actualAmountOf(billMap, extra.getBillId(), extra.getAmount()));
         }
         return sum.setScale(DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING);
     }

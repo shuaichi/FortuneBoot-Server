@@ -692,42 +692,27 @@ public class FortuneBillService {
     }
 
     /**
-     * C-2/C-3：按角色回填金额与时间到原存单。
-     * 只有期次利息单与额外利息单可改金额；本金类（末期本金/建单转账/提前支取/冲回）金额锁定。
+     * QG-1/C-3：派生流水改时间回填到原存单；金额不回填（实际金额从账单读，计划值保持不变）。
+     * 本金类（末期本金/建单转账/提前支取/冲回）金额仍锁定；时间一律回填。
      */
     private void backfillDepositBill(Long billId, BigDecimal newAmount, BigDecimal originalAmount,
                                      java.time.LocalDateTime newTradeTime) {
-        // 期次利息单
+        // 期次利息单：只回填确认时间；计划利息 interest_amount 保持建单值不动（QG-1）
         var interestRow = depositInstallmentRepo.listByBillId(billId);
         if (!interestRow.isEmpty()) {
-            var row = interestRow.get(0);
-            boolean amountChanged = newAmount != null && !Objects.equals(row.getInterestAmount(), newAmount);
-            if (amountChanged) {
-                row.setInterestAmount(newAmount);
-                depositInstallmentRepo.updateById(row);
-                // 重算 total_interest = Σ各期 interest_amount
-                var all = depositInstallmentRepo.listByDepositId(row.getDepositId());
-                BigDecimal total = all.stream().map(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getInterestAmount)
-                        .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
-                var dep = depositRepo.getById(row.getDepositId());
-                if (dep != null) {
-                    dep.setTotalInterest(total);
-                    depositRepo.updateById(dep);
-                }
+            if (interestRow.size() > 1) {
+                throw new IllegalStateException("派生利息单关联了多个期次，billId=" + billId);
             }
+            var row = interestRow.get(0);
             if (newTradeTime != null) {
                 row.setConfirmDate(newTradeTime);
                 depositInstallmentRepo.updateById(row);
             }
             return;
         }
-        // 额外利息单
+        // 额外利息单：只回填到账时间；金额以账单为准（QG-1）
         var extra = depositExtraRepo.getByBillId(billId);
         if (extra != null) {
-            if (newAmount != null && !Objects.equals(extra.getAmount(), newAmount)) {
-                extra.setAmount(newAmount);
-                depositExtraRepo.updateById(extra);
-            }
             if (newTradeTime != null) {
                 extra.setReceivedDate(newTradeTime);
                 depositExtraRepo.updateById(extra);
@@ -739,6 +724,9 @@ public class FortuneBillService {
                 || newAmount.compareTo(originalAmount) != 0);
         var principalRows = depositInstallmentRepo.listPrincipalByBillId(billId);
         if (!principalRows.isEmpty()) {
+            if (principalRows.size() > 1) {
+                throw new IllegalStateException("本金流水关联了多个期次，billId=" + billId);
+            }
             if (amountChanged) {
                 throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
             }
@@ -749,13 +737,14 @@ public class FortuneBillService {
             }
             return;
         }
-        // 建单转账 / 提前支取 / 收益冲回：按标题前缀识别，金额锁定
+        // 建单转账 / 提前支取 / 收益冲回：按标题前缀识别（前缀走常量，禁裸写）
         String title = "";
         var billOpt = fortuneBillRepo.getById(billId);
         if (billOpt != null) title = String.valueOf(billOpt.getTitle());
-        boolean principalByTitle = title.startsWith("存单建单-")
-                || title.startsWith("存单提前支取-")
-                || title.startsWith("存单收益冲回-");
+        boolean principalByTitle =
+                title.startsWith(com.fortuneboot.common.constant.DepositConstants.BILL_TITLE_CREATE_PREFIX)
+                        || title.startsWith(com.fortuneboot.common.constant.DepositConstants.BILL_TITLE_EARLY_WITHDRAW_PREFIX)
+                        || title.startsWith(com.fortuneboot.common.constant.DepositConstants.BILL_TITLE_REVERSE_PREFIX);
         if (principalByTitle && amountChanged) {
             throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
         }
