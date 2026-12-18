@@ -3,6 +3,8 @@ package com.fortuneboot.customize.async;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.extra.servlet.JakartaServletUtil;
 import cn.hutool.extra.spring.SpringUtil;
+import cn.hutool.http.useragent.UserAgent;
+import cn.hutool.http.useragent.UserAgentUtil;
 import com.fortuneboot.common.utils.ServletHolderUtil;
 import com.fortuneboot.common.utils.ip.IpRegionUtil;
 import com.fortuneboot.common.enums.common.LoginStatusEnum;
@@ -10,7 +12,6 @@ import com.fortuneboot.domain.entity.system.SysLoginInfoEntity;
 import com.fortuneboot.domain.entity.system.SysOperationLogEntity;
 import com.fortuneboot.repository.system.SysLoginInfoRepo;
 import com.fortuneboot.repository.system.SysOperationLogRepo;
-import eu.bitwalker.useragentutils.UserAgent;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -34,14 +35,14 @@ public class AsyncTaskFactory {
      */
     public static Runnable loginInfoTask(final String username, final LoginStatusEnum loginStatusEnum, final String message) {
         jakarta.servlet.http.HttpServletRequest request = ServletHolderUtil.getRequest();
-        final UserAgent userAgent = UserAgent.parseUserAgentString(
+        final UserAgent userAgent = UserAgentUtil.parse(
                 request != null ? request.getHeader("User-Agent") : "");
         final String browser = (userAgent != null && userAgent.getBrowser() != null)
-                ? userAgent.getBrowser().getName() : "";
+                ? userAgent.getBrowser().getName() : "Unknown";
         final String ip = request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1";
         final String address = IpRegionUtil.getBriefLocationByIp(ip);
-        final String os = (userAgent != null && userAgent.getOperatingSystem() != null)
-                ? userAgent.getOperatingSystem().getName() : "";
+        final String os = (userAgent != null && userAgent.getOs() != null)
+                ? userAgent.getOs().getName() : "Unknown";
 
         log.info("ip: {}, address: {}, username: {}, loginStatusEnum: {}, message: {}", ip, address, username,
             loginStatusEnum, message);

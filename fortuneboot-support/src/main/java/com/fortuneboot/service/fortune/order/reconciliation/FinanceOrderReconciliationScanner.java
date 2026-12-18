@@ -55,10 +55,9 @@ public class FinanceOrderReconciliationScanner {
 
     public FinanceOrderReconciliationScan scan(Long bookId) {
         FortuneBookEntity book = accessGuard.loadBook(bookId);
-        List<FortuneFinanceOrderEntity> orders = orderRepo.listByBookIdIncludeDeleted(bookId);
-        List<FortuneBillEntity> bills = billRepo.listByBookIdIncludeDeleted(bookId).stream()
-                .filter(bill -> !Boolean.TRUE.equals(bill.getDeleted()))
-                .toList();
+        // SQL 层直接下推过滤未删除单据与关联单据流水（deleted = 0 AND order_id IS NOT NULL），避免全量加载数万条普通日常账单导致内存暴涨
+        List<FortuneFinanceOrderEntity> orders = orderRepo.listActiveByBookId(bookId);
+        List<FortuneBillEntity> bills = billRepo.listActiveOrderBillsByBookId(bookId);
         Map<Long, List<FortuneBillEntity>> billsByOrder = bills.stream()
                 .filter(bill -> bill.getOrderId() != null)
                 .collect(Collectors.groupingBy(FortuneBillEntity::getOrderId, TreeMap::new, Collectors.toList()));

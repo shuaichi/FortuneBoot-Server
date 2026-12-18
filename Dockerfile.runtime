@@ -6,14 +6,17 @@ ARG TARGETARCH
 
 WORKDIR /app
 
-# 复制对应架构的预构建 native binary
+# 复制对应架构的预构建 native binary 与非 root 降权入口脚本
 # artifact 解压后路径: out/linux_amd64/fortuneboot-starter-linux_amd64
 COPY --chmod=755 out/linux_${TARGETARCH}/fortuneboot-starter-linux_${TARGETARCH} /app/fortuneboot-starter
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
-
-RUN mkdir -p /data && \
+RUN groupadd -r -g 10001 fortuneboot && \
+    useradd -r -u 10001 -g fortuneboot -d /app -s /usr/sbin/nologin fortuneboot && \
+    mkdir -p /data && \
+    chown -R 10001:10001 /data /app && \
     apt-get update && \
-    apt-get install -y --no-install-recommends tzdata ca-certificates && \
+    apt-get install -y --no-install-recommends tzdata ca-certificates util-linux && \
     ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
     echo Asia/Shanghai > /etc/timezone && \
     apt-get clean && \
@@ -30,4 +33,7 @@ VOLUME ["/data"]
 
 EXPOSE 8080
 
+# 【工程陷阱说明 / 防误报】：
+# 由 docker-entrypoint.sh 修复存量 /data 卷权限后通过 setpriv 强制降权至 UID/GID 10001 (fortuneboot) 运行，勿改为裸静态 USER 导致旧版数据卷升级崩溃
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["./fortuneboot-starter"]

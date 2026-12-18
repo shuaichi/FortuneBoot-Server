@@ -3,6 +3,7 @@ package com.fortuneboot.dao.fortune;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.fortuneboot.domain.entity.fortune.FortuneFileEntity;
 import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -19,7 +20,7 @@ public interface FortuneFileMapper extends BaseMapper<FortuneFileEntity> {
      *
      * @param ids
      */
-    void phyDeleteByIds(List<Long> ids);
+    void phyDeleteByIds(@Param("ids") List<Long> ids);
 
     /**
      * 根据账单id物理删除（避免加载 file_data BLOB）

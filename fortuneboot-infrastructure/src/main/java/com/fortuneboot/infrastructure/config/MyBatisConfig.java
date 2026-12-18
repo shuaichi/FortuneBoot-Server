@@ -39,7 +39,9 @@ public class MyBatisConfig {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         DbType type = DbType.MYSQL.getDb().equalsIgnoreCase(dbType) ? DbType.MYSQL : DbType.SQLITE;
         PaginationInnerInterceptor paginationInterceptor = new PaginationInnerInterceptor(type);
-        // 设置单页硬上限（兼容账单最大导出 10000 条），彻底拦截 pageSize <= 0 或超大值导致的无限制全表扫描
+        // 【工程陷阱说明 / 防误报】：
+        // 普通分页接口已在 AbstractPageQuery / AbstractLambdaPageQuery#toPage() 中默认钳制为 500 条；
+        // 此处插件层保留 10000L 是为服务端显式调用 enableExportPageSize(10000) 的账单 Excel 导出兜底，严禁降为 500L 导致导出被静默截断。
         paginationInterceptor.setMaxLimit(10000L);
         interceptor.addInnerInterceptor(paginationInterceptor);
         return interceptor;

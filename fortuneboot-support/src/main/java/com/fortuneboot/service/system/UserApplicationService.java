@@ -408,11 +408,17 @@ public class UserApplicationService {
 
     public void updateUserAvatar(UpdateUserAvatarCommand command) {
         UserModel userModel = userModelFactory.loadById(command.getUserId());
+        String previousAvatar = userModel.getAvatar();
 
         userModel.setAvatar(command.getAvatar());
         userModel.updateById();
 
         CacheCenter.userCache.delete(userModel.getUserId());
+        if (!Objects.equals(previousAvatar, command.getAvatar())) {
+            com.fortuneboot.common.utils.file.FileUploadUtils.deleteUploadedFileSafely(
+                    com.fortuneboot.common.constant.Constants.UploadSubDir.AVATAR_PATH,
+                    previousAvatar);
+        }
     }
 
     public List<RoleDTO> getAllowRegisterRoles() {

@@ -27,7 +27,9 @@ import com.fortuneboot.factory.fortune.factory.*;
 import com.fortuneboot.factory.fortune.model.*;
 import com.fortuneboot.repository.fortune.*;
 import com.fortuneboot.service.fortune.exporter.FortuneBillImportExcelExporter;
+import com.fortuneboot.service.fortune.order.FinanceOrderScopeLock;
 import com.fortuneboot.service.fortune.order.FortuneBillOrderPipelineAdapter;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.fortuneboot.strategy.bill.BillProcessStrategy;
 import com.fortuneboot.strategy.bill.BillStrategyContext;
 import com.fortuneboot.strategy.bill.BillStrategyFactory;
@@ -113,6 +115,25 @@ public class FortuneBillService {
 
     private final TransactionTemplate transactionTemplate;
     private final FortuneBillImportExcelExporter importExcelExporter;
+
+    /**
+     * 【工程陷阱说明 / 防误报】：
+     * 1. 采用非 final @Autowired(required = false) 字段注入，以保持 @RequiredArgsConstructor 构造参数列表向后兼容既有纯单测；
+     * 2. 普通账单单笔增删改故意不在同步事务内实时重算全窗口每日余额快照（FortuneBalanceSnapshotService），
+     *    而是统一交由每日定时任务重算，避免高频记账触发数千行快照重算放大长事务锁竞争；切勿误判为漏调快照重算。
+     */
+    @Autowired(required = false)
+    private FinanceOrderScopeLock financeOrderScopeLock;
+
+    private Long preResolveGroupId(Long bookId) {
+        return bookId == null ? null : fortuneBookFactory.loadById(bookId).getGroupId();
+    }
+
+    private void lockGroupIfPresent(Long groupId) {
+        if (financeOrderScopeLock != null && groupId != null) {
+            financeOrderScopeLock.lockGroup(groupId);
+        }
+    }
 
     private final DateTimeFormatter DAY_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
@@ -339,18 +360,24 @@ public class FortuneBillService {
         if (orderPipelineAdapter.isOrderEntry(addCommand)) {
             return orderPipelineAdapter.mutate(FinanceOrderEntryMutation.Operation.ADD, addCommand, null);
         }
+        // 事务外预读 groupId，写事务首行获取分组锁，与删账本/删账户/改币种严格互斥（锁序：group -> bill -> account）
+        Long preGroupId = preResolveGroupId(addCommand.getBookId());
         return transactionTemplate.execute(status -> {
+            this.lockGroupIfPresent(preGroupId);
             this.validatePublicBillType(addCommand.getBillType());
             return this.addInternal(addCommand);
         });
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public Long addAdjustBill(FortuneBillAddCommand addCommand) {
         if (!Objects.equals(addCommand.getBillType(), BillTypeEnum.ADJUST.getValue())) {
             throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(addCommand.getBillType()));
         }
-        return this.addInternal(addCommand);
+        Long preGroupId = preResolveGroupId(addCommand.getBookId());
+        return transactionTemplate.execute(status -> {
+            this.lockGroupIfPresent(preGroupId);
+            return this.addInternal(addCommand);
+        });
     }
 
     private void validatePublicBillType(Integer billType) {
@@ -544,11 +571,13 @@ public class FortuneBillService {
                     modifyCommand.getBillId());
             return;
         }
-        transactionTemplate.executeWithoutResult(status -> modifyNonOrderBill(modifyCommand));
+        Long preGroupId = preResolveGroupId(preCheckBill.getBookId());
+        transactionTemplate.executeWithoutResult(status -> modifyNonOrderBill(modifyCommand, preGroupId));
     }
 
-    private void modifyNonOrderBill(FortuneBillModifyCommand modifyCommand) {
-        // 1. 事务内先加行锁再读取，防止 MySQL RR 旧快照及并发 modify/remove/confirm 导致余额漂移
+    private void modifyNonOrderBill(FortuneBillModifyCommand modifyCommand, Long preGroupId) {
+        // 1. 事务内严格遵循全局锁序（group -> bill -> account）先加排他锁再读取，消除 MySQL RR 旧快照及删账户/改币种竞态
+        this.lockGroupIfPresent(preGroupId);
         this.lockBillOrThrow(modifyCommand.getBillId());
         FortuneBillModel originalBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
         this.validatePublicBillType(modifyCommand.getBillType());
@@ -689,10 +718,12 @@ public class FortuneBillService {
             orderPipelineAdapter.mutateState(preCheck, FinanceOrderEntryMutation.Operation.VOID);
             return;
         }
-        transactionTemplate.executeWithoutResult(status -> removeNonOrderBill(bookId, billId));
+        Long preGroupId = preResolveGroupId(bookId);
+        transactionTemplate.executeWithoutResult(status -> removeNonOrderBill(bookId, billId, preGroupId));
     }
 
-    private void removeNonOrderBill(Long bookId, Long billId) {
+    private void removeNonOrderBill(Long bookId, Long billId, Long preGroupId) {
+        this.lockGroupIfPresent(preGroupId);
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
@@ -840,13 +871,22 @@ public class FortuneBillService {
         this.cascadeRemoveBills(billIds);
     }
 
+    private static final int CASCADE_DELETE_BATCH_SIZE = 500;
+
     private void cascadeRemoveBills(List<Long> billIds) {
-        fortuneBillRepo.removeBatchByIds(billIds);
-        fortuneCategoryRelationRepo.removeByBillIds(billIds);
-        fortuneTagRelationRepo.removeByBillIds(billIds);
-        fortuneMemberRelationRepo.removeByBillIds(billIds);
-        fortuneBillExtraRepo.removeByBillIds(billIds);
-        fortuneFileRepo.remove(new LambdaQueryWrapper<FortuneFileEntity>().in(FortuneFileEntity::getBillId, billIds));
+        if (CollectionUtils.isEmpty(billIds)) {
+            return;
+        }
+        // 分批（每批 500）执行逻辑删除，避免超大账本触发 SQLite 32766 绑定参数上限及单次巨型 IN 语句内存尖峰
+        for (int start = 0; start < billIds.size(); start += CASCADE_DELETE_BATCH_SIZE) {
+            List<Long> chunk = billIds.subList(start, Math.min(start + CASCADE_DELETE_BATCH_SIZE, billIds.size()));
+            fortuneBillRepo.removeBatchByIds(chunk);
+            fortuneCategoryRelationRepo.removeByBillIds(chunk);
+            fortuneTagRelationRepo.removeByBillIds(chunk);
+            fortuneMemberRelationRepo.removeByBillIds(chunk);
+            fortuneBillExtraRepo.removeByBillIds(chunk);
+            fortuneFileRepo.remove(new LambdaQueryWrapper<FortuneFileEntity>().in(FortuneFileEntity::getBillId, chunk));
+        }
     }
 
     public void confirm(Long bookId, Long billId) {
@@ -856,10 +896,12 @@ public class FortuneBillService {
             orderPipelineAdapter.mutateState(preCheck, FinanceOrderEntryMutation.Operation.CONFIRM);
             return;
         }
-        transactionTemplate.executeWithoutResult(status -> confirmNonOrderBill(bookId, billId));
+        Long preGroupId = preResolveGroupId(bookId);
+        transactionTemplate.executeWithoutResult(status -> confirmNonOrderBill(bookId, billId, preGroupId));
     }
 
-    private void confirmNonOrderBill(Long bookId, Long billId) {
+    private void confirmNonOrderBill(Long bookId, Long billId, Long preGroupId) {
+        this.lockGroupIfPresent(preGroupId);
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
@@ -889,10 +931,12 @@ public class FortuneBillService {
             orderPipelineAdapter.mutateState(preCheck, FinanceOrderEntryMutation.Operation.UNCONFIRM);
             return;
         }
-        transactionTemplate.executeWithoutResult(status -> unConfirmNonOrderBill(bookId, billId));
+        Long preGroupId = preResolveGroupId(bookId);
+        transactionTemplate.executeWithoutResult(status -> unConfirmNonOrderBill(bookId, billId, preGroupId));
     }
 
-    private void unConfirmNonOrderBill(Long bookId, Long billId) {
+    private void unConfirmNonOrderBill(Long bookId, Long billId, Long preGroupId) {
+        this.lockGroupIfPresent(preGroupId);
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);

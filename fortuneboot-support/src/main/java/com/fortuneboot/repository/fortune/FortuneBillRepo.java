@@ -125,6 +125,8 @@ public interface FortuneBillRepo extends IService<FortuneBillEntity> {
      */
     List<FortuneBillEntity> listByBookIdIncludeDeleted(Long bookId);
 
+    List<FortuneBillEntity> listActiveOrderBillsByBookId(Long bookId);
+
     /**
      * 判断账户是否被任意历史流水引用（含逻辑删除与作废）。
      */

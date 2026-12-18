@@ -48,7 +48,9 @@ public class FinanceOrderReconciliationService {
                 continue;
             }
             try {
-                transactionTemplate.executeWithoutResult(status -> safeBackfillService.backfill(orderScan));
+                // 事务外预解析 groupId，确保进入 transactionTemplate 后首条 SQL 为 lockGroup
+                Long preGroupId = safeBackfillService.resolveGroupIdBeforeTransaction(orderScan);
+                transactionTemplate.executeWithoutResult(status -> safeBackfillService.backfill(orderScan, preGroupId));
                 backfilledCount++;
             } catch (RuntimeException exception) {
                 failedCount++;

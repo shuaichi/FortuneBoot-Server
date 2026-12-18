@@ -1,5 +1,9 @@
 package com.fortuneboot.service.fortune;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fortuneboot.common.constant.Constants;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.entity.fortune.FortuneFileEntity;
 import com.fortuneboot.factory.fortune.factory.FortuneFileFactory;
 import com.fortuneboot.factory.fortune.model.FortuneFileModel;
@@ -12,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * @author zhangchi118
@@ -24,6 +29,16 @@ public class FortuneFileService {
 
     private final FortuneFileRepo fortuneFileRepo;
 
+    /**
+     * 单个账单或归物条目允许挂载的最大附件数量（保护 BLOB 持久化与列表内联 Base64 响应内存边界）
+     */
+    public static final int MAX_FILES_PER_OWNER = 10;
+
+    /**
+     * 单次批量上传附件总字节上限（20MB）
+     */
+    public static final long MAX_BATCH_TOTAL_BYTES = 20 * Constants.MB;
+
     private final FortuneFileFactory fortuneFileFactory;
 
     @Transactional(rollbackFor = Exception.class)
@@ -31,7 +46,14 @@ public class FortuneFileService {
         if (CollectionUtils.isEmpty(fileList)) {
             return;
         }
-        List<FortuneFileModel> modelList = fortuneFileFactory.createByMultipartFileList(billId, fileList);
+        List<MultipartFile> nonNullFiles = fileList.stream().filter(Objects::nonNull).toList();
+        if (nonNullFiles.isEmpty()) {
+            return;
+        }
+        long existingCount = billId == null ? 0L : fortuneFileRepo.count(
+                new LambdaQueryWrapper<FortuneFileEntity>().eq(FortuneFileEntity::getBillId, billId));
+        validateAttachmentQuota(existingCount, nonNullFiles);
+        List<FortuneFileModel> modelList = fortuneFileFactory.createByMultipartFileList(billId, nonNullFiles);
         if (modelList.isEmpty()) {
             return;
         }
@@ -47,7 +69,14 @@ public class FortuneFileService {
         if (CollectionUtils.isEmpty(fileList)) {
             return;
         }
-        List<FortuneFileModel> modelList = fortuneFileFactory.createByGoodsKeeperMultipartFileList(goodsKeeperId, fileList);
+        List<MultipartFile> nonNullFiles = fileList.stream().filter(Objects::nonNull).toList();
+        if (nonNullFiles.isEmpty()) {
+            return;
+        }
+        long existingCount = goodsKeeperId == null ? 0L : fortuneFileRepo.count(
+                new LambdaQueryWrapper<FortuneFileEntity>().eq(FortuneFileEntity::getGoodsKeeperId, goodsKeeperId));
+        validateAttachmentQuota(existingCount, nonNullFiles);
+        List<FortuneFileModel> modelList = fortuneFileFactory.createByGoodsKeeperMultipartFileList(goodsKeeperId, nonNullFiles);
         if (modelList.isEmpty()) {
             return;
         }
@@ -70,6 +99,21 @@ public class FortuneFileService {
      */
     public void phyRemoveByGoodsKeeperId(Long goodsKeeperId) {
         fortuneFileRepo.phyRemoveByGoodsKeeperId(goodsKeeperId);
+    }
+
+    private void validateAttachmentQuota(long existingCount, List<MultipartFile> incomingFiles) {
+        if (existingCount + incomingFiles.size() > MAX_FILES_PER_OWNER) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "单个账单或归物最多允许上传 " + MAX_FILES_PER_OWNER + " 个附件");
+        }
+        long batchBytes = 0L;
+        for (MultipartFile file : incomingFiles) {
+            batchBytes += Math.max(file.getSize(), 0L);
+            if (batchBytes > MAX_BATCH_TOTAL_BYTES) {
+                throw new ApiException(ErrorCode.Business.UPLOAD_FILE_SIZE_EXCEED_MAX_SIZE,
+                        MAX_BATCH_TOTAL_BYTES / Constants.MB);
+            }
+        }
     }
 
 }

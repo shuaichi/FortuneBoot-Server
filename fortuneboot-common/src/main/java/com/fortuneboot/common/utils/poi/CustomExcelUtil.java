@@ -157,6 +157,8 @@ public class CustomExcelUtil {
                     reader.addHeaderAlias(simpleHeaderName, field.getName());
                     String legacyHeaderName = annotation.name().replace("/true/false/1/0", "");
                     reader.addHeaderAlias(legacyHeaderName, field.getName());
+                    String legacyExtraHeaderName = legacyHeaderName.replace("；非转账分类必填", "");
+                    reader.addHeaderAlias(legacyExtraHeaderName, field.getName());
                 }
             }
 

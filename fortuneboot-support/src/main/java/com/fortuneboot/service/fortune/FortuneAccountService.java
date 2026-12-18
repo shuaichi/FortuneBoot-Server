@@ -126,9 +126,11 @@ public class FortuneAccountService {
     public void modify(FortuneAccountModifyCommand modifyCommand) {
         modifyCommand.setCurrencyCode(
                 FortuneCurrencyValidator.normalizeAndValidate(modifyCommand.getCurrencyCode(), applicationScopeBo));
+        // 【工程陷阱说明 / 防误报】：必须在事务内第一条普通 SELECT（loadById）之前先执行 lockGroupScope（UPDATE 行锁），
+        // 避免 MySQL REPEATABLE READ 在加锁前生成陈旧 MVCC ReadView，导致后续 existAnyAccountReferenceIncludeDeleted 漏判并发新提交账单。
+        financeOrderReferenceGuard.lockGroupScope(modifyCommand.getGroupId());
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(modifyCommand.getAccountId());
         fortuneAccountModel.checkGroupId(modifyCommand.getGroupId());
-        financeOrderReferenceGuard.lockGroupScope(fortuneAccountModel.getGroupId());
         if (StringUtils.isNotBlank(modifyCommand.getCurrencyCode())
                 && !StringUtils.equalsIgnoreCase(fortuneAccountModel.getCurrencyCode(), modifyCommand.getCurrencyCode())
                 && Boolean.TRUE.equals(fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(modifyCommand.getAccountId()))) {
@@ -179,9 +181,10 @@ public class FortuneAccountService {
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long groupId, Long accountId) {
+        // 事务首条 SQL 先锁分组，避免 MySQL REPEATABLE READ 下加锁前普通 SELECT 冻结陈旧 ReadView
+        financeOrderReferenceGuard.lockGroupScope(groupId);
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
         fortuneAccountModel.checkGroupId(groupId);
-        financeOrderReferenceGuard.lockGroupScope(groupId);
         Boolean exist = fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(accountId);
         if (exist) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, fortuneAccountModel.getAccountName());

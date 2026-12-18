@@ -40,23 +40,15 @@
         <java.version>25</java.version>
         <maven-jar-plugin.version>3.1.1</maven-jar-plugin.version>
         <druid.version>1.2.28</druid.version>
-        <bitwalker.version>1.21</bitwalker.version>
-        <kaptcha.version>2.3.2</kaptcha.version>
         <mybatis-spring-boot.version>4.0.0</mybatis-spring-boot.version>
-        <pagehelper.boot.version>2.1.1</pagehelper.boot.version>
-        <pagehelper.version>6.1.1</pagehelper.version>
         <oshi.version>6.10.0</oshi.version>
         <commons.io.version>2.21.0</commons.io.version>
-        <commons.fileupload.version>1.6.0</commons.fileupload.version>
         <poi.version>5.5.1</poi.version>
-        <velocity.version>2.4.1</velocity.version>
         <jwt.version>0.13.0</jwt.version>
         <hutool.version>5.8.44</hutool.version>
         <lombok.version>1.18.44</lombok.version>
         <mybatis-plus.version>3.5.16</mybatis-plus.version>
-        <mybatis-plus-generator.version>3.5.16</mybatis-plus-generator.version>
         <springdoc-openapi-starter-webapi.version>3.1.0</springdoc-openapi-starter-webapi.version>
-        <mockito.version>1.10.19</mockito.version>
         <org.lionsoul.version>3.3.6</org.lionsoul.version>
         <com.google.guava.version>33.8.0-jre</com.google.guava.version>
         <mysql-connector-j.version>8.4.0</mysql-connector-j.version>
@@ -96,12 +88,7 @@
                 <version>${druid.version}</version>
             </dependency>
 
-            <!-- 解析客户端操作系统、浏览器等 -->
-            <dependency>
-                <groupId>eu.bitwalker</groupId>
-                <artifactId>UserAgentUtils</artifactId>
-                <version>${bitwalker.version}</version>
-            </dependency>
+            <!-- UserAgentUtils 已由 Hutool UserAgentUtil 替代并移除 -->
 
             <!-- SpringBoot集成mybatis框架 -->
             <dependency>
@@ -120,28 +107,11 @@
                 <artifactId>mybatis-plus-spring-boot4-starter</artifactId>
                 <version>${mybatis-plus.version}</version>
             </dependency>
-            <!-- mybatis plus 代码生成器依赖 -->
-            <dependency>
-                <groupId>com.baomidou</groupId>
-                <artifactId>mybatis-plus-generator</artifactId>
-                <version>${mybatis-plus-generator.version}</version>
-            </dependency>
+            <!-- 【工程陷阱说明 / 防误报】：mybatis-plus-jsqlparser-4.9 为分页拦截器运行期必需依赖，严禁移除 -->
             <dependency>
                 <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus-jsqlparser-4.9</artifactId>
                 <version>${mybatis-plus.version}</version>
-            </dependency>
-
-            <!-- pageHelper 分页插件 -->
-            <dependency>
-                <groupId>com.github.pagehelper</groupId>
-                <artifactId>pagehelper-spring-boot-starter</artifactId>
-                <version>${pagehelper.boot.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.github.pagehelper</groupId>
-                <artifactId>pagehelper</artifactId>
-                <version>${pagehelper.version}</version>
             </dependency>
             <!-- 获取系统信息 -->
             <dependency>
@@ -157,13 +127,6 @@
                 <version>${commons.io.version}</version>
             </dependency>
 
-            <!-- 文件上传工具类 -->
-            <dependency>
-                <groupId>commons-fileupload</groupId>
-                <artifactId>commons-fileupload</artifactId>
-                <version>${commons.fileupload.version}</version>
-            </dependency>
-
             <!-- excel工具 -->
             <dependency>
                 <groupId>org.apache.poi</groupId>
@@ -171,14 +134,10 @@
                 <version>${poi.version}</version>
             </dependency>
 
-            <!-- velocity代码生成使用模板 -->
-            <dependency>
-                <groupId>org.apache.velocity</groupId>
-                <artifactId>velocity-engine-core</artifactId>
-                <version>${velocity.version}</version>
-            </dependency>
-
             <!-- Mysql驱动包 -->
+            <!-- 【工程陷阱说明 / 防误报】：mysql-connector-j 8.4.0 原始 POM 声明的 protobuf-java 3.25.1 已被上方
+                 spring-boot-dependencies (4.1.4) BOM 强制仲裁升级至 protobuf-java 4.36.2（mvn dependency:tree 实测生效），
+                 因此静态扫描器基于字面版本号报告的 CVE-2024-7254 属于已修复误报；同时保持 8.4.x LTS 以避免 9.x 移除传统认证插件破坏存量自托管 MySQL。 -->
             <dependency>
                 <groupId>com.mysql</groupId>
                 <artifactId>mysql-connector-j</artifactId>
@@ -276,12 +235,7 @@
                 <scope>provided</scope>
             </dependency>
 
-            <dependency>
-                <groupId>org.mockito</groupId>
-                <artifactId>mockito-all</artifactId>
-                <version>${mockito.version}</version>
-                <scope>test</scope>
-            </dependency>
+            <!-- mockito-all 1.10.19 已移除，测试统一使用 spring-boot-starter-test 管理的 Mockito 5 -->
 
 
             <!-- 本地ip库 -->

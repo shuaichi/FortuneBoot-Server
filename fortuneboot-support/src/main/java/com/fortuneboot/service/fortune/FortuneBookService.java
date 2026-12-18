@@ -33,6 +33,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.function.Function;
@@ -77,6 +78,7 @@ public class FortuneBookService {
     private final FortuneAccountRepo fortuneAccountRepo;
 
     private final FinanceOrderReferenceGuard financeOrderReferenceGuard;
+    private final TransactionTemplate transactionTemplate;
 
     private final FortuneMemberRepo fortuneMemberRepo;
 
@@ -264,9 +266,10 @@ public class FortuneBookService {
     public void modify(FortuneBookModifyCommand bookModifyCommand) {
         bookModifyCommand.setDefaultCurrency(
                 FortuneCurrencyValidator.normalizeAndValidate(bookModifyCommand.getDefaultCurrency(), applicationScopeBo));
+        // 事务首条 SQL 先锁分组，避免 MySQL REPEATABLE READ 提前生成旧 ReadView 导致漏判并发新增账单/单据
+        financeOrderReferenceGuard.lockGroupScope(bookModifyCommand.getGroupId());
         FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookModifyCommand.getBookId());
         fortuneBookModel.checkGroupId(bookModifyCommand.getGroupId());
-        financeOrderReferenceGuard.lockGroupScope(fortuneBookModel.getGroupId());
         if (StringUtils.isNotBlank(bookModifyCommand.getDefaultCurrency())
                 && !StringUtils.equalsIgnoreCase(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
             financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookModifyCommand.getBookId());
@@ -303,22 +306,26 @@ public class FortuneBookService {
         }
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId) {
-        FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
-        fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
-        financeOrderReferenceGuard.lockGroupScope(fortuneBookModel.getGroupId());
-        financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookId);
-        // 先删除并回滚账单余额（需在删除账本前完成，以便回滚上下文加载账本）
-        fortuneBillService.removeByBookId(bookId);
-        fortuneBookModel.deleteById();
-        fortuneTagRepo.removeByBookId(bookId);
-        fortuneCategoryRepo.removeByBookId(bookId);
-        fortunePayeeRepo.removeByBookId(bookId);
-        fortuneMemberRepo.removeByBookId(bookId);
-        removeGoodsKeepersAndAttachmentsByBookIds(List.of(bookId));
-        fortuneRecurringBillService.removeByBookIds(List.of(bookId));
-        log.info("[账本管理] 账本及关联档案已完整删除, groupId={}, bookId={}", fortuneBookModel.getGroupId(), bookId);
+        // 【工程陷阱说明 / 防误报】：事务外预读 groupId，进入写事务后首条 SQL 即执行 lockGroupScope，避免 MySQL RR 陈旧快照读
+        Long preGroupId = fortuneBookFactory.loadById(bookId).getGroupId();
+        transactionTemplate.executeWithoutResult(status -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+            fortuneBookModel.checkGroupId(preGroupId);
+            fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
+            financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookId);
+            // 先删除并回滚账单余额（需在删除账本前完成，以便回滚上下文加载账本）
+            fortuneBillService.removeByBookId(bookId);
+            fortuneBookModel.deleteById();
+            fortuneTagRepo.removeByBookId(bookId);
+            fortuneCategoryRepo.removeByBookId(bookId);
+            fortunePayeeRepo.removeByBookId(bookId);
+            fortuneMemberRepo.removeByBookId(bookId);
+            removeGoodsKeepersAndAttachmentsByBookIds(List.of(bookId));
+            fortuneRecurringBillService.removeByBookIds(List.of(bookId));
+            log.info("[账本管理] 账本及关联档案已完整删除, groupId={}, bookId={}", fortuneBookModel.getGroupId(), bookId);
+        });
     }
 
     private void removeGoodsKeepersAndAttachmentsByBookIds(List<Long> bookIds) {

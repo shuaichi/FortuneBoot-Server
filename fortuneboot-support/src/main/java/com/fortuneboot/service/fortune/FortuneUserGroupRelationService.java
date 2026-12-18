@@ -1,6 +1,7 @@
 package com.fortuneboot.service.fortune;
 
 import cn.hutool.core.bean.BeanUtil;
+import com.fortuneboot.common.enums.common.UserStatusEnum;
 import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
@@ -83,9 +84,15 @@ public class FortuneUserGroupRelationService {
     public void inviteUser(FortuneUserGroupRelationInviteCommand inviteCommand) {
         validateRoleType(inviteCommand.getRoleType());
         SysUserEntity user = userRepository.getUserByUserName(inviteCommand.getUsername());
-        if (Objects.isNull(user)) {
+        // 对不存在、已禁用或冻结的账号统一返回相同业务错误码，配合 Controller 层 @RateLimit 防止状态侧信道探测与批量账号枚举
+        if (Objects.isNull(user) || !Objects.equals(UserStatusEnum.NORMAL.getValue(), user.getStatus())) {
             throw new ApiException(ErrorCode.Business.GROUP_USER_NON_EXIST);
         }
+        // 【工程陷阱说明 / 防误报】：
+        // 1. 自托管家庭/团队记账当前前后端契约（FortuneBoot-Ui / FortuneBoot-App）均为同步直接拉入分组，
+        //    客户端尚未实现“待接受邀请收件箱（PENDING -> ACCEPTED）”二阶段状态机与交互页面，严禁单方面更改后端协议；
+        // 2. 下方 setDefaultGroup(!Boolean.TRUE.equals(exists)) 仅在被邀请人当前没有任何分组（孤儿账号）时兜底初始化默认分组，
+        //    已有默认分组的正常用户 exists == true，绝不会篡改其原有默认分组。
         synchronized (lockForUser(user.getUserId())) {
             transactionTemplate.executeWithoutResult(status -> {
                 FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();

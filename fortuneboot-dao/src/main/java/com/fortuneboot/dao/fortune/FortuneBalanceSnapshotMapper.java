@@ -28,8 +28,16 @@ public interface FortuneBalanceSnapshotMapper extends BaseMapper<FortuneBalanceS
             <script>
             DELETE FROM fortune_balance_snapshot
             WHERE snapshot_date BETWEEN #{startDate} AND #{endDate}
-              AND account_id IN
-              <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+              AND
+              <choose>
+                <when test="accountIds != null and !accountIds.isEmpty()">
+                  account_id IN
+                  <foreach collection="accountIds" item="accountId" open="(" separator="," close=")">#{accountId}</foreach>
+                </when>
+                <otherwise>
+                  1 = 0
+                </otherwise>
+              </choose>
             </script>
             """)
     void deleteByAccountIdsAndDateBetween(@Param("accountIds") List<Long> accountIds,

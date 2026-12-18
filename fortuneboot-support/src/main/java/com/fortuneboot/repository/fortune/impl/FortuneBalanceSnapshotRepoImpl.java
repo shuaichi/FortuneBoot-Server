@@ -37,6 +37,9 @@ public class FortuneBalanceSnapshotRepoImpl
 
     @Override
     public void removeByAccountIdsAndDateBetween(List<Long> accountIds, LocalDate startDate, LocalDate endDate) {
+        if (accountIds == null || accountIds.isEmpty()) {
+            return;
+        }
         fortuneBalanceSnapshotMapper.deleteByAccountIdsAndDateBetween(accountIds, startDate, endDate);
     }
 

@@ -29,7 +29,13 @@ import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.common.enums.common.ConfigKeyEnum;
 import com.fortuneboot.common.enums.common.LoginStatusEnum;
 import com.fortuneboot.domain.entity.system.SysUserEntity;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import lombok.RequiredArgsConstructor;
+
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -55,7 +61,18 @@ public class LoginService {
 
     private final GuavaCacheService guavaCache;
 
+    public static final int MAX_LOGIN_FAILURES = 5;
+    public static final long LOCKOUT_DURATION_MINUTES = 15L;
+
     private final AuthenticationManager authenticationManager;
+
+    /**
+     * 基于用户名的连续密码错误临时锁定缓存（弥补单 IP 限流在代理轮换或关闭验证码场景下的爆破缺口）
+     */
+    private final Cache<String, AtomicInteger> loginFailureCache = CacheBuilder.newBuilder()
+            .maximumSize(10_000)
+            .expireAfterWrite(LOCKOUT_DURATION_MINUTES, TimeUnit.MINUTES)
+            .build();
 
     /**
      * 登录验证
@@ -64,6 +81,9 @@ public class LoginService {
      * @return 结果
      */
     public String login(LoginCommand loginCommand) {
+        String normalizedUsername = normalizeUsername(loginCommand.getUsername());
+        checkAccountNotLocked(loginCommand.getUsername(), normalizedUsername);
+
         // 验证码开关
         if (isCaptchaOn()) {
             validateCaptcha(loginCommand.getUsername(), loginCommand.getCaptchaCode(), loginCommand.getCaptchaCodeKey());
@@ -76,8 +96,13 @@ public class LoginService {
             authentication = authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(
                 loginCommand.getUsername(), decryptPassword));
         } catch (BadCredentialsException e) {
+            int failures = recordLoginFailure(normalizedUsername);
             ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL,
                 MessageUtils.message("Business.LOGIN_WRONG_USER_PASSWORD")));
+            if (failures >= MAX_LOGIN_FAILURES) {
+                log.warn("[认证安全] 账号连续密码错误达 {} 次，已触发 {} 分钟临时锁定, username={}",
+                        failures, LOCKOUT_DURATION_MINUTES, loginCommand.getUsername());
+            }
             throw new ApiException(e, ErrorCode.Business.LOGIN_WRONG_USER_PASSWORD);
         } catch (AuthenticationException e) {
             ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, e.getMessage()));
@@ -89,6 +114,7 @@ public class LoginService {
         if (authentication == null || !(authentication.getPrincipal() instanceof SystemLoginUser loginUser)) {
             throw new ApiException(Business.LOGIN_ERROR, "认证主体无效");
         }
+        clearLoginFailures(loginCommand.getUsername());
         // 把当前登录用户 放入上下文中
         SecurityContextHolder.getContext().setAuthentication(authentication);
         recordLoginInfo(loginUser);
@@ -196,6 +222,41 @@ public class LoginService {
 
     public boolean isCaptchaOn() {
         return Convert.toBool(guavaCache.configCache.get(ConfigKeyEnum.CAPTCHA.getValue()));
+    }
+
+    public void clearLoginFailures(String username) {
+        String normalized = normalizeUsername(username);
+        if (!normalized.isEmpty()) {
+            loginFailureCache.invalidate(normalized);
+        }
+    }
+
+    private String normalizeUsername(String username) {
+        return StrUtil.trimToEmpty(username).toLowerCase(Locale.ROOT);
+    }
+
+    private void checkAccountNotLocked(String rawUsername, String normalizedUsername) {
+        if (normalizedUsername.isEmpty()) {
+            return;
+        }
+        AtomicInteger counter = loginFailureCache.getIfPresent(normalizedUsername);
+        if (counter != null && counter.get() >= MAX_LOGIN_FAILURES) {
+            String lockMsg = "密码连续错误次数过多，账号已临时锁定" + LOCKOUT_DURATION_MINUTES + "分钟";
+            ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(rawUsername, LoginStatusEnum.LOGIN_FAIL, lockMsg));
+            throw new ApiException(ErrorCode.Business.LOGIN_ERROR, lockMsg);
+        }
+    }
+
+    private int recordLoginFailure(String normalizedUsername) {
+        if (normalizedUsername.isEmpty()) {
+            return 0;
+        }
+        try {
+            AtomicInteger counter = loginFailureCache.get(normalizedUsername, () -> new AtomicInteger(0));
+            return counter.incrementAndGet();
+        } catch (Exception e) {
+            return 1;
+        }
     }
 
 }

@@ -64,12 +64,14 @@ public class FortuneMemberRelationRepoImpl extends ServiceImpl<FortuneMemberRela
 
     @Override
     public void removeByBillIds(List<Long> billIds) {
-        if (CollectionUtils.isEmpty(billIds)) return;
-        LambdaQueryWrapper<FortuneMemberRelationEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneMemberRelationEntity.class);
-        wrapper.in(FortuneMemberRelationEntity::getBillId, billIds);
-        List<FortuneMemberRelationEntity> list = this.list(wrapper);
-        if (CollectionUtils.isNotEmpty(list)) {
-            fortuneMemberRelationMapper.deleteByIds(list.stream().map(FortuneMemberRelationEntity::getMemberRelationId).toList());
+        if (CollectionUtils.isEmpty(billIds)) {
+            return;
+        }
+        for (int start = 0; start < billIds.size(); start += 500) {
+            List<Long> chunk = billIds.subList(start, Math.min(start + 500, billIds.size()));
+            LambdaQueryWrapper<FortuneMemberRelationEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneMemberRelationEntity.class);
+            wrapper.in(FortuneMemberRelationEntity::getBillId, chunk);
+            this.remove(wrapper);
         }
     }
 

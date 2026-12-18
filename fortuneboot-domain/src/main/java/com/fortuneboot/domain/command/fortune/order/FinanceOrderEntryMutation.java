@@ -71,6 +71,11 @@ public class FinanceOrderEntryMutation {
     private List<MultipartFile> fileList;
 
     /**
+     * 是否跳过单行实时快照重算（仅 Excel 批量导入管线内部设为 true，由批次末尾在全部关联表与附加费落库后统一重算一次）。
+     */
+    private boolean skipSnapshotRebuild;
+
+    /**
      * 流水操作类型
      */
     public enum Operation {

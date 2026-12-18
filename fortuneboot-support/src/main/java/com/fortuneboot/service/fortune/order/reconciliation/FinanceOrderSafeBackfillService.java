@@ -44,10 +44,19 @@ public class FinanceOrderSafeBackfillService {
     private final FinanceOrderScopeLock scopeLock;
     private final FinanceOrderAuditJsonSerializer auditJsonSerializer;
 
-    public void backfill(FinanceOrderReconciliationOrderScan orderScan) {
+    public Long resolveGroupIdBeforeTransaction(FinanceOrderReconciliationOrderScan orderScan) {
         FortuneFinanceOrderEntity before = orderScan.getOrder();
-        scopeLock.lockGroup(before.getBookId() == null
-                ? null : accessGuard.loadBook(before.getBookId()).getGroupId());
+        return before.getBookId() == null ? null : accessGuard.loadBook(before.getBookId()).getGroupId();
+    }
+
+    public void backfill(FinanceOrderReconciliationOrderScan orderScan) {
+        backfill(orderScan, resolveGroupIdBeforeTransaction(orderScan));
+    }
+
+    public void backfill(FinanceOrderReconciliationOrderScan orderScan, Long preResolvedGroupId) {
+        FortuneFinanceOrderEntity before = orderScan.getOrder();
+        // 写事务内首条 SQL 先锁分组，消除 MySQL REPEATABLE READ 下 loadBook 触发的旧 ReadView
+        scopeLock.lockGroup(preResolvedGroupId);
         FortuneFinanceOrderEntity order = orderRepo.getById(before.getOrderId());
         if (order == null || !Objects.equals(order.getBookId(), before.getBookId())
                 || !FinanceOrderReconciliationStatusEnum.isReviewRequiredValue(order.getReconciliationStatus())) {

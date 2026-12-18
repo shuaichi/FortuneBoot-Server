@@ -30,6 +30,6 @@ jobs:
       run: mvn clean -B package
 
     - name: Publish to GitHub Packages
-      run: mvn install -s $GITHUB_WORKSPACE/settings.xml
+      run: mvn deploy -DskipTests -s $GITHUB_WORKSPACE/settings.xml
       env:
         GITHUB_TOKEN: ${{ github.token }}

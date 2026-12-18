@@ -30,7 +30,7 @@ public class FortuneFileVo {
     private String contentType;
 
     /**
-     * 数据
+     * 数据（内联 Base64 字节数组，Web 与 App 双端预览契约依赖此字段；内存上界由 FortuneFileService 写入配额收敛，勿删改结构）
      */
     private byte[] fileData;
 

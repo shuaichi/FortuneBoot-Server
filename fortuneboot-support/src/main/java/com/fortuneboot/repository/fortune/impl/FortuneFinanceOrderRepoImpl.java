@@ -130,6 +130,11 @@ public class FortuneFinanceOrderRepoImpl
     }
 
     @Override
+    public List<FortuneFinanceOrderEntity> listActiveByBookId(Long bookId) {
+        return baseMapper.listActiveByBookId(bookId);
+    }
+
+    @Override
     public boolean existAnyByBookIdsIncludeDeleted(Collection<Long> bookIds) {
         if (bookIds == null || bookIds.isEmpty()) {
             return false;

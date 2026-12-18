@@ -111,6 +111,11 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     }
 
     @Override
+    public List<FortuneBillEntity> listActiveOrderBillsByBookId(Long bookId) {
+        return fortuneBillMapper.listActiveOrderBillsByBookId(bookId);
+    }
+
+    @Override
     public boolean existAnyAccountReferenceIncludeDeleted(Long accountId) {
         return fortuneBillMapper.countAccountReferencesIncludeDeleted(accountId) > 0;
     }

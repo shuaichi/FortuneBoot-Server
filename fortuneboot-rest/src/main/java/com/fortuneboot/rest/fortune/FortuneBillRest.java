@@ -135,8 +135,8 @@ public class FortuneBillRest {
     public void exportUserByExcel(HttpServletResponse response, @Valid FortuneBillQuery query) {
         query.setPageNum(1);
         query.setRecycleBin(Boolean.FALSE);
-        // 限制最大导出数量为 10000，不要使用 Integer.MAX_VALUE，否则可能OOM
-        query.setPageSize(MAX_EXPORT_SIZE);
+        // 【工程陷阱说明 / 防误报】：必须调用 enableExportPageSize 显式放行服务端导出上限（10000），否则会被 toPage() 默认 500 上限截断
+        query.enableExportPageSize(MAX_EXPORT_SIZE);
         PageDTO<FortuneBillBo> page = fortuneBillService.getPage(query);
         List<FortuneBillDownloadVo> list = page.getRows().stream().map(FortuneBillDownloadVo::new).toList();
         CustomExcelUtil.writeToResponse(list, FortuneBillDownloadVo.class, response);
@@ -149,7 +149,7 @@ public class FortuneBillRest {
     public void exportImportableExcel(HttpServletResponse response, @Valid FortuneBillQuery query) {
         query.setPageNum(1);
         query.setRecycleBin(Boolean.FALSE);
-        query.setPageSize(MAX_EXPORT_SIZE);
+        query.enableExportPageSize(MAX_EXPORT_SIZE);
         List<FortuneBillImportExcelVo> rows = fortuneBillService.listImportExcelRows(query);
         CustomExcelUtil.writeToResponse(rows, FortuneBillImportExcelVo.class, response);
     }

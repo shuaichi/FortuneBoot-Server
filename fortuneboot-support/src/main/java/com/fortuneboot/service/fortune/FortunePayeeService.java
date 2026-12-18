@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Collections;
 import java.util.List;
@@ -44,6 +45,7 @@ public class FortunePayeeService {
     private final FortuneBookRepo fortuneBookRepo;
 
     private final FinanceOrderReferenceGuard financeOrderReferenceGuard;
+    private final TransactionTemplate transactionTemplate;
 
     private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
 
@@ -99,20 +101,23 @@ public class FortunePayeeService {
         fortunePayeeModel.updateById();
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long payeeId) {
-        FortunePayeeModel fortunePayeeModel = fortunePayeeFactory.loadById(payeeId);
-        fortunePayeeModel.checkBookId(bookId);
-        FortuneBookEntity book = fortuneBookRepo.getById(bookId);
-        financeOrderReferenceGuard.lockGroupScope(book == null ? null : book.getGroupId());
-        if (fortuneBillRepo.existAnyPayeeReferenceIncludeDeleted(payeeId)) {
-            throw new ApiException(ErrorCode.Business.PAYEE_ALREADY_USED);
-        }
-        financeOrderReferenceGuard.ensurePayeeHasNoOrderReference(payeeId);
-        recurringBillReferenceGuard.ensurePayeeNotReferenced(bookId, payeeId);
-        fortunePayeeModel.deleteById();
-        log.info("[交易对象] 删除交易对象成功, bookId={}, payeeId={}, payeeName={}",
-                bookId, payeeId, fortunePayeeModel.getPayeeName());
+        // 事务外预读 groupId，确保写事务内首条 SQL 先锁分组，消除 MySQL REPEATABLE READ 旧快照读
+        FortuneBookEntity preBook = fortuneBookRepo.getById(bookId);
+        Long preGroupId = preBook == null ? null : preBook.getGroupId();
+        transactionTemplate.executeWithoutResult(status -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortunePayeeModel fortunePayeeModel = fortunePayeeFactory.loadById(payeeId);
+            fortunePayeeModel.checkBookId(bookId);
+            if (fortuneBillRepo.existAnyPayeeReferenceIncludeDeleted(payeeId)) {
+                throw new ApiException(ErrorCode.Business.PAYEE_ALREADY_USED);
+            }
+            financeOrderReferenceGuard.ensurePayeeHasNoOrderReference(payeeId);
+            recurringBillReferenceGuard.ensurePayeeNotReferenced(bookId, payeeId);
+            fortunePayeeModel.deleteById();
+            log.info("[交易对象] 删除交易对象成功, bookId={}, payeeId={}, payeeName={}",
+                    bookId, payeeId, fortunePayeeModel.getPayeeName());
+        });
     }
 
     public void putBack(Long bookId, Long payeeId) {

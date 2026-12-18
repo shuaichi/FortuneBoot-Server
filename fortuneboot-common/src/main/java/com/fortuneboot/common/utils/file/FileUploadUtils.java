@@ -42,6 +42,11 @@ public class FileUploadUtils {
     public static final long MAX_FILE_SIZE = 50 * Constants.MB;
 
     /**
+     * 头像单文件最大限制 2M
+     */
+    public static final long MAX_AVATAR_FILE_SIZE = 2 * Constants.MB;
+
+    /**
      * 默认的文件名最大长度 127
      */
     public static final int MAX_FILE_NAME_LENGTH = 127;
@@ -91,6 +96,48 @@ public class FileUploadUtils {
             throw e;
         } catch (Exception e) {
             throw new ApiException(Business.UPLOAD_FILE_FAILED, e.getMessage());
+        }
+    }
+
+    public static String uploadAvatar(String subDir, MultipartFile file) {
+        if (file != null && file.getSize() > MAX_AVATAR_FILE_SIZE) {
+            throw new ApiException(ErrorCode.Business.UPLOAD_FILE_SIZE_EXCEED_MAX_SIZE,
+                    MAX_AVATAR_FILE_SIZE / Constants.MB);
+        }
+        return uploadImage(subDir, file);
+    }
+
+    /**
+     * 安全清理已替换的旧上传文件（仅允许删除指定 subDir 下的受管相对 URL 文件，严格防御目录穿越与外部 URL 误删）。
+     */
+    public static void deleteUploadedFileSafely(String subDir, String relativeFileUrl) {
+        if (StrUtil.isBlank(subDir) || StrUtil.isBlank(relativeFileUrl)) {
+            return;
+        }
+        String expectedPrefix = StrUtil.format("/{}/{}/", Constants.RESOURCE_PREFIX, subDir);
+        String trimmedUrl = relativeFileUrl.trim();
+        if (!trimmedUrl.startsWith(expectedPrefix)) {
+            return;
+        }
+        String fileName = trimmedUrl.substring(expectedPrefix.length());
+        if (StrUtil.isBlank(fileName)
+                || fileName.contains("/")
+                || fileName.contains("\\")
+                || fileName.contains("..")) {
+            return;
+        }
+        try {
+            Path allowedSubDir = getNormalizedBaseDir().resolve(subDir).normalize();
+            Path targetPath = allowedSubDir.resolve(fileName).normalize();
+            if (!targetPath.startsWith(allowedSubDir)) {
+                return;
+            }
+            if (Files.deleteIfExists(targetPath)) {
+                log.info("[文件存储] 已清理被替换的旧文件, subDir={}, fileName={}", subDir, fileName);
+            }
+        } catch (IOException e) {
+            log.warn("[文件存储] 清理旧文件失败(忽略不影响主流程), subDir={}, url={}, err={}",
+                    subDir, relativeFileUrl, e.getMessage());
         }
     }
 

@@ -181,18 +181,20 @@ public class FortuneGroupService {
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long groupId) {
+        // 事务内第一条 SQL 先锁分组，防止 checkDefault/loadById 在 MySQL RR 下提前冻结旧 MVCC ReadView
+        financeOrderReferenceGuard.lockGroupScope(groupId);
         this.checkDefault(groupId);
         this.removeGroupInternal(groupId, true);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void removeForAccountDeletion(Long groupId) {
+        financeOrderReferenceGuard.lockGroupScope(groupId);
         this.removeGroupInternal(groupId, false);
     }
 
     private void removeGroupInternal(Long groupId, boolean checkOrderHistory) {
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupId);
-        financeOrderReferenceGuard.lockGroupScope(groupId);
         List<FortuneBookEntity> bookList = fortuneBookService.getByGroupId(groupId);
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
         if (checkOrderHistory) {

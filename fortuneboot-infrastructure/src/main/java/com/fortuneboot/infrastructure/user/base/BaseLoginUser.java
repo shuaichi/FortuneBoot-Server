@@ -1,10 +1,11 @@
 package com.fortuneboot.infrastructure.user.base;
 
 import cn.hutool.extra.servlet.JakartaServletUtil;
+import cn.hutool.http.useragent.UserAgent;
+import cn.hutool.http.useragent.UserAgentUtil;
 import com.fortuneboot.common.utils.ServletHolderUtil;
 import com.fortuneboot.common.utils.ip.IpRegionUtil;
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import eu.bitwalker.useragentutils.UserAgent;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -53,13 +54,16 @@ public class BaseLoginUser implements UserDetails {
      *
      */
     public void fillLoginInfo() {
-        UserAgent userAgent = UserAgent.parseUserAgentString(ServletHolderUtil.getRequest().getHeader("User-Agent"));
-        String ip = JakartaServletUtil.getClientIP(ServletHolderUtil.getRequest());
+        jakarta.servlet.http.HttpServletRequest request = ServletHolderUtil.getRequest();
+        UserAgent userAgent = UserAgentUtil.parse(request != null ? request.getHeader("User-Agent") : "");
+        String ip = request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1";
 
         this.getLoginInfo().setIpAddress(ip);
         this.getLoginInfo().setLocation(IpRegionUtil.getBriefLocationByIp(ip));
-        this.getLoginInfo().setBrowser(userAgent.getBrowser().getName());
-        this.getLoginInfo().setOperationSystem(userAgent.getOperatingSystem().getName());
+        this.getLoginInfo().setBrowser(userAgent != null && userAgent.getBrowser() != null
+                ? userAgent.getBrowser().getName() : "Unknown");
+        this.getLoginInfo().setOperationSystem(userAgent != null && userAgent.getOs() != null
+                ? userAgent.getOs().getName() : "Unknown");
         this.getLoginInfo().setLoginTime(System.currentTimeMillis());
     }
 
