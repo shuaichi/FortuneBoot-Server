@@ -90,6 +90,16 @@ class DepositMigrationTest {
                 assertThat(tableExists(s, "fortune_deposit")).isTrue();
                 assertThat(tableExists(s, "fortune_deposit_installment")).isTrue();
                 assertThat(tableExists(s, "fortune_deposit_extra")).isTrue();
+                // V1.9.1：存单管理菜单入口（menu_id=98, parent=66, path 对应页面文件）
+                try (ResultSet rs = s.executeQuery("select menu_name, parent_id, path, router_name, deleted"
+                        + " from sys_menu where menu_id = 98")) {
+                    assertThat(rs.next()).as("V1.9.1 应插入存单管理菜单").isTrue();
+                    assertThat(rs.getString("menu_name")).isEqualTo("存单管理");
+                    assertThat(rs.getInt("parent_id")).isEqualTo(66);
+                    assertThat(rs.getString("path")).isEqualTo("/fortune/deposit/index");
+                    assertThat(rs.getString("router_name")).isEqualTo("FortuneDeposit");
+                    assertThat(rs.getInt("deleted")).isZero();
+                }
             }
         } finally {
             Files.deleteIfExists(dbFile);
