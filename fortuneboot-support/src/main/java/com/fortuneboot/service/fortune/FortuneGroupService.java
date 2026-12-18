@@ -7,6 +7,7 @@ import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.domain.command.fortune.FortuneBookAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGroupAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGroupModifyCommand;
@@ -98,6 +99,7 @@ public class FortuneGroupService {
     private final FortuneFinanceOrderRepo fortuneFinanceOrderRepo;
     private final FortuneFinanceOrderRequestRepo fortuneFinanceOrderRequestRepo;
     private final FortuneFinanceOrderAuditRepo fortuneFinanceOrderAuditRepo;
+    private final ApplicationScopeBo applicationScopeBo;
 
 
     public FortuneGroupVo getByGroupId(Long groupId) {
@@ -117,6 +119,8 @@ public class FortuneGroupService {
 
     @Transactional(rollbackFor = Exception.class)
     public void add(FortuneGroupAddCommand groupAddCommand, Long userId) {
+        groupAddCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(groupAddCommand.getDefaultCurrency(), applicationScopeBo));
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.create();
         fortuneGroupModel.loadAddCommand(groupAddCommand);
         fortuneGroupModel.insert();
@@ -143,6 +147,8 @@ public class FortuneGroupService {
     }
 
     public void modify(FortuneGroupModifyCommand groupModifyCommand) {
+        groupModifyCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(groupModifyCommand.getDefaultCurrency(), applicationScopeBo));
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupModifyCommand.getGroupId());
         if (Objects.nonNull(groupModifyCommand.getDefaultBookId())) {
             FortuneBookEntity defaultBook = fortuneBookRepo.getById(groupModifyCommand.getDefaultBookId());
@@ -247,7 +253,6 @@ public class FortuneGroupService {
 
         return new PageDTO<>(voList, groupPage.getTotal());
     }
-
 
     public List<FortuneGroupVo> getEnableGroupList() {
         // 获取当前用户的组关系列表

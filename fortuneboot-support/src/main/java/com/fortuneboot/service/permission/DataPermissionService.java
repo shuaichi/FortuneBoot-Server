@@ -33,9 +33,13 @@ public class DataPermissionService {
             return false;
         }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
+        if (loginUser == null) {
+            return false;
+        }
         SysUserEntity targetUser = userService.getById(userId);
         if (targetUser == null) {
-            return true;
+            // 非管理员禁止通过不存在的 userId 绕过数据权限校验进行 IDOR 枚举探测
+            return loginUser.isAdmin();
         }
         return checkDataScope(loginUser, userId);
     }
@@ -62,7 +66,5 @@ public class DataPermissionService {
         AbstractDataPermissionChecker checker = DataPermissionCheckerFactory.getChecker(loginUser);
         return checker.check(loginUser, dataCondition);
     }
-
-
 
 }

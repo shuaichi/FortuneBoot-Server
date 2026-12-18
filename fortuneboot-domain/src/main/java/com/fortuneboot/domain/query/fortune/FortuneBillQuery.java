@@ -7,6 +7,8 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fortuneboot.common.core.page.AbstractLambdaPageQuery;
 import com.fortuneboot.common.enums.fortune.FinanceOrderLedgerVersionEnum;
 import com.fortuneboot.common.enums.common.DeleteEnum;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.utils.mybatis.WrapperUtil;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import jakarta.validation.constraints.NotNull;
@@ -17,7 +19,8 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 
 import java.math.BigDecimal;
-import java.util.Date;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Objects;
 
@@ -146,6 +149,8 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
 
     @Override
     public LambdaQueryWrapper<FortuneBillEntity> addQueryCondition() {
+        String normalizedStart = normalizeStartDateParam(tradeTimeStartTime);
+        String exclusiveEnd = parseExclusiveEndDateParam(tradeTimeEndTime);
         QueryWrapper<FortuneBillEntity> queryWrapper = WrapperUtil.getQueryWrapper(FortuneBillEntity.class, Boolean.FALSE);
         queryWrapper.eq(Objects.nonNull(bookId), "bill.book_id", bookId)
                 .eq(Objects.nonNull(billType), "bill.bill_type", billType)
@@ -155,11 +160,8 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                         .eq("bill.to_account_id", accountId)
                 )
                 .like(StringUtils.isNotBlank(title), "bill.title", title)
-                .ge(StringUtils.isNotBlank(tradeTimeStartTime), "bill.trade_time", tradeTimeStartTime)
-                .lt(StringUtils.isNotBlank(tradeTimeEndTime), "bill.trade_time",
-                        StringUtils.isNotBlank(tradeTimeEndTime)
-                                ? java.time.LocalDate.parse(tradeTimeEndTime.trim().substring(0, Math.min(10, tradeTimeEndTime.trim().length()))).plusDays(1).toString()
-                                : null)
+                .ge(StringUtils.isNotBlank(normalizedStart), "bill.trade_time", normalizedStart)
+                .lt(StringUtils.isNotBlank(exclusiveEnd), "bill.trade_time", exclusiveEnd)
                 .ge(Objects.nonNull(amountMin), "bill.amount", amountMin)
                 .le(Objects.nonNull(amountMax), "bill.amount", amountMax)
                 .in(CollectionUtils.isNotEmpty(categoryIds), "fcr.category_id", categoryIds)
@@ -182,8 +184,38 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
         String orderCol = "convertedAmount".equals(orderColumn) ? "bill.converted_amount" : "bill.trade_time";
         queryWrapper.orderBy(true, isAsc, orderCol);
         queryWrapper.orderByDesc("bill.create_time");
-        LambdaQueryWrapper<FortuneBillEntity> lambda = queryWrapper.lambda();
-        return lambda;
+        return queryWrapper.lambda();
+    }
+
+    private String normalizeStartDateParam(String rawStart) {
+        if (StringUtils.isBlank(rawStart)) {
+            return null;
+        }
+        String trimmed = rawStart.trim();
+        if (trimmed.length() < 10) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易开始日期格式非法，需为 yyyy-MM-dd");
+        }
+        try {
+            LocalDate.parse(trimmed.substring(0, 10));
+        } catch (DateTimeParseException ex) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易开始日期格式非法，需为 yyyy-MM-dd");
+        }
+        return trimmed;
+    }
+
+    private String parseExclusiveEndDateParam(String rawEnd) {
+        if (StringUtils.isBlank(rawEnd)) {
+            return null;
+        }
+        String trimmed = rawEnd.trim();
+        if (trimmed.length() < 10) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易结束日期格式非法，需为 yyyy-MM-dd");
+        }
+        try {
+            return LocalDate.parse(trimmed.substring(0, 10)).plusDays(1).toString();
+        } catch (DateTimeParseException ex) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易结束日期格式非法，需为 yyyy-MM-dd");
+        }
     }
 
     /**

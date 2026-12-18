@@ -1,12 +1,11 @@
 package com.fortuneboot.strategy.bill.impl;
 
-import com.fortuneboot.common.exception.ApiException;
-import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.domain.bo.fortune.tenplate.CurrencyTemplateBo;
 import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.factory.fortune.model.FortuneAccountModel;
 import com.fortuneboot.factory.fortune.model.FortuneBillModel;
+import com.fortuneboot.service.fortune.FortuneCurrencyValidator;
 import com.fortuneboot.strategy.bill.BillProcessStrategy;
 import com.fortuneboot.strategy.bill.BillStrategyContext;
 import lombok.AllArgsConstructor;
@@ -29,7 +28,7 @@ abstract class AbstractBillStrategy implements BillProcessStrategy {
     private final ApplicationScopeBo applicationScopeBo;
 
     /**
-     * 货币转换 - 修复版本
+     * 货币转换（委托给 FortuneCurrencyValidator，具备空值防护、大小写归一化与正数汇率校验）
      *
      * @param amount         原始金额
      * @param sourceCurrency 源币种
@@ -37,42 +36,15 @@ abstract class AbstractBillStrategy implements BillProcessStrategy {
      * @param rateList       汇率列表 (格式: 1 USD = rate 本币)
      */
     protected BigDecimal convertCurrency(BigDecimal amount, String sourceCurrency, String targetCurrency, List<CurrencyTemplateBo> rateList) {
-        if (sourceCurrency.equals(targetCurrency)) {
+        BigDecimal converted = FortuneCurrencyValidator.convertCurrency(amount, sourceCurrency, targetCurrency, rateList);
+        if (converted == null) {
+            return null;
+        }
+        if (sourceCurrency != null && targetCurrency != null
+                && sourceCurrency.trim().equalsIgnoreCase(targetCurrency.trim())) {
             return amount;
         }
-
-        // 获取源币种汇率 (1 USD = sourceRate 源币种)
-        BigDecimal sourceRate = rateList.stream()
-                .filter(rate -> rate.getCurrencyName().equals(sourceCurrency))
-                .findFirst()
-                .map(CurrencyTemplateBo::getRate)
-                .orElseThrow(() -> new ApiException(ErrorCode.Business.APR_NOT_FOUND, sourceCurrency, "USD"));
-
-        // 获取目标币种汇率 (1 USD = targetRate 目标币种)
-        BigDecimal targetRate = rateList.stream()
-                .filter(rate -> rate.getCurrencyName().equals(targetCurrency))
-                .findFirst()
-                .map(CurrencyTemplateBo::getRate)
-                .orElseThrow(() -> new ApiException(ErrorCode.Business.APR_NOT_FOUND, "USD", targetCurrency));
-
-        // 汇率有效性校验
-        this.validateExchangeRate(sourceRate, sourceCurrency);
-        this.validateExchangeRate(targetRate, targetCurrency);
-
-        // 正确的转换公式：
-        // 步骤1: 源币种 → USD: amount ÷ sourceRate
-        // 步骤2: USD → 目标币种: usdAmount × targetRate
-        BigDecimal usdAmount = amount.divide(sourceRate, 10, RoundingMode.HALF_UP);
-        return usdAmount.multiply(targetRate).setScale(2, RoundingMode.HALF_UP);
-    }
-
-    /**
-     * 汇率校验
-     */
-    private void validateExchangeRate(BigDecimal rate, String currency) {
-        if (Objects.isNull(rate) || rate.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new ApiException(ErrorCode.Business.INVALID_EXCHANGE_RATE, currency, rate);
-        }
+        return converted.setScale(2, RoundingMode.HALF_UP);
     }
 
     @Override

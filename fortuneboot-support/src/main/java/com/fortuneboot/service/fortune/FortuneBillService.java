@@ -283,13 +283,6 @@ public class FortuneBillService {
         }
     }
 
-    /**
-     * 批量填充是否存在附件标志，避免N+1
-     * 逻辑：
-     *  1) 收集当前页billId集合
-     *  2) 一次性查询存在附件的billId集合（过滤逻辑删除）
-     *  3) 回填到每条记录的 hasFile 字段
-     */
     private void fillHasFiles(List<FortuneBillBo> list) {
         List<Long> billIdList = list.stream().map(FortuneBillBo::getBillId).filter(Objects::nonNull).toList();
         if (CollectionUtils.isEmpty(billIdList)) {
@@ -369,6 +362,7 @@ public class FortuneBillService {
 
     private Long addInternal(FortuneBillAddCommand addCommand) {
         extraCategoryValidator.validate(addCommand);
+        extraCategoryValidator.validateCommandSemantics(addCommand);
         // 主模型操作
         FortuneBillModel fortuneBillModel = fortuneBillFactory.create();
         fortuneBillModel.loadAddCommand(addCommand);
@@ -396,6 +390,10 @@ public class FortuneBillService {
         // 汇率转换
         strategy.convertRate(context);
 
+        // 校验附加费用净额不翻转（防止超额优惠将支出/转账变为反向印钞）
+        extraCategoryValidator.validateNetAmount(
+                addCommand, fortuneBillModel.getAmount(), fortuneBillModel.getConvertedAmount());
+
         // 资金操作
         strategy.confirmBalance(context);
 
@@ -408,7 +406,7 @@ public class FortuneBillService {
         // 批量标签处理
         this.processTagRelations(addCommand.getTagIdList(), fortuneBillModel);
 
-        // 批量分类处理
+        // 批量分类处理（含分类收支类型与账单类型一致性校验）
         this.processCategoryRelations(addCommand.getCategoryAmountPair(), fortuneBillModel);
 
         // 批量处理家庭成员
@@ -448,19 +446,18 @@ public class FortuneBillService {
         List<FortuneTagRelationAddCommand> commands = tagIds.stream()
                 .map(tagId -> new FortuneTagRelationAddCommand(fortuneBillModel.getBillId(), tagId))
                 .collect(Collectors.toList());
-        // 需要实现批量插入方法
         fortuneTagRelationService.batchAdd(commands);
     }
 
     /**
-     * 批量处理分类关联
+     * 批量处理分类关联（同时校验分类所属收支类型与普通账单类型匹配，防止支出流水绑定收入分类污染收支分类统计饼图）
      */
     private void processCategoryRelations(List<CategoryAmountDTO> categories, FortuneBillModel fortuneBillModel) {
         if (CollectionUtils.isEmpty(categories)) {
             return;
         }
-        List<Long> categoryIds = categories.stream().
-                map(CategoryAmountDTO::getCategoryId)
+        List<Long> categoryIds = categories.stream()
+                .map(CategoryAmountDTO::getCategoryId)
                 .toList();
         List<Long> distinctCategoryIds = categoryIds.stream().distinct().toList();
         // 加载分类
@@ -469,14 +466,29 @@ public class FortuneBillService {
                 || fortuneCategoryModels.stream().anyMatch(cat -> !Objects.equals(cat.getBookId(), fortuneBillModel.getBookId()))) {
             throw new ApiException(ErrorCode.Business.BILL_CATEGORY_NOT_EXIST);
         }
+        Integer expectedCategoryType = resolveExpectedOrdinaryCategoryType(fortuneBillModel.getBillType());
+        if (expectedCategoryType != null
+                && fortuneCategoryModels.stream().anyMatch(cat -> !Objects.equals(cat.getCategoryType(), expectedCategoryType))) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "账单分类类型与账单收支类型不匹配");
+        }
         // 校验分类启用
         fortuneBillModel.checkCategoryListEnable(fortuneCategoryModels);
         // 构建分类-账单关系
         List<FortuneCategoryRelationAddCommand> commands = categories.stream()
                 .map(category -> new FortuneCategoryRelationAddCommand(fortuneBillModel.getBillId(), category.getCategoryId(), category.getAmount()))
                 .collect(Collectors.toList());
-        // 需要实现批量插入方法
         fortuneCategoryRelationService.batchAdd(commands);
+    }
+
+    private Integer resolveExpectedOrdinaryCategoryType(Integer billType) {
+        if (Objects.equals(billType, BillTypeEnum.EXPENSE.getValue())) {
+            return CategoryTypeEnum.EXPENSE.getValue();
+        }
+        if (Objects.equals(billType, BillTypeEnum.INCOME.getValue())
+                || Objects.equals(billType, BillTypeEnum.PROFIT.getValue())) {
+            return CategoryTypeEnum.INCOME.getValue();
+        }
+        return null;
     }
 
     private void validateExtraCategories(List<com.fortuneboot.domain.command.fortune.FortuneBillExtraAddCommand> extras,
@@ -541,6 +553,7 @@ public class FortuneBillService {
         FortuneBillModel originalBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
         this.validatePublicBillType(modifyCommand.getBillType());
         extraCategoryValidator.validate(modifyCommand);
+        extraCategoryValidator.validateCommandSemantics(modifyCommand);
         originalBill.checkBookId(modifyCommand.getBookId());
         this.validatePublicBillType(originalBill.getBillType());
 
@@ -610,6 +623,10 @@ public class FortuneBillService {
         } else {
             originalBill.setConvertedAmount(previousConvertedAmount);
         }
+
+        // 校验修改后附加费用净额不翻转（抛异常时由外层 transactionTemplate 完整回滚 refuseBalance）
+        extraCategoryValidator.validateNetAmount(
+                modifyCommand, originalBill.getAmount(), originalBill.getConvertedAmount());
 
         // 资金操作
         strategy.confirmBalance(context);
@@ -706,13 +723,6 @@ public class FortuneBillService {
                 fortuneBillModel.getConfirm());
     }
 
-    /**
-     * 构建策略执行上下文
-     * <p>
-     * 默认会将账单已有的附加费用（手续费/优惠）从 DB 加载并回填到 context.command 中，
-     * 保证 refuseBalance 等回滚场景能正确计算原始手续费/优惠。
-     * 后续 add/modify 流程可通过 context.setCommand(...) 覆盖为最新的命令。
-     */
     private BillStrategyContext buildContext(FortuneBillModel bill) {
         BillStrategyContext context = new BillStrategyContext();
 
@@ -740,10 +750,6 @@ public class FortuneBillService {
         return context;
     }
 
-    /**
-     * 根据已存在的账单id构建仅包含 extras 的临时 command，
-     * 用于 refuseBalance/unConfirm/remove 等场景下的回滚计算。
-     */
     private FortuneBillAddCommand buildOriginalCommand(Long billId) {
         FortuneBillAddCommand original = new FortuneBillAddCommand();
         if (Objects.isNull(billId)) {

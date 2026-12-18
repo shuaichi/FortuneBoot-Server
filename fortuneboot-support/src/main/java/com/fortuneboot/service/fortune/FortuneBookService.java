@@ -135,6 +135,8 @@ public class FortuneBookService {
 
     @Transactional(rollbackFor = Exception.class)
     public FortuneBookModel add(FortuneBookAddCommand bookAddCommand) {
+        bookAddCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(bookAddCommand.getDefaultCurrency(), applicationScopeBo));
         this.validateDefaultAccountsBelongToGroup(
                 bookAddCommand.getGroupId(),
                 bookAddCommand.getDefaultExpenseAccountId(),
@@ -260,11 +262,13 @@ public class FortuneBookService {
 
     @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneBookModifyCommand bookModifyCommand) {
+        bookModifyCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(bookModifyCommand.getDefaultCurrency(), applicationScopeBo));
         FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookModifyCommand.getBookId());
         fortuneBookModel.checkGroupId(bookModifyCommand.getGroupId());
         financeOrderReferenceGuard.lockGroupScope(fortuneBookModel.getGroupId());
         if (StringUtils.isNotBlank(bookModifyCommand.getDefaultCurrency())
-                && !StringUtils.equals(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
+                && !StringUtils.equalsIgnoreCase(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
             financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookModifyCommand.getBookId());
             boolean hasBills = fortuneBillRepo.exists(new LambdaQueryWrapper<FortuneBillEntity>()
                     .eq(FortuneBillEntity::getBookId, bookModifyCommand.getBookId()));
@@ -385,8 +389,13 @@ public class FortuneBookService {
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
         if (checkOrderHistory) {
             financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+            // 常规按分组清理账本时，需在删除账本前逐账本回滚已确认流水对分组账户余额的影响（与 remove(bookId) 对齐）
+            for (Long bookId : bookIds) {
+                fortuneBillService.removeByBookId(bookId);
+            }
+        } else {
+            fortuneBillService.removeByBookIds(bookIds);
         }
-        fortuneBillService.removeByBookIds(bookIds);
         fortuneBookRepo.removeBatchByIds(bookIds);
         fortuneTagRepo.removeByBookIds(bookIds);
         fortuneCategoryRepo.removeByBookIds(bookIds);

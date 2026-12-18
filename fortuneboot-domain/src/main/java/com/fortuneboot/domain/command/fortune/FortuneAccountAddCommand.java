@@ -80,6 +80,8 @@ public class FortuneAccountAddCommand {
     /**
      * 币种
      */
+    @NotBlank(message = "币种不能为空")
+    @Size(max = 16, message = "币种编码长度不能超过16个字符")
     private String currencyCode;
 
     /**

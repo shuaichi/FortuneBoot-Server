@@ -30,15 +30,11 @@ import java.util.Map;
  * Flyway 数据库迁移配置
  * <p>
  * 根据 db.type 自动选择对应的迁移脚本目录：
- * - mysql: db/migration/mysql (V1.0.0 基线 + V1.1.0~V1.5.0 增量链)
- * - sqlite: db/migration/sqlite (V1.5.0 全量)
+ * - mysql: db/migration/mysql (V1.0.0 基线 + V1.1.0~V1.8.1 增量链)
+ * - sqlite: db/migration/sqlite (V1.5.0 基线 + V1.5.1~V1.8.1 增量链)
  * <p>
- * 对于已有的 MySQL 数据库（无 flyway_schema_history），
- * 通过表/列存在性智能检测当前版本并设置 baseline。
- * <p>
- * 注意：在 GraalVM native image 环境下，Flyway 内置的 ClassPathScanner 无法通过
- * 目录枚举发现 SQL 文件。因此使用 Spring 的 PathMatchingResourcePatternResolver
- * 显式解析 SQL 资源，并通过自定义 ResourceProvider 提供给 Flyway。
+ * 对于已有的无 flyway_schema_history 存量数据库，
+ * 通过累积式表/列结构特征检测当前版本并设置 baseline，防止漏执行中间版本迁移导致缺列。
  *
  * @author fortuneboot
  */
@@ -116,9 +112,6 @@ public class FlywayConfiguration {
 
     /**
      * 构建 Flyway 自定义 ResourceProvider，兼容 JVM 和 GraalVM native image。
-     * <p>
-     * 策略 1（JVM 模式）：使用 Spring PathMatchingResourcePatternResolver 自动枚举 SQL 文件。
-     * 策略 2（Native Image 降级）：枚举失败时，通过 MIGRATION_FILES 显式列表逐个加载。
      */
     private ResourceProvider buildSpringResourceProvider(String locationPath, String normalizedDbType) {
         List<LoadableResource> loadableResources = new ArrayList<>();
@@ -233,18 +226,9 @@ public class FlywayConfiguration {
     }
 
     /**
-     * 智能检测数据库当前版本，确定 baseline 版本号。
-     * <p>
-     * 检测优先级（从高到低）：
-     * - sys_login_token 表存在 → V1.5.0
-     * - sys_role.is_admin 列存在 → V1.4.0
-     * - fortune_finance_order 表存在 → V1.3.0
-     * - fortune_recurring_bill_rule 表存在 → V1.2.0
-     * - fortune_goods_keeper 表存在 → V1.1.0
-     * - sys_user 表存在（基线数据已有） → V1.0.1
-     * - 空数据库 → "0"（从 V1.0.0 开始执行全部脚本）
+     * 智能检测数据库当前版本，确定 baseline 版本号（采用累积结构特征校验，防止手工跳跃执行高版本脚本后漏掉中间表/列）。
      */
-    private String detectBaselineVersion(DataSource dataSource, String dbType) {
+    String detectBaselineVersion(DataSource dataSource, String dbType) {
         try (Connection conn = dataSource.getConnection()) {
             DatabaseMetaData metaData = conn.getMetaData();
             String catalog = conn.getCatalog();
@@ -257,38 +241,44 @@ public class FlywayConfiguration {
 
             // 无业务表 → 全新数据库
             if (!hasTable(metaData, catalog, "sys_user")) {
-                log.info(">>> 全新数据库，从 V1.0.0 开始迁移");
+                log.info(">>> 全新数据库，从初始迁移脚本开始迁移");
                 return "0";
             }
 
-            // SQLite 已有数据库：按表/列特征从高版本往低版本检测，防止无 flyway_schema_history 的存量库重复 ADD COLUMN 崩溃
+            boolean v160 = hasV160Markers(metaData, catalog);
+            boolean v170 = v160 && hasV170Markers(metaData, catalog);
+            boolean v172 = v170 && hasV172Markers(metaData, catalog);
+            boolean v173 = v172 && hasV173Markers(metaData, catalog);
+            boolean v180 = v173 && hasV180Markers(metaData, catalog);
+            boolean v181 = v180 && hasV181Markers(metaData, catalog);
+
+            // SQLite 已有数据库：按累积特征从高版本往低版本检测
             if (DbType.SQLITE.getDb().equals(dbType)) {
-                if (hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
-                        && hasColumn(metaData, catalog, "fortune_file", "goods_keeper_id")) {
-                    log.info(">>> SQLite 检测到 V1.8.1 完整列特征，当前版本 >= V1.8.1");
+                if (v181) {
+                    log.info(">>> SQLite 检测到 V1.8.1 累积完整结构特征，当前版本 >= V1.8.1");
                     return "1.8.1";
                 }
-                if (hasTable(metaData, catalog, "fortune_finance_order_request")) {
-                    log.info(">>> SQLite 检测到 fortune_finance_order_request 表，当前版本 >= V1.8.0");
+                if (v180) {
+                    log.info(">>> SQLite 检测到 V1.8.0 累积完整结构特征，当前版本 >= V1.8.0");
                     return "1.8.0";
                 }
-                if (hasColumn(metaData, catalog, "fortune_category", "icon")) {
-                    log.info(">>> SQLite 检测到 fortune_category.icon 列，当前版本 >= V1.7.3");
+                if (v173) {
+                    log.info(">>> SQLite 检测到 V1.7.3 累积完整结构特征，当前版本 >= V1.7.3");
                     return "1.7.3";
                 }
-                if (hasColumn(metaData, catalog, "fortune_account", "icon")) {
-                    log.info(">>> SQLite 检测到 fortune_account.icon 列，当前版本 >= V1.7.2");
+                if (v172) {
+                    log.info(">>> SQLite 检测到 V1.7.2 累积完整结构特征，当前版本 >= V1.7.2");
                     return "1.7.2";
                 }
-                if (hasTable(metaData, catalog, "fortune_bill_extra_category_repair_audit")) {
-                    log.info(">>> SQLite 检测到 fortune_bill_extra_category_repair_audit 表，当前版本 >= V1.7.1");
+                if (v170 && hasTable(metaData, catalog, "fortune_bill_extra_category_repair_audit")) {
+                    log.info(">>> SQLite 检测到 V1.7.1 累积完整结构特征，当前版本 >= V1.7.1");
                     return "1.7.1";
                 }
-                if (hasTable(metaData, catalog, "fortune_balance_snapshot")) {
-                    log.info(">>> SQLite 检测到 fortune_balance_snapshot 表，当前版本 >= V1.7.0");
+                if (v170) {
+                    log.info(">>> SQLite 检测到 V1.7.0 累积完整结构特征，当前版本 >= V1.7.0");
                     return "1.7.0";
                 }
-                if (hasTable(metaData, catalog, "fortune_member")) {
+                if (v160) {
                     log.info(">>> SQLite 检测到 fortune_member 表，当前版本 >= V1.6.0");
                     return "1.6.0";
                 }
@@ -296,65 +286,65 @@ public class FlywayConfiguration {
                 return "1.5.1";
             }
 
-            // MySQL 已有数据库：按特征从高版本往低版本检测（兼容手工导入 fortune-all.sql 或各历史版本升级）
-            if (hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
-                    && hasColumn(metaData, catalog, "fortune_file", "goods_keeper_id")) {
-                log.info(">>> 检测到 V1.8.1 完整列特征，当前版本 >= V1.8.1");
+            // MySQL 已有数据库：按从 V1.1.0 起的累积结构特征从高版本往低版本检测
+            boolean v110 = hasTable(metaData, catalog, "fortune_goods_keeper");
+            boolean v120 = v110 && hasTable(metaData, catalog, "fortune_recurring_bill_rule");
+            boolean v130 = v120 && hasTable(metaData, catalog, "fortune_finance_order");
+            boolean v140 = v130 && hasColumn(metaData, catalog, "sys_role", "is_admin");
+            boolean v150 = v140 && hasTable(metaData, catalog, "sys_login_token");
+            boolean mysqlV160 = v150 && v160;
+            boolean mysqlV170 = mysqlV160 && v170;
+            boolean mysqlV172 = mysqlV170 && v172;
+            boolean mysqlV173 = mysqlV172 && v173;
+            boolean mysqlV180 = mysqlV173 && v180;
+            boolean mysqlV181 = mysqlV180 && v181;
+
+            if (mysqlV181) {
+                log.info(">>> MySQL 检测到 V1.8.1 累积完整结构特征，当前版本 >= V1.8.1");
                 return "1.8.1";
             }
-
-            if (hasTable(metaData, catalog, "fortune_finance_order_request")) {
-                log.info(">>> 检测到 fortune_finance_order_request 表，当前版本 >= V1.8.0");
+            if (mysqlV180) {
+                log.info(">>> MySQL 检测到 V1.8.0 累积完整结构特征，当前版本 >= V1.8.0");
                 return "1.8.0";
             }
-
-            if (hasColumn(metaData, catalog, "fortune_category", "icon")) {
-                log.info(">>> 检测到 fortune_category.icon 列，当前版本 >= V1.7.3");
+            if (mysqlV173) {
+                log.info(">>> MySQL 检测到 V1.7.3 累积完整结构特征，当前版本 >= V1.7.3");
                 return "1.7.3";
             }
-
-            if (hasColumn(metaData, catalog, "fortune_account", "icon")) {
-                log.info(">>> 检测到 fortune_account.icon 列，当前版本 >= V1.7.2");
+            if (mysqlV172) {
+                log.info(">>> MySQL 检测到 V1.7.2 累积完整结构特征，当前版本 >= V1.7.2");
                 return "1.7.2";
             }
-
-            if (hasTable(metaData, catalog, "fortune_bill_extra_category_repair_audit")) {
-                log.info(">>> 检测到 fortune_bill_extra_category_repair_audit 表，当前版本 >= V1.7.1");
+            if (mysqlV170 && hasTable(metaData, catalog, "fortune_bill_extra_category_repair_audit")) {
+                log.info(">>> MySQL 检测到 V1.7.1 累积完整结构特征，当前版本 >= V1.7.1");
                 return "1.7.1";
             }
-
-            if (hasTable(metaData, catalog, "fortune_balance_snapshot")) {
-                log.info(">>> 检测到 fortune_balance_snapshot 表，当前版本 >= V1.7.0");
+            if (mysqlV170) {
+                log.info(">>> MySQL 检测到 V1.7.0 累积完整结构特征，当前版本 >= V1.7.0");
                 return "1.7.0";
             }
-
-            if (hasTable(metaData, catalog, "fortune_member")) {
-                log.info(">>> 检测到 fortune_member 表，当前版本 >= V1.6.0");
+            if (mysqlV160) {
+                log.info(">>> MySQL 检测到 V1.6.0 累积完整结构特征，当前版本 >= V1.6.0");
                 return "1.6.0";
             }
-
-            if (hasTable(metaData, catalog, "sys_login_token")) {
-                log.info(">>> 检测到 sys_login_token 表，当前版本 >= V1.5.0");
+            if (v150) {
+                log.info(">>> MySQL 检测到 V1.5.0 累积完整结构特征，当前版本 >= V1.5.0");
                 return "1.5.0";
             }
-
-            if (hasColumn(metaData, catalog, "sys_role", "is_admin")) {
-                log.info(">>> 检测到 sys_role.is_admin 列，当前版本 >= V1.4.0");
+            if (v140) {
+                log.info(">>> MySQL 检测到 V1.4.0 累积完整结构特征，当前版本 >= V1.4.0");
                 return "1.4.0";
             }
-
-            if (hasTable(metaData, catalog, "fortune_finance_order")) {
-                log.info(">>> 检测到 fortune_finance_order 表，当前版本 >= V1.3.0");
+            if (v130) {
+                log.info(">>> MySQL 检测到 V1.3.0 累积完整结构特征，当前版本 >= V1.3.0");
                 return "1.3.0";
             }
-
-            if (hasTable(metaData, catalog, "fortune_recurring_bill_rule")) {
-                log.info(">>> 检测到 fortune_recurring_bill_rule 表，当前版本 >= V1.2.0");
+            if (v120) {
+                log.info(">>> MySQL 检测到 V1.2.0 累积完整结构特征，当前版本 >= V1.2.0");
                 return "1.2.0";
             }
-
-            if (hasTable(metaData, catalog, "fortune_goods_keeper")) {
-                log.info(">>> 检测到 fortune_goods_keeper 表，当前版本 >= V1.1.0");
+            if (v110) {
+                log.info(">>> MySQL 检测到 fortune_goods_keeper 表，当前版本 >= V1.1.0");
                 return "1.1.0";
             }
 
@@ -366,6 +356,38 @@ public class FlywayConfiguration {
             log.warn(">>> 检测数据库版本时发生异常，将从头开始迁移: {}", e.getMessage());
             return "0";
         }
+    }
+
+    private boolean hasV160Markers(DatabaseMetaData metaData, String catalog) {
+        return hasTable(metaData, catalog, "fortune_member")
+                && hasTable(metaData, catalog, "fortune_member_relation");
+    }
+
+    private boolean hasV170Markers(DatabaseMetaData metaData, String catalog) {
+        return hasTable(metaData, catalog, "fortune_balance_snapshot");
+    }
+
+    private boolean hasV172Markers(DatabaseMetaData metaData, String catalog) {
+        return hasColumn(metaData, catalog, "fortune_account", "icon");
+    }
+
+    private boolean hasV173Markers(DatabaseMetaData metaData, String catalog) {
+        return hasColumn(metaData, catalog, "fortune_category", "icon")
+                && hasColumn(metaData, catalog, "fortune_tag", "icon")
+                && hasColumn(metaData, catalog, "fortune_member", "icon")
+                && hasColumn(metaData, catalog, "fortune_payee", "icon");
+    }
+
+    private boolean hasV180Markers(DatabaseMetaData metaData, String catalog) {
+        return hasTable(metaData, catalog, "fortune_finance_order_request")
+                && hasTable(metaData, catalog, "fortune_finance_order_audit")
+                && hasColumn(metaData, catalog, "fortune_bill", "order_ledger_version")
+                && hasColumn(metaData, catalog, "fortune_finance_order", "reconciliation_status");
+    }
+
+    private boolean hasV181Markers(DatabaseMetaData metaData, String catalog) {
+        return hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
+                && hasColumn(metaData, catalog, "fortune_file", "goods_keeper_id");
     }
 
     /**

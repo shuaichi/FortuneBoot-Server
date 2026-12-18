@@ -994,3 +994,24 @@ CREATE TABLE IF NOT EXISTS `fortune_finance_order_audit`
     `creator_id`  bigint      NULL COMMENT '操作者ID',
     `create_time` datetime    NULL COMMENT '创建时间'
 ) COMMENT '单据操作审计表';
+
+
+CREATE TABLE IF NOT EXISTS `fortune_bill_extra_category_repair_audit`
+(
+    `repair_id`               bigint(20)  NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `migration_version`       varchar(32) NOT NULL COMMENT 'Flyway 修复版本',
+    `extra_id`                bigint(20)  NOT NULL COMMENT '附加项ID',
+    `bill_id`                 bigint(20)  NOT NULL COMMENT '账单ID',
+    `bill_type`               tinyint(4)  NOT NULL COMMENT '账单类型',
+    `previous_category_id`    bigint(20)           DEFAULT NULL COMMENT '修复前分类ID',
+    `active_relation_count`   int(11)     NOT NULL COMMENT '有效分类关系行数',
+    `distinct_category_count` int(11)     NOT NULL COMMENT '有效不同分类数',
+    `candidate_category_id`   bigint(20)           DEFAULT NULL COMMENT '修复候选分类ID',
+    `decision`                varchar(64) NOT NULL COMMENT '修复决策',
+    `executed_by`             varchar(64) NOT NULL COMMENT '执行者',
+    `snapshot_time`           datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '快照时间',
+    PRIMARY KEY (`repair_id`),
+    UNIQUE KEY `uk_version_extra` (`migration_version`, `extra_id`),
+    KEY `idx_extra` (`extra_id`),
+    KEY `idx_decision` (`decision`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账单附加项分类修复审计表';

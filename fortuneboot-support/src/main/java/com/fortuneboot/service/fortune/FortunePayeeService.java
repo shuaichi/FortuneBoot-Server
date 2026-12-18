@@ -52,18 +52,20 @@ public class FortunePayeeService {
     }
 
     public List<FortunePayeeEntity> getEnableList(Long bookId, Integer billType) {
-        BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
-        switch (billTypeEnum) {
-            case INCOME, EXPENSE -> {
-                return fortunePayeeRepo.getEnablePayeeList(bookId, billType);
-            }
-            case null -> {
-                return fortunePayeeRepo.getEnablePayeeList(bookId, null);
-            }
-            default -> {
-                return Collections.emptyList();
-            }
+        if (billType == null) {
+            return fortunePayeeRepo.getEnablePayeeList(bookId, null);
         }
+        BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
+        if (billTypeEnum == null) {
+            return Collections.emptyList();
+        }
+        return switch (billTypeEnum) {
+            case EXPENSE, LOSS, ADVANCE, LOAN_OUT, LOAN_REPAY ->
+                    fortunePayeeRepo.getEnablePayeeList(bookId, BillTypeEnum.EXPENSE.getValue());
+            case INCOME, PROFIT, REIMBURSE, LOAN_RECOVER, LOAN_IN ->
+                    fortunePayeeRepo.getEnablePayeeList(bookId, BillTypeEnum.INCOME.getValue());
+            default -> Collections.emptyList();
+        };
     }
 
     public void add(FortunePayeeAddCommand addCommand) {

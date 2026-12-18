@@ -4,19 +4,38 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.fortuneboot.common.enums.fortune.CategoryTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
+import com.fortuneboot.domain.command.fortune.FortuneBillExtraAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneRecurringBillRuleAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneRecurringBillRuleModifyCommand;
+import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillLogEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
 import com.fortuneboot.domain.query.fortune.FortuneRecurringBillRuleQuery;
+import com.fortuneboot.factory.fortune.factory.FortuneAccountFactory;
+import com.fortuneboot.factory.fortune.factory.FortuneBillFactory;
+import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
+import com.fortuneboot.factory.fortune.factory.FortuneCategoryFactory;
+import com.fortuneboot.factory.fortune.factory.FortuneMemberFactory;
+import com.fortuneboot.factory.fortune.factory.FortunePayeeFactory;
 import com.fortuneboot.factory.fortune.factory.FortuneRecurringBillRuleFactory;
+import com.fortuneboot.factory.fortune.factory.FortuneTagFactory;
+import com.fortuneboot.factory.fortune.model.FortuneAccountModel;
+import com.fortuneboot.factory.fortune.model.FortuneBillModel;
+import com.fortuneboot.factory.fortune.model.FortuneBookModel;
+import com.fortuneboot.factory.fortune.model.FortuneCategoryModel;
+import com.fortuneboot.factory.fortune.model.FortuneMemberModel;
+import com.fortuneboot.factory.fortune.model.FortunePayeeModel;
 import com.fortuneboot.factory.fortune.model.FortuneRecurringBillRuleModel;
+import com.fortuneboot.factory.fortune.model.FortuneTagModel;
 import com.fortuneboot.repository.fortune.FortuneRecurringBillLogRepo;
-import com.fortuneboot.service.fortune.FortuneBillExtraCategoryValidator;
 import com.fortuneboot.repository.fortune.FortuneRecurringBillRuleRepo;
+import com.fortuneboot.service.fortune.FortuneBillExtraCategoryValidator;
+import com.fortuneboot.service.fortune.FortuneCurrencyValidator;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
@@ -27,6 +46,8 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -49,6 +70,14 @@ public class FortuneRecurringBillService {
     private final FortuneRecurringBillScheduleService scheduleService;
     private final FortuneRecurringBillRecoveryService recoveryService;
     private final FortuneBillExtraCategoryValidator extraCategoryValidator;
+    private final FortuneBookFactory fortuneBookFactory;
+    private final FortuneAccountFactory fortuneAccountFactory;
+    private final FortuneCategoryFactory fortuneCategoryFactory;
+    private final FortunePayeeFactory fortunePayeeFactory;
+    private final FortuneTagFactory fortuneTagFactory;
+    private final FortuneMemberFactory fortuneMemberFactory;
+    private final FortuneBillFactory fortuneBillFactory;
+    private final ApplicationScopeBo applicationScopeBo;
 
     public IPage<FortuneRecurringBillRuleEntity> getRulePage(FortuneRecurringBillRuleQuery query) {
         return fortuneRecurringBillRuleRepo.page(query.toPage(), query.addQueryCondition());
@@ -64,8 +93,7 @@ public class FortuneRecurringBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void addNewRule(FortuneRecurringBillRuleAddCommand addCommand) {
-        validateBillRequestBookId(addCommand.getBookId(), addCommand.getBillRequest());
-        extraCategoryValidator.validate(addCommand.getBillRequest());
+        validateBillRequest(addCommand.getBookId(), addCommand.getBillRequest());
         long existingCount = fortuneRecurringBillRuleRepo.count(
                 new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
                         .eq(FortuneRecurringBillRuleEntity::getBookId, addCommand.getBookId())
@@ -91,8 +119,7 @@ public class FortuneRecurringBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void modifyRule(FortuneRecurringBillRuleModifyCommand modifyCommand) {
-        validateBillRequestBookId(modifyCommand.getBookId(), modifyCommand.getBillRequest());
-        extraCategoryValidator.validate(modifyCommand.getBillRequest());
+        validateBillRequest(modifyCommand.getBookId(), modifyCommand.getBillRequest());
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(modifyCommand.getRuleId());
         rule.checkBookId(modifyCommand.getBookId());
         rule.loadModifyCommand(modifyCommand);
@@ -144,6 +171,7 @@ public class FortuneRecurringBillService {
     public void enableRule(Long bookId, Long ruleId) {
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
         rule.checkBookId(bookId);
+        fortuneBookFactory.loadById(bookId).checkUsable();
         rule.ensureCanBeEnabled();
         rule.setEnable(Boolean.TRUE);
         fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
@@ -225,6 +253,128 @@ public class FortuneRecurringBillService {
                 new LambdaQueryWrapper<FortuneRecurringBillLogEntity>()
                         .in(FortuneRecurringBillLogEntity::getRuleId, ruleIds));
         fortuneRecurringBillRuleRepo.removeBatchByIds(ruleIds);
+    }
+
+    private void validateBillRequest(Long ruleBookId, FortuneBillAddCommand billRequest) {
+        if (Objects.isNull(billRequest)) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "周期记账账单请求参数不能为空");
+        }
+        validateBillRequestBookId(ruleBookId, billRequest);
+
+        FortuneBookModel bookModel = fortuneBookFactory.loadById(ruleBookId);
+        bookModel.checkUsable();
+
+        extraCategoryValidator.validate(billRequest);
+        extraCategoryValidator.validateCommandSemantics(billRequest);
+
+        FortuneBillModel billProbe = fortuneBillFactory.create();
+        billProbe.loadAddCommand(billRequest);
+        BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billRequest.getBillType());
+
+        FortuneAccountModel fromAccount = null;
+        if (Objects.nonNull(billRequest.getAccountId())) {
+            fromAccount = fortuneAccountFactory.loadById(billRequest.getAccountId());
+            fromAccount.checkGroupId(bookModel.getGroupId());
+            fromAccount.checkEnable();
+            if (billTypeEnum == BillTypeEnum.EXPENSE) {
+                fromAccount.checkCanExpense();
+            } else if (billTypeEnum == BillTypeEnum.INCOME || billTypeEnum == BillTypeEnum.PROFIT) {
+                fromAccount.checkCanIncome();
+            } else if (billTypeEnum == BillTypeEnum.TRANSFER) {
+                fromAccount.checkCanTransferOut();
+            }
+        }
+
+        FortuneAccountModel toAccount = null;
+        if (Objects.nonNull(billRequest.getToAccountId())) {
+            toAccount = fortuneAccountFactory.loadById(billRequest.getToAccountId());
+            toAccount.checkGroupId(bookModel.getGroupId());
+            toAccount.checkEnable();
+            if (billTypeEnum == BillTypeEnum.TRANSFER) {
+                toAccount.checkCanTransferIn();
+            }
+        }
+
+        if (billTypeEnum == BillTypeEnum.TRANSFER) {
+            BigDecimal amount = billRequest.getAmount();
+            BigDecimal converted = FortuneCurrencyValidator.convertCurrency(
+                    amount,
+                    fromAccount.getCurrencyCode(),
+                    toAccount.getCurrencyCode(),
+                    applicationScopeBo.getCurrencyTemplateBoList()
+            );
+            if (converted != null && !fromAccount.getCurrencyCode().trim().equalsIgnoreCase(toAccount.getCurrencyCode().trim())) {
+                converted = converted.setScale(2, RoundingMode.HALF_UP);
+            }
+            extraCategoryValidator.validateNetAmount(billRequest, amount, converted);
+        } else if (CollectionUtils.isNotEmpty(billRequest.getCategoryAmountPair())) {
+            BigDecimal amount = billRequest.getCategoryAmountPair().stream()
+                    .map(CategoryAmountDTO::getAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            extraCategoryValidator.validateNetAmount(billRequest, amount, amount);
+
+            List<Long> distinctCategoryIds = billRequest.getCategoryAmountPair().stream()
+                    .map(CategoryAmountDTO::getCategoryId)
+                    .distinct()
+                    .toList();
+            List<FortuneCategoryModel> categoryModels = fortuneCategoryFactory.loadByIds(distinctCategoryIds);
+            if (categoryModels.size() != distinctCategoryIds.size()
+                    || categoryModels.stream().anyMatch(c -> !Objects.equals(c.getBookId(), ruleBookId))) {
+                throw new ApiException(ErrorCode.Business.BILL_CATEGORY_NOT_EXIST);
+            }
+            Integer expectedCategoryType = billTypeEnum == BillTypeEnum.EXPENSE
+                    ? CategoryTypeEnum.EXPENSE.getValue()
+                    : CategoryTypeEnum.INCOME.getValue();
+            if (categoryModels.stream().anyMatch(c -> !Objects.equals(c.getCategoryType(), expectedCategoryType))) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "账单分类类型与账单收支类型不匹配");
+            }
+            billProbe.checkCategoryListEnable(categoryModels);
+        }
+
+        if (CollectionUtils.isNotEmpty(billRequest.getExtras())) {
+            List<Long> extraCatIds = billRequest.getExtras().stream()
+                    .map(FortuneBillExtraAddCommand::getCategoryId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (CollectionUtils.isNotEmpty(extraCatIds)) {
+                List<FortuneCategoryModel> extraCats = fortuneCategoryFactory.loadByIds(extraCatIds);
+                if (extraCats.size() != extraCatIds.size()
+                        || extraCats.stream().anyMatch(c -> !Objects.equals(c.getBookId(), ruleBookId))) {
+                    throw new ApiException(ErrorCode.Business.BILL_CATEGORY_NOT_EXIST);
+                }
+                billProbe.checkCategoryListEnable(extraCats);
+            }
+        }
+
+        if (Objects.nonNull(billRequest.getPayeeId())) {
+            FortunePayeeModel payee = fortunePayeeFactory.loadById(billRequest.getPayeeId());
+            billProbe.checkPayeeExist(payee);
+            if (!Objects.equals(payee.getBookId(), ruleBookId)) {
+                throw new ApiException(ErrorCode.Business.BILL_PAYEE_NOT_EXIST);
+            }
+            billProbe.checkPayeeEnable(payee);
+        }
+
+        if (CollectionUtils.isNotEmpty(billRequest.getTagIdList())) {
+            List<Long> distinctTagIds = billRequest.getTagIdList().stream().distinct().toList();
+            List<FortuneTagModel> tagModels = fortuneTagFactory.loadByIds(distinctTagIds);
+            if (tagModels.size() != distinctTagIds.size()
+                    || tagModels.stream().anyMatch(t -> !Objects.equals(t.getBookId(), ruleBookId))) {
+                throw new ApiException(ErrorCode.Business.BILL_TAG_NOT_EXIST);
+            }
+            billProbe.checkTagListEnable(tagModels);
+        }
+
+        if (CollectionUtils.isNotEmpty(billRequest.getMemberIdList())) {
+            List<Long> distinctMemberIds = billRequest.getMemberIdList().stream().distinct().toList();
+            List<FortuneMemberModel> memberModels = fortuneMemberFactory.loadByIds(distinctMemberIds);
+            if (memberModels.size() != distinctMemberIds.size()
+                    || memberModels.stream().anyMatch(m -> !Objects.equals(m.getBookId(), ruleBookId))) {
+                throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, distinctMemberIds, "家庭成员");
+            }
+            billProbe.checkMemberListEnable(memberModels);
+        }
     }
 
     private void validateBillRequestBookId(Long ruleBookId, FortuneBillAddCommand billRequest) {

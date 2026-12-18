@@ -40,6 +40,19 @@ public class FortuneRecurringBillExecutor {
     @RecurringBillLog(value = "执行周期记账")
     @Transactional(rollbackFor = Exception.class)
     public Long executeRecurringBill(Long ruleId, LocalDateTime executionTime) {
+        if (ruleId == null || executionTime == null) {
+            return null;
+        }
+        // 占槽前先快速检查是否尚未到达开始日期，避免在 startDate 之前每次定时触发都抛异常写入虚假 FAILURE 执行日志
+        FortuneRecurringBillRuleEntity preCheck = fortuneRecurringBillRuleRepo.getById(ruleId);
+        if (preCheck == null || !Boolean.TRUE.equals(preCheck.getEnable())) {
+            return null;
+        }
+        if (preCheck.getStartDate() != null && executionTime.toLocalDate().isBefore(preCheck.getStartDate())) {
+            log.info("规则尚未到开始日期({})，跳过本次调度触发，规则ID: {}", preCheck.getStartDate(), ruleId);
+            return null;
+        }
+
         // 先原子占槽（按 executionTime 去重并锁定规则行），再读取最新规则，避免并发重入或旧快照判断
         if (!fortuneRecurringBillRuleRepo.tryAcquireExecutionSlot(ruleId, executionTime)) {
             log.warn("规则未能获取执行名额（可能已禁用、已执行过该时间点或达到最大次数），规则ID: {}", ruleId);
@@ -60,8 +73,12 @@ public class FortuneRecurringBillExecutor {
             return null;
         }
         if (rule.checkBeforeStartDate(executionTime.toLocalDate())) {
-            log.info("规则尚未到开始日期，跳过执行，规则ID: {}", rule.getRuleId());
-            throw new IllegalStateException("规则尚未到开始日期");
+            log.info("规则并发更新后尚未到开始日期，回退占槽并跳过执行，规则ID: {}", rule.getRuleId());
+            long rollbackCount = Math.max(0L, Objects.requireNonNullElse(rule.getExecutedCount(), 1L) - 1L);
+            fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                    .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
+                    .set(FortuneRecurringBillRuleEntity::getExecutedCount, rollbackCount));
+            return null;
         }
 
         // 解析账单参数并执行
@@ -96,33 +113,6 @@ public class FortuneRecurringBillExecutor {
 
         log.info("周期记账执行成功，规则ID: {}, 执行时间: {}", ruleId, executionTime);
         return billId;
-    }
-
-    /**
-     * 检查执行条件
-     */
-    private boolean checkExecutionConditions(FortuneRecurringBillRuleModel rule, LocalDateTime executionTime) {
-        // 检查是否超过最大执行次数
-        if (rule.checkOverExecutions()) {
-            log.info("规则已达到最大执行次数，停止执行，规则ID: {}", rule.getRuleId());
-            disableRule(rule);
-            return false;
-        }
-
-        // 检查是否超过结束日期
-        if (rule.checkOverEndDate(executionTime.toLocalDate())) {
-            log.info("规则已超过结束日期，停止执行，规则ID: {}", rule.getRuleId());
-            disableRule(rule);
-            return false;
-        }
-
-        // 检查是否在开始日期之前
-        if (rule.checkBeforeStartDate(executionTime.toLocalDate())) {
-            log.info("规则尚未到开始日期，跳过执行，规则ID: {}", rule.getRuleId());
-            return false;
-        }
-
-        return true;
     }
 
     /**

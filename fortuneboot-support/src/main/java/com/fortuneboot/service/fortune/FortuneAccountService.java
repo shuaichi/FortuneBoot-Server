@@ -110,6 +110,8 @@ public class FortuneAccountService {
     }
 
     public void add(FortuneAccountAddCommand addCommand) {
+        addCommand.setCurrencyCode(
+                FortuneCurrencyValidator.normalizeAndValidate(addCommand.getCurrencyCode(), applicationScopeBo));
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.create();
         fortuneAccountModel.loadAddCommand(addCommand);
         fortuneAccountModel.checkAccountType();
@@ -122,11 +124,13 @@ public class FortuneAccountService {
 
     @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneAccountModifyCommand modifyCommand) {
+        modifyCommand.setCurrencyCode(
+                FortuneCurrencyValidator.normalizeAndValidate(modifyCommand.getCurrencyCode(), applicationScopeBo));
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(modifyCommand.getAccountId());
         fortuneAccountModel.checkGroupId(modifyCommand.getGroupId());
         financeOrderReferenceGuard.lockGroupScope(fortuneAccountModel.getGroupId());
         if (StringUtils.isNotBlank(modifyCommand.getCurrencyCode())
-                && !StringUtils.equals(fortuneAccountModel.getCurrencyCode(), modifyCommand.getCurrencyCode())
+                && !StringUtils.equalsIgnoreCase(fortuneAccountModel.getCurrencyCode(), modifyCommand.getCurrencyCode())
                 && Boolean.TRUE.equals(fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(modifyCommand.getAccountId()))) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, fortuneAccountModel.getAccountName());
         }
@@ -295,40 +299,16 @@ public class FortuneAccountService {
     }
 
     /**
-     * 货币转换（账本汇率以 USD 为基础：1 USD = rate 本币）
-     * 公式：
-     * 源币种 → USD: amount ÷ sourceRate
-     * USD → 目标币种: usdAmount × targetRate
+     * 货币转换（账本汇率以 USD 为基础：1 USD = rate 本币，大小写不敏感且空值安全）
      */
     private BigDecimal convertCurrency(BigDecimal amount,
                                        String sourceCurrency,
                                        String targetCurrency,
                                        List<CurrencyTemplateBo> rateList) {
-        if (sourceCurrency == null || targetCurrency == null || sourceCurrency.equals(targetCurrency)) {
+        if (StringUtils.isBlank(sourceCurrency) || StringUtils.isBlank(targetCurrency)) {
             return amount;
         }
-
-        BigDecimal sourceRate = rateList.stream()
-                .filter(r -> sourceCurrency.equals(r.getCurrencyName()))
-                .findFirst()
-                .map(CurrencyTemplateBo::getRate)
-                .orElseThrow(() -> new ApiException(ErrorCode.Business.APR_NOT_FOUND, sourceCurrency, "USD"));
-
-        BigDecimal targetRate = rateList.stream()
-                .filter(r -> targetCurrency.equals(r.getCurrencyName()))
-                .findFirst()
-                .map(CurrencyTemplateBo::getRate)
-                .orElseThrow(() -> new ApiException(ErrorCode.Business.APR_NOT_FOUND, "USD", targetCurrency));
-
-        if (sourceRate == null || sourceRate.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new ApiException(ErrorCode.Business.INVALID_EXCHANGE_RATE, sourceCurrency, sourceRate);
-        }
-        if (targetRate == null || targetRate.compareTo(BigDecimal.ZERO) <= 0) {
-            throw new ApiException(ErrorCode.Business.INVALID_EXCHANGE_RATE, targetCurrency, targetRate);
-        }
-
-        BigDecimal usdAmount = amount.divide(sourceRate, 10, RoundingMode.HALF_UP);
-        return usdAmount.multiply(targetRate);
+        return FortuneCurrencyValidator.convertCurrency(amount, sourceCurrency, targetCurrency, rateList);
     }
 
 
