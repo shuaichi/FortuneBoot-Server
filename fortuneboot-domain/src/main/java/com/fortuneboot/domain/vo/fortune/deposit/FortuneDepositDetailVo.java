@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -56,14 +57,18 @@ public class FortuneDepositDetailVo {
         private BigDecimal principalAmount;
         private Integer status;
         private String statusDesc;
-        private LocalDate confirmDate;
+        private LocalDateTime confirmDate;
     }
 
     @Data
     public static class ExtraVo {
         private Long extraId;
         private BigDecimal amount;
-        private LocalDate receivedDate;
+        private LocalDateTime receivedDate;
+        private Long accountId;
+        private String accountName;
         private String remark;
+        /** 附件原文件名列表（来自 fortune_file）。 */
+        private List<String> fileNames;
     }
 }

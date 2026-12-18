@@ -192,4 +192,7 @@ public class FortuneBillVo {
      * 附加费用（手续费/优惠）
      */
     private List<FortuneBillExtraVo> extras;
+
+    /** 存单派生流水标识（非空表示由存单派生；C段前端据此置灰不可改字段）。 */
+    private Long depositId;
 }

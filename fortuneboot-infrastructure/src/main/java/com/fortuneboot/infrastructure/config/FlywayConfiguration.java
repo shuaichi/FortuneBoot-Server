@@ -65,7 +65,8 @@ public class FlywayConfiguration {
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.8.1__bill_book_converted_amount.sql",
                     "V1.9.0__deposit.sql",
-                    "V1.9.1__deposit_menu.sql"
+                    "V1.9.1__deposit_menu.sql",
+                    "V1.9.2__deposit_datetime.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -86,7 +87,8 @@ public class FlywayConfiguration {
                     "V1.8.2__fix_group_default_book_id_bigint.sql",
                     "V1.8.3__bill_book_converted_amount.sql",
                     "V1.9.0__deposit.sql",
-                    "V1.9.1__deposit_menu.sql"
+                    "V1.9.1__deposit_menu.sql",
+                    "V1.9.2__deposit_datetime.sql"
             }
     );
 

@@ -26,6 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -72,10 +73,13 @@ public class FortuneDepositVoidTest extends DepositIntegrationTestBase {
     @DisplayName("已确认过1期 → 拒绝作废")
     void rejectAfterConfirmed() {
         FortuneDepositDetailVo vo = createXue();
+        // E 护栏：目标期次付息日提前
+        Long firstId = installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId();
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?", firstId);
         FortuneDepositConfirmCommand c = new FortuneDepositConfirmCommand();
         c.setBookId(901L); c.setDepositId(vo.getDepositId());
-        c.setInstallmentId(installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId());
-        c.setConfirmDate(LocalDate.of(2027, 1, 10));
+        c.setInstallmentId(firstId);
+        c.setConfirmDate(LocalDateTime.of(2027, 1, 10, 0, 0));
         service.confirmInstallment(c);
         assertThatThrownBy(() -> service.voidDeposit(901L, vo.getDepositId())).isInstanceOf(ApiException.class);
     }

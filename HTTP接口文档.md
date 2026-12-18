@@ -2552,7 +2552,7 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 - `exportHuman`：Excel，中文列头 12 列（存单名称/本金/年利率/起存日/期限/付息方式/付息日/到期日/累计已收利息/剩余期数/下次付息日/状态）。原始账单导出 `FortuneBillDownloadVo` 保持不变。
 - `exportMachine`：JSON，字段名固定英文、枚举原值+枚举名、日期 ISO-8601、金额两位小数字符串。
 
-## 新增错误码（33001—33009）
+## 新增错误码（33001—33013）
 
 | code | 常量 | 说明 |
 |------|------|------|
@@ -2565,3 +2565,30 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 | 33007 | DEPOSIT_CANNOT_VOID | 已有确认期次或额外利息，不能作废 |
 | 33008 | DEPOSIT_AMOUNT_INVALID | 金额非法 |
 | 33009 | DEPOSIT_INSTALLMENT_VOIDED | 期次已作废，不能确认 |
+| 33010 | DEPOSIT_EXTRA_ACCOUNT_INVALID | 到账账户无效或不可收款 |
+| 33011 | DEPOSIT_BILL_LOCKED | 存单派生流水只能改金额、时间、备注与附件 |
+| 33013 | DEPOSIT_CONFIRM_TOO_EARLY | 第 N 期付息日还有 N 天，付息日前 7 天才可确认 |
+
+---
+
+## v1.0.3 存单增量说明（2026-12-18）
+
+### 时间精确到秒（V1.9.2）
+- `confirmInstallment` 的 `confirmDate`：`LocalDateTime`，格式 `yyyy-MM-dd HH:mm:ss`，为空取服务器当前时间到秒；派生流水 `trade_time`、期次 `confirm_date` 均带秒。
+- `addExtraInterest` 的 `receivedDate` 同上；`fortune_deposit_extra.received_date` 与派生流水均带秒。
+- `InstallmentVo.confirmDate`、`ExtraVo.receivedDate` 返回到秒。V1.9.2 迁移：sqlite 老日期补 ` 00:00:00`，mysql `date` 改 `datetime`。
+
+### 额外利息改为 multipart
+`POST /fortune/deposit/addExtraInterest` 改为与账单 add 同构：`@RequestPart("data")`（JSON command）+ `@RequestPart(value="files", required=false)`（附件）。command 增 `accountId`（可选，默认存单银行卡；传了须是该分组下可收入/启用账户，否则 33010）、`remark`、附件走 `fortune_file`（bill_id=派生收入流水）。详情 `extras[]` 每条含 `receivedDate/accountId/accountName/remark/fileNames[]`。
+
+### 提前 7 天确认（E）
+- 确认开放窗口：`dueDate - 7 天` 起可确认，**所有期次含带本金的末期/到期一次**（提前确认带本金期次=本金提前回卡、存单提前结清）。
+- 早于窗口确认 → 33013。提醒清单纳入 `dueDate <= today+7`（不再只 dueDate<=today），`FortuneDepositReminderVo` 加 `earlyDays`（0=当天/逾期，>0=距付息日还有 N 天）。
+- 提前文案（earlyDays>0）：`REMINDER_INTEREST_EARLY_TEXT / MATURITY_EARLY_TEXT / ONE_TIME_EARLY_TEXT`。到期/当天沿用原三句（已去掉多余"存单"二字）。
+
+### 派生单编辑回填（C）
+`fortune_bill.deposit_id` 非空的流水为派生单：
+- 只允许改 **金额 / 交易时间 / 备注 / 附件**；改账本/账户/转入账户/类型/分类 → 33011。
+- 金额回填：期次利息单（`installment.interest_bill_id`）改金额→回写 `interest_amount` 并重算 `total_interest`；额外利息单（`extra.bill_id`）→回写 `amount`。**本金类（末期本金 `principal_bill_id`、建单转账、提前支取、收益冲回）金额锁定**，改则 33011（提示作废重开/在存单里操作）。
+- 时间回填：改 `trade_time` → 同步 `installment.confirm_date` / `extra.received_date`（同一事实只存一处）。
+- `FortuneBillVo` 增 `depositId`，前端账单编辑页据此置灰不可改字段并给提示。

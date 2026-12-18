@@ -11,6 +11,7 @@ import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 存单付息计划表（一期一行，建单时一次落库）。
@@ -36,7 +37,7 @@ public class FortuneDepositInstallmentEntity extends BaseEntity<FortuneDepositIn
     @TableField("principal_amount") private BigDecimal principalAmount;
     /** 1待收 2已确认 3已作废。 */
     @TableField("status") private Integer status;
-    @TableField("confirm_date") private LocalDate confirmDate;
+    @TableField("confirm_date") private LocalDateTime confirmDate;
     @TableField("interest_bill_id") private Long interestBillId;
     @TableField("principal_bill_id") private Long principalBillId;
 }

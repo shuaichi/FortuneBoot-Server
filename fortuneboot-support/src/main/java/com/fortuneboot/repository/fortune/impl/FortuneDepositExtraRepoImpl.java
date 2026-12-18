@@ -28,4 +28,12 @@ public class FortuneDepositExtraRepoImpl
                 .orderByAsc(FortuneDepositExtraEntity::getExtraId);
         return this.list(wrapper);
     }
+
+    @Override
+    public FortuneDepositExtraEntity getByBillId(Long billId) {
+        LambdaQueryWrapper<FortuneDepositExtraEntity> wrapper =
+                WrapperUtil.getLambdaQueryWrapper(FortuneDepositExtraEntity.class);
+        wrapper.eq(FortuneDepositExtraEntity::getBillId, billId);
+        return this.getOne(wrapper);
+    }
 }

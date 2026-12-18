@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -88,7 +89,10 @@ public class FortuneDepositRest {
     @PostMapping("/addExtraInterest")
     @AccessLog(title = "好记-存单", businessType = BusinessTypeEnum.ADD)
     @PreAuthorize("@fortune.bookActorPermission(#command.getBookId())")
-    public ResponseDTO<FortuneDepositExtraVo> addExtraInterest(@Valid @RequestBody FortuneDepositExtraCommand command) {
+    public ResponseDTO<FortuneDepositExtraVo> addExtraInterest(
+            @RequestPart("data") @Valid FortuneDepositExtraCommand command,
+            @RequestPart(name = "files", required = false) List<MultipartFile> fileList) {
+        command.setFileList(fileList);
         return ResponseDTO.ok(depositService.addExtraInterest(command));
     }
 

@@ -28,6 +28,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -67,7 +68,7 @@ public class FortuneDepositConfirmTest extends DepositIntegrationTestBase {
         c.setBookId(901L);
         c.setDepositId(depositId);
         c.setInstallmentId(installmentId);
-        c.setConfirmDate(LocalDate.of(2027, 1, 10));
+        c.setConfirmDate(LocalDateTime.of(2027, 1, 10, 0, 0));
         return c;
     }
 
@@ -76,6 +77,9 @@ public class FortuneDepositConfirmTest extends DepositIntegrationTestBase {
     void confirmFirst() {
         FortuneDepositDetailVo vo = createXue();
         Long depositAccountId = vo.getDepositAccountId();
+        // E 护栏：付息日前7天才可确认；把目标期次付息日提前到今天之前
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?",
+                firstInstallmentId(vo.getDepositId()));
         FortuneDepositConfirmVo result = service.confirmInstallment(confirmCmd(vo.getDepositId(), firstInstallmentId(vo.getDepositId())));
 
         assertThat(result.getInterestBillId()).isNotNull();
@@ -108,6 +112,8 @@ public class FortuneDepositConfirmTest extends DepositIntegrationTestBase {
         FortuneDepositDetailVo vo = createXue();
         List<FortuneDepositInstallmentEntity> rows = installmentRepo.listByDepositId(vo.getDepositId());
         Long lastId = rows.get(rows.size() - 1).getInstallmentId();
+        // E 护栏：带本金的末期也提前到今天之前才可确认
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?", lastId);
 
         FortuneDepositConfirmVo result = service.confirmInstallment(confirmCmd(vo.getDepositId(), lastId));
 

@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import lombok.Data;
 
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 确认到账入参。
@@ -20,7 +20,7 @@ public class FortuneDepositConfirmCommand {
     private Long depositId;
     @NotNull @Positive
     private Long installmentId;
-    /** 确认日，默认今天。 */
-    @JsonFormat(pattern = "yyyy-MM-dd")
-    private LocalDate confirmDate;
+    /** 确认时间，精确到秒；为空取服务器当前时间到秒。 */
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime confirmDate;
 }

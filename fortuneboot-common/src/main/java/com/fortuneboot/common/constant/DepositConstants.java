@@ -70,9 +70,21 @@ public final class DepositConstants {
     public static final String BILL_TITLE_REVERSE = "存单收益冲回-%s";
 
     // ---------------------------- 提醒文案模板 ----------------------------
-    public static final String REMINDER_INTEREST_TEXT = "%s存单本期利息 %s 元到了，点一下确认";
-    public static final String REMINDER_MATURITY_TEXT = "%s存单今天到期，本金 %s + 末期利息 %s 该回卡了";
-    public static final String REMINDER_ONE_TIME_TEXT = "%s存单今天到期，本金 %s + 利息 %s 该回卡了";
+    // 注意：%s 是存单名（可能自带"存单"二字），模板里不能再写"存单"避免重复。
+    public static final String REMINDER_INTEREST_TEXT = "%s本期利息 %s 元到了，点一下确认";
+    public static final String REMINDER_MATURITY_TEXT = "%s今天到期，本金 %s + 末期利息 %s 该回卡了";
+    public static final String REMINDER_ONE_TIME_TEXT = "%s今天到期，本金 %s + 利息 %s 该回卡了";
+
+    // 提前到账文案（earlyDays>0）：距付息日还有 N 天
+    public static final String REMINDER_INTEREST_EARLY_TEXT =
+            "%s本期利息 %s 元已提前到账（距付息日还有 %d 天），点一下确认";
+    public static final String REMINDER_MATURITY_EARLY_TEXT =
+            "%s即将到期（还有 %d 天），本金 %s + 末期利息 %s 该回卡了，已到账可先确认";
+    public static final String REMINDER_ONE_TIME_EARLY_TEXT =
+            "%s即将到期（还有 %d 天），本金 %s + 利息 %s 该回卡了，已到账可先确认";
+
+    /** 确认到账开放窗口：付息日前 N 天起可确认（含带本金的末期/到期一次）。 */
+    public static final int CONFIRM_WINDOW_DAYS = 7;
 
     /** 默认导出文件名（不含扩展名）。 */
     public static final String EXPORT_FILE_NAME = "存单列表";

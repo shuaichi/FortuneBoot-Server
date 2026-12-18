@@ -22,6 +22,8 @@ public class FortuneDepositReminderVo {
     private String reminderTypeDesc;
     private LocalDate dueDate;
     private Integer overdueDays;
+    /** 距付息日还有几天（0=当天或逾期；>0=提前 N 天）。 */
+    private Integer earlyDays;
     private BigDecimal interestAmount;
     private BigDecimal principalAmount;
     private BigDecimal totalAmount;

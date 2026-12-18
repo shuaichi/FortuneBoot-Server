@@ -26,6 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -54,7 +55,7 @@ public class FortuneDepositExtraTest extends DepositIntegrationTestBase {
     private FortuneDepositExtraCommand extraCmd(Long depositId, String amount) {
         FortuneDepositExtraCommand c = new FortuneDepositExtraCommand();
         c.setBookId(901L); c.setDepositId(depositId); c.setAmount(new BigDecimal(amount));
-        c.setReceivedDate(LocalDate.of(2026, 12, 7)); c.setRemark("额外利息");
+        c.setReceivedDate(LocalDateTime.of(2026, 12, 7, 0, 0)); c.setRemark("额外利息");
         return c;
     }
 
@@ -79,10 +80,13 @@ public class FortuneDepositExtraTest extends DepositIntegrationTestBase {
     void extraPlusFirstInstallment() {
         FortuneDepositDetailVo vo = createXue();
         service.addExtraInterest(extraCmd(vo.getDepositId(), "1700"));
+        // E 护栏：目标期次付息日提前
+        Long firstId = installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId();
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?", firstId);
         FortuneDepositConfirmCommand c = new FortuneDepositConfirmCommand();
         c.setBookId(901L); c.setDepositId(vo.getDepositId());
-        c.setInstallmentId(installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId());
-        c.setConfirmDate(LocalDate.of(2027, 1, 10));
+        c.setInstallmentId(firstId);
+        c.setConfirmDate(LocalDateTime.of(2027, 1, 10, 0, 0));
         service.confirmInstallment(c);
 
         assertThat(service.detail(901L, vo.getDepositId()).getReceivedInterest()).isEqualByComparingTo("3125.21");

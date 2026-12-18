@@ -10,7 +10,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 /**
  * 存单额外利息表。
@@ -29,7 +29,7 @@ public class FortuneDepositExtraEntity extends BaseEntity<FortuneDepositExtraEnt
     @TableField("deposit_id") private Long depositId;
     @TableField("book_id") private Long bookId;
     @TableField("amount") private BigDecimal amount;
-    @TableField("received_date") private LocalDate receivedDate;
+    @TableField("received_date") private LocalDateTime receivedDate;
     @TableField("account_id") private Long accountId;
     @TableField("bill_id") private Long billId;
     @TableField("remark") private String remark;

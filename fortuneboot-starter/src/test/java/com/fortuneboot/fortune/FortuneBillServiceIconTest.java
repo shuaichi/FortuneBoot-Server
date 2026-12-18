@@ -119,6 +119,9 @@ class FortuneBillServiceIconTest {
         fortuneBillExtraRepo,
         extraCategoryValidator,
         mock(FortuneBillOrderPipelineAdapter.class),
+        mock(com.fortuneboot.repository.fortune.deposit.FortuneDepositInstallmentRepo.class),
+        mock(com.fortuneboot.repository.fortune.deposit.FortuneDepositExtraRepo.class),
+        mock(com.fortuneboot.repository.fortune.deposit.FortuneDepositRepo.class),
         mock(TransactionTemplate.class),
         mock(FortuneBillImportExcelExporter.class));
 

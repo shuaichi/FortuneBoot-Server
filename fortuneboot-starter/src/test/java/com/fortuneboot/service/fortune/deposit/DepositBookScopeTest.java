@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -62,7 +63,7 @@ class DepositBookScopeTest extends DepositIntegrationTestBase {
         c.setBookId(bookId);
         c.setDepositId(depositId);
         c.setInstallmentId(installmentId);
-        c.setConfirmDate(LocalDate.of(2027, 1, 10));
+        c.setConfirmDate(LocalDateTime.of(2027, 1, 10, 0, 0));
         return c;
     }
 

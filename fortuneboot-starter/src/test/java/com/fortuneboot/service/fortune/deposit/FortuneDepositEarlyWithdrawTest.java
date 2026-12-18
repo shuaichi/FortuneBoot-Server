@@ -29,6 +29,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -55,9 +56,12 @@ public class FortuneDepositEarlyWithdrawTest extends DepositIntegrationTestBase 
         FortuneDepositDetailVo vo = service.add(cmd);
         List<FortuneDepositInstallmentEntity> rows = installmentRepo.listByDepositId(vo.getDepositId());
         for (int i = 0; i < 2; i++) {
+            // E 护栏：付息日前7天才可确认，把要确认的期次付息日提前
+            jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?",
+                    rows.get(i).getInstallmentId());
             FortuneDepositConfirmCommand c = new FortuneDepositConfirmCommand();
             c.setBookId(901L); c.setDepositId(vo.getDepositId()); c.setInstallmentId(rows.get(i).getInstallmentId());
-            c.setConfirmDate(i == 0 ? LocalDate.of(2027, 1, 10) : LocalDate.of(2027, 2, 10));
+            c.setConfirmDate(i == 0 ? LocalDateTime.of(2027, 1, 10, 0, 0) : LocalDateTime.of(2027, 2, 10, 0, 0));
             service.confirmInstallment(c);
         }
         return vo;

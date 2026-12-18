@@ -1,6 +1,7 @@
 package com.fortuneboot.repository.fortune.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fortuneboot.common.constant.DepositConstants;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fortuneboot.common.enums.fortune.DepositInstallmentStatusEnum;
 import com.fortuneboot.common.utils.mybatis.WrapperUtil;
@@ -11,6 +12,7 @@ import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -35,7 +37,7 @@ public class FortuneDepositInstallmentRepoImpl
 
     @Override
     public boolean updateStatusCas(Long installmentId, Integer expected, Integer target,
-                                   Long interestBillId, Long principalBillId, LocalDate confirmDate) {
+                                   Long interestBillId, Long principalBillId, LocalDateTime confirmDate) {
         LambdaQueryWrapper<FortuneDepositInstallmentEntity> wrapper =
                 WrapperUtil.getLambdaQueryWrapper(FortuneDepositInstallmentEntity.class);
         wrapper.eq(FortuneDepositInstallmentEntity::getInstallmentId, installmentId)
@@ -60,12 +62,30 @@ public class FortuneDepositInstallmentRepoImpl
     }
 
     @Override
+    public List<FortuneDepositInstallmentEntity> listByBillId(Long billId) {
+        LambdaQueryWrapper<FortuneDepositInstallmentEntity> wrapper =
+                WrapperUtil.getLambdaQueryWrapper(FortuneDepositInstallmentEntity.class);
+        wrapper.eq(FortuneDepositInstallmentEntity::getInterestBillId, billId);
+        return this.list(wrapper);
+    }
+
+    @Override
+    public List<FortuneDepositInstallmentEntity> listPrincipalByBillId(Long billId) {
+        LambdaQueryWrapper<FortuneDepositInstallmentEntity> wrapper =
+                WrapperUtil.getLambdaQueryWrapper(FortuneDepositInstallmentEntity.class);
+        wrapper.eq(FortuneDepositInstallmentEntity::getPrincipalBillId, billId);
+        return this.list(wrapper);
+    }
+
+    @Override
     public List<FortuneDepositInstallmentEntity> listDueReminders(Long bookId, LocalDate today) {
         LambdaQueryWrapper<FortuneDepositInstallmentEntity> wrapper =
                 WrapperUtil.getLambdaQueryWrapper(FortuneDepositInstallmentEntity.class);
+        // E：提前 7 天开放确认，含带本金的末期/到期一次（不过滤 principalAmount）
         wrapper.eq(FortuneDepositInstallmentEntity::getBookId, bookId)
                 .eq(FortuneDepositInstallmentEntity::getStatus, DepositInstallmentStatusEnum.PENDING.getValue())
-                .le(FortuneDepositInstallmentEntity::getDueDate, today)
+                .le(FortuneDepositInstallmentEntity::getDueDate,
+                        today.plusDays(DepositConstants.CONFIRM_WINDOW_DAYS))
                 .orderByAsc(FortuneDepositInstallmentEntity::getDueDate);
         return this.list(wrapper);
     }

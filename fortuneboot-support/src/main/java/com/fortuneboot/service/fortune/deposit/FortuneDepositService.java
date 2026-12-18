@@ -47,6 +47,7 @@ import com.fortuneboot.factory.fortune.model.FortuneBookModel;
 import com.fortuneboot.repository.fortune.deposit.FortuneDepositExtraRepo;
 import com.fortuneboot.repository.fortune.deposit.FortuneDepositInstallmentRepo;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
+import com.fortuneboot.repository.fortune.FortuneFileRepo;
 import com.fortuneboot.repository.fortune.deposit.FortuneDepositRepo;
 import com.fortuneboot.service.fortune.FortuneBillService;
 import lombok.RequiredArgsConstructor;
@@ -78,6 +79,7 @@ public class FortuneDepositService {
     private final FortuneBookFactory bookFactory;
     private final FortuneBillService billService;
     private final FortuneBillRepo fortuneBillRepo;
+    private final FortuneFileRepo fortuneFileRepo;
     /** 无状态纯函数内核，直接实例化，不进 Spring 容器。 */
     private final DepositScheduleCalculator calculator = new DepositScheduleCalculator();
     private final DepositEarlyWithdrawCalculator earlyWithdrawCalculator = new DepositEarlyWithdrawCalculator();
@@ -87,6 +89,11 @@ public class FortuneDepositService {
     /** 今天（统一走可注入时钟，业务代码禁止散落 LocalDate.now()）。 */
     private LocalDate today() {
         return LocalDate.now(clock);
+    }
+
+    /** 当前时间到秒（统一走可注入时钟）。 */
+    private LocalDateTime nowAtSecond() {
+        return LocalDateTime.now(clock).withNano(0);
     }
 
     // =====================================================================
@@ -401,7 +408,20 @@ public class FortuneDepositService {
         vo.setExtraId(row.getExtraId());
         vo.setAmount(row.getAmount());
         vo.setReceivedDate(row.getReceivedDate());
+        vo.setAccountId(row.getAccountId());
         vo.setRemark(row.getRemark());
+        if (row.getAccountId() != null) {
+            try {
+                vo.setAccountName(accountFactory.loadById(row.getAccountId()).getAccountName());
+            } catch (ApiException ignored) {
+                // 账户已删除不影响详情展示
+            }
+        }
+        if (row.getBillId() != null) {
+            vo.setFileNames(fortuneFileRepo.getByBillId(row.getBillId()).stream()
+                    .map(com.fortuneboot.domain.entity.fortune.FortuneFileEntity::getOriginalName)
+                    .toList());
+        }
         return vo;
     }
 
@@ -425,29 +445,36 @@ public class FortuneDepositService {
         if (installment.getStatus().equals(DepositInstallmentStatusEnum.VOIDED.getValue())) {
             throw new ApiException(ErrorCode.Business.DEPOSIT_INSTALLMENT_VOIDED);
         }
+        // E：竖护栏 —— 付息日前 7 天起才可确认（含带本金的末期/到期一次）
+        int daysToDue = (int) ChronoUnit.DAYS.between(today(), installment.getDueDate());
+        if (daysToDue > DepositConstants.CONFIRM_WINDOW_DAYS) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_CONFIRM_TOO_EARLY,
+                    installment.getSeq(), daysToDue, DepositConstants.CONFIRM_WINDOW_DAYS);
+        }
 
-        LocalDate confirmDate = command.getConfirmDate() == null ? today() : command.getConfirmDate();
+        LocalDateTime confirmDateTime = command.getConfirmDate() == null
+                ? nowAtSecond() : command.getConfirmDate().withNano(0);
         boolean isFinal = nvl(installment.getPrincipalAmount()).compareTo(BigDecimal.ZERO) > 0;
 
         // 事务内先做条件更新（幂等/并发）：待收 → 已确认
         // 流水与状态在同一事务里，先插流水再条件更新状态；更新失败即回滚流水
         Long interestBillId = createIncomeBill(deposit,
                 String.format(DepositConstants.BILL_TITLE_INTEREST, deposit.getDepositName(), installment.getSeq()),
-                installment.getInterestAmount(), confirmDate.atStartOfDay());
+                installment.getInterestAmount(), confirmDateTime);
 
         Long principalBillId = null;
         if (isFinal) {
             // 最后一期：同事务追加本金转账（存单账户 → 银行卡）
             principalBillId = deposit.getAccountId() == null ? null : createTransferBill(
                     deposit.getBookId(), deposit.getAccountId(), deposit.getBankAccountId(),
-                    nvl(installment.getPrincipalAmount()), confirmDate.atStartOfDay(),
+                    nvl(installment.getPrincipalAmount()), confirmDateTime,
                     String.format(DepositConstants.BILL_TITLE_MATURITY, deposit.getDepositName()),
                     deposit.getDepositId());
         }
 
         boolean updated = installmentRepo.updateStatusCas(installment.getInstallmentId(),
                 DepositInstallmentStatusEnum.PENDING.getValue(), DepositInstallmentStatusEnum.CONFIRMED.getValue(),
-                interestBillId, principalBillId, confirmDate);
+                interestBillId, principalBillId, confirmDateTime);
         if (!updated) {
             // 并发：另一线程已确认 → 抛业务错误，事务回滚本线程的流水
             throw new ApiException(ErrorCode.Business.DEPOSIT_INSTALLMENT_ALREADY_CONFIRMED);
@@ -518,15 +545,29 @@ public class FortuneDepositService {
                 || amount.scale() > DepositConstants.AMOUNT_SCALE) {
             throw new ApiException(ErrorCode.Business.DEPOSIT_AMOUNT_INVALID, String.valueOf(amount));
         }
-        LocalDate receivedDate = command.getReceivedDate() == null ? today() : command.getReceivedDate();
+        LocalDateTime receivedDateTime = command.getReceivedDate() == null
+                ? nowAtSecond() : command.getReceivedDate().withNano(0);
         Long accountId = command.getAccountId() == null ? deposit.getBankAccountId() : command.getAccountId();
+        // B：到账账户必须是当前分组下可用、可收入、启用的账户，否则 33010（统一码，不泄露底层原因）
+        Long groupId = unwrapBook(bookFactory.loadById(deposit.getBookId())).getGroupId();
+        if (command.getAccountId() != null) {
+            try {
+                FortuneAccountModel account = accountFactory.loadById(accountId);
+                account.checkGroupId(groupId);
+                account.checkEnable();
+                account.checkCanIncome();
+            } catch (ApiException ex) {
+                throw new ApiException(ErrorCode.Business.DEPOSIT_EXTRA_ACCOUNT_INVALID, accountId);
+            }
+        }
         String title = String.format(DepositConstants.BILL_TITLE_EXTRA, deposit.getDepositName());
 
         Long categoryId = interestCategoryResolver.resolveOrCreate(deposit.getBookId());
         FortuneBillAddCommand bill = new FortuneBillAddCommand();
         bill.setBookId(deposit.getBookId());
         bill.setTitle(title);
-        bill.setTradeTime(receivedDate.atStartOfDay());
+        bill.setTradeTime(receivedDateTime);
+        bill.setFileList(command.getFileList());
         bill.setAccountId(accountId);
         bill.setAmount(amount);
         bill.setConvertedAmount(amount);
@@ -542,7 +583,7 @@ public class FortuneDepositService {
         extra.setDepositId(deposit.getDepositId());
         extra.setBookId(command.getBookId());
         extra.setAmount(amount);
-        extra.setReceivedDate(receivedDate);
+        extra.setReceivedDate(receivedDateTime);
         extra.setAccountId(accountId);
         extra.setBillId(billId);
         extra.setRemark(command.getRemark());
@@ -711,14 +752,29 @@ public class FortuneDepositService {
                         ? DepositReminderTypeEnum.ONE_TIME : DepositReminderTypeEnum.FINAL)
                     : DepositReminderTypeEnum.INTEREST;
             int overdueDays = Math.max(0, (int) ChronoUnit.DAYS.between(row.getDueDate(), today));
-            String text = switch (type) {
-                case ONE_TIME -> String.format(DepositConstants.REMINDER_ONE_TIME_TEXT,
-                        deposit.getDepositName(), principal.toPlainString(), interest.toPlainString());
-                case FINAL -> String.format(DepositConstants.REMINDER_MATURITY_TEXT,
-                        deposit.getDepositName(), principal.toPlainString(), interest.toPlainString());
-                default -> String.format(DepositConstants.REMINDER_INTEREST_TEXT,
-                        deposit.getDepositName(), interest.toPlainString());
-            };
+            int earlyDays = (int) ChronoUnit.DAYS.between(today, row.getDueDate());
+            if (earlyDays < 0) earlyDays = 0;
+            String text;
+            if (earlyDays > 0) {
+                // 提前到账：每类一条新模板，带距付息日天数
+                text = switch (type) {
+                    case ONE_TIME -> String.format(DepositConstants.REMINDER_ONE_TIME_EARLY_TEXT,
+                            deposit.getDepositName(), earlyDays, principal.toPlainString(), interest.toPlainString());
+                    case FINAL -> String.format(DepositConstants.REMINDER_MATURITY_EARLY_TEXT,
+                            deposit.getDepositName(), earlyDays, principal.toPlainString(), interest.toPlainString());
+                    default -> String.format(DepositConstants.REMINDER_INTEREST_EARLY_TEXT,
+                            deposit.getDepositName(), interest.toPlainString(), earlyDays);
+                };
+            } else {
+                text = switch (type) {
+                    case ONE_TIME -> String.format(DepositConstants.REMINDER_ONE_TIME_TEXT,
+                            deposit.getDepositName(), principal.toPlainString(), interest.toPlainString());
+                    case FINAL -> String.format(DepositConstants.REMINDER_MATURITY_TEXT,
+                            deposit.getDepositName(), principal.toPlainString(), interest.toPlainString());
+                    default -> String.format(DepositConstants.REMINDER_INTEREST_TEXT,
+                            deposit.getDepositName(), interest.toPlainString());
+                };
+            }
             result.add(FortuneDepositReminderVo.builder()
                     .depositId(deposit.getDepositId())
                     .depositName(deposit.getDepositName())
@@ -727,6 +783,7 @@ public class FortuneDepositService {
                     .reminderTypeDesc(type.getDescription())
                     .dueDate(row.getDueDate())
                     .overdueDays(overdueDays)
+                    .earlyDays(earlyDays)
                     .interestAmount(interest)
                     .principalAmount(principal)
                     .totalAmount(interest.add(principal))

@@ -405,6 +405,12 @@ public enum ErrorCode implements ErrorCodeInterface {
         DEPOSIT_AMOUNT_INVALID(33008, "金额非法：{}", "Business.DEPOSIT_AMOUNT_INVALID"),
 
         DEPOSIT_INSTALLMENT_VOIDED(33009, "该期次已作废，不能确认到账", "Business.DEPOSIT_INSTALLMENT_VOIDED"),
+
+        DEPOSIT_EXTRA_ACCOUNT_INVALID(33010, "到账账户无效或不可收款：{}", "Business.DEPOSIT_EXTRA_ACCOUNT_INVALID"),
+
+        DEPOSIT_BILL_LOCKED(33011, "存单派生流水只能改金额、时间、备注与附件", "Business.DEPOSIT_BILL_LOCKED"),
+
+        DEPOSIT_CONFIRM_TOO_EARLY(33013, "第 {} 期付息日还有 {} 天，付息日前 {} 天才可确认", "Business.DEPOSIT_CONFIRM_TOO_EARLY"),
         ;
 
         private final int code;

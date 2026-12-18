@@ -111,6 +111,11 @@ public class FortuneBillService {
     private final FortuneBillExtraCategoryValidator extraCategoryValidator;
     private final FortuneBillOrderPipelineAdapter orderPipelineAdapter;
 
+    // C 段：存单派生单编辑回填（依赖 repo，避免与存单服务循环依赖）
+    private final com.fortuneboot.repository.fortune.deposit.FortuneDepositInstallmentRepo depositInstallmentRepo;
+    private final com.fortuneboot.repository.fortune.deposit.FortuneDepositExtraRepo depositExtraRepo;
+    private final com.fortuneboot.repository.fortune.deposit.FortuneDepositRepo depositRepo;
+
     private final TransactionTemplate transactionTemplate;
     private final FortuneBillImportExcelExporter importExcelExporter;
 
@@ -538,6 +543,12 @@ public class FortuneBillService {
         originalBill.checkBookId(modifyCommand.getBookId());
         this.validatePublicBillType(originalBill.getBillType());
 
+        // C-1：存单派生单只允许改金额/时间/备注/附件，其余字段锁定（33011）
+        Long derivedDepositId = originalBill.getDepositId();
+        if (derivedDepositId != null) {
+            validateDepositBillLocked(originalBill, modifyCommand);
+        }
+
         // 构建策略执行上下文
         BillStrategyContext context = this.buildContext(originalBill);
 
@@ -611,6 +622,12 @@ public class FortuneBillService {
 
         // 7. 更新账单主记录（并显式写回可能被清空为 null 的外键字段，避免 MyBatis-Plus 忽略 null 导致旧 account_id 残留）
         originalBill.updateById();
+
+        // C-2/C-3：存单派生单金额/时间回填到原存单期次/额外利息
+        if (derivedDepositId != null) {
+            backfillDepositBill(modifyCommand.getBillId(), incomingAmount, previousAmount,
+                    modifyCommand.getTradeTime());
+        }
         if (Objects.isNull(originalBill.getAccountId())
                 || Objects.isNull(originalBill.getToAccountId())
                 || Objects.isNull(originalBill.getPayeeId())) {
@@ -648,6 +665,100 @@ public class FortuneBillService {
         fortuneBillExtraService.batchAdd(modifyCommand.getBillId(), modifyCommand.getExtras());
 
 
+    }
+
+    // ---------------------------------------------------------------------
+    // C 段：存单派生单编辑约束与回填
+    // ---------------------------------------------------------------------
+    /** C-1：派生单只允许改金额/时间/备注/附件，其余字段变更一律 33011。 */
+    private void validateDepositBillLocked(FortuneBillModel original, FortuneBillModifyCommand cmd) {
+        boolean locked =
+                !Objects.equals(original.getBillType(), cmd.getBillType())
+                        || !Objects.equals(original.getAccountId(), cmd.getAccountId())
+                        || !Objects.equals(original.getToAccountId(), cmd.getToAccountId());
+        if (!locked && CollectionUtils.isNotEmpty(cmd.getCategoryAmountPair())) {
+            java.util.Set<Long> oldIds = fortuneCategoryRelationRepo.getByBillId(original.getBillId())
+                    .stream().map(com.fortuneboot.domain.entity.fortune.FortuneCategoryRelationEntity::getCategoryId)
+                    .collect(java.util.stream.Collectors.toSet());
+            java.util.Set<Long> newIds = cmd.getCategoryAmountPair().stream()
+                    .map(com.fortuneboot.domain.dto.fortune.CategoryAmountDTO::getCategoryId)
+                    .filter(Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toSet());
+            locked = !oldIds.equals(newIds);
+        }
+        if (locked) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
+        }
+    }
+
+    /**
+     * C-2/C-3：按角色回填金额与时间到原存单。
+     * 只有期次利息单与额外利息单可改金额；本金类（末期本金/建单转账/提前支取/冲回）金额锁定。
+     */
+    private void backfillDepositBill(Long billId, BigDecimal newAmount, BigDecimal originalAmount,
+                                     java.time.LocalDateTime newTradeTime) {
+        // 期次利息单
+        var interestRow = depositInstallmentRepo.listByBillId(billId);
+        if (!interestRow.isEmpty()) {
+            var row = interestRow.get(0);
+            boolean amountChanged = newAmount != null && !Objects.equals(row.getInterestAmount(), newAmount);
+            if (amountChanged) {
+                row.setInterestAmount(newAmount);
+                depositInstallmentRepo.updateById(row);
+                // 重算 total_interest = Σ各期 interest_amount
+                var all = depositInstallmentRepo.listByDepositId(row.getDepositId());
+                BigDecimal total = all.stream().map(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getInterestAmount)
+                        .filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
+                var dep = depositRepo.getById(row.getDepositId());
+                if (dep != null) {
+                    dep.setTotalInterest(total);
+                    depositRepo.updateById(dep);
+                }
+            }
+            if (newTradeTime != null) {
+                row.setConfirmDate(newTradeTime);
+                depositInstallmentRepo.updateById(row);
+            }
+            return;
+        }
+        // 额外利息单
+        var extra = depositExtraRepo.getByBillId(billId);
+        if (extra != null) {
+            if (newAmount != null && !Objects.equals(extra.getAmount(), newAmount)) {
+                extra.setAmount(newAmount);
+                depositExtraRepo.updateById(extra);
+            }
+            if (newTradeTime != null) {
+                extra.setReceivedDate(newTradeTime);
+                depositExtraRepo.updateById(extra);
+            }
+            return;
+        }
+        // 本金类：金额锁定（C-2），改金额则 33011；时间仍回填到 confirm_date
+        boolean amountChanged = newAmount != null && (originalAmount == null
+                || newAmount.compareTo(originalAmount) != 0);
+        var principalRows = depositInstallmentRepo.listPrincipalByBillId(billId);
+        if (!principalRows.isEmpty()) {
+            if (amountChanged) {
+                throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
+            }
+            if (newTradeTime != null) {
+                var row = principalRows.get(0);
+                row.setConfirmDate(newTradeTime);
+                depositInstallmentRepo.updateById(row);
+            }
+            return;
+        }
+        // 建单转账 / 提前支取 / 收益冲回：按标题前缀识别，金额锁定
+        String title = "";
+        var billOpt = fortuneBillRepo.getById(billId);
+        if (billOpt != null) title = String.valueOf(billOpt.getTitle());
+        boolean principalByTitle = title.startsWith("存单建单-")
+                || title.startsWith("存单提前支取-")
+                || title.startsWith("存单收益冲回-");
+        if (principalByTitle && amountChanged) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
+        }
     }
 
     public void remove(Long bookId, Long billId) {
