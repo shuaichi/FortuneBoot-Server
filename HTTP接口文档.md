@@ -2535,7 +2535,7 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 
 ### FortuneDepositReminderVo（待确认清单）
 
-`depositId/depositName/installmentId/reminderType/reminderTypeDesc/dueDate/overdueDays/interestAmount/principalAmount/totalAmount/text`。筛选 `dueDate<=今天 且 待收 且 存单存续中`，按到期日升序。
+`depositId/depositName/installmentId/seq/reminderType/reminderTypeDesc/dueDate/overdueDays/earlyDays/interestAmount/principalAmount/totalAmount/text`。`seq` 为期次序号（确认弹窗显示「第 N 期」用，与 installmentId 不同）。筛选 `dueDate<=今天+7 且 待收 且 存单存续中`，按到期日升序。
 
 ## 业务规则摘要
 
@@ -2681,3 +2681,10 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 - **派生单标题锁定**：C-1 补充 `title` 为锁定字段，派生流水改标题 → 33011（此前改标题可绕过 33016 或把利息单伪装成建单转账单）。
 - **33016 角色判定改按关联字段**：不再靠标题前缀，而是 `billId` 命中某期 `interest_bill_id`/`principal_bill_id` 或 `extra.bill_id` 才允许删；建单转账/提前支取/收益冲回等无关联字段的派生单 → 33016。非派生单（deposit_id 空）走普通删除。
 - 回归：口径A 161 全绿、口径B 失败集合 34 = 基线（新增红 0）；前端未动。
+
+---
+
+## v1.0.11 小补丁（2026-12-19）
+
+- `FortuneDepositReminderVo` 新增 `seq`（期次序号），`reminders()` 从 installment 行 `setSeq(row.getSeq())`。确认弹窗（详情页与列表提醒条共用）显示「第 N 期」时取 `row.seq`，此前提醒行无 seq 会落到 installmentId（如第1期显示成「第 20 期」）。前端不用改。
+- 前端 `useDepositListHook` 删除生产代码零引用的 `confirm()` 与 `confirmInstallment` import（v1.0.10 起提醒条确认走公用弹窗组件自己提交）。

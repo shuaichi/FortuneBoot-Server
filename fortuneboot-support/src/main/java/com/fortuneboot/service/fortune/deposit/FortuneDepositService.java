@@ -1083,6 +1083,7 @@ public class FortuneDepositService {
                     .depositId(deposit.getDepositId())
                     .depositName(deposit.getDepositName())
                     .installmentId(row.getInstallmentId())
+                    .seq(row.getSeq())
                     .reminderType(type.getValue())
                     .reminderTypeDesc(type.getDescription())
                     .dueDate(row.getDueDate())

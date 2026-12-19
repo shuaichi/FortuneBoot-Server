@@ -76,6 +76,9 @@ class DepositEarlyConfirmTest extends DepositIntegrationTestBase {
         assertThat(r1.get(0).getEarlyDays()).isEqualTo(7);
         assertThat(r1.get(0).getOverdueDays()).isZero();
         assertThat(r1.get(0).getText()).contains("已提前到账", "距付息日还有 7 天");
+        // P2-1：提醒行带 seq（第1期=1），且与 installmentId 不同（弹窗显示「第1期」而非「第N期id」）
+        assertThat(r1.get(0).getSeq()).isEqualTo(1);
+        assertThat(r1.get(0).getSeq()).isNotEqualTo(r1.get(0).getInstallmentId());
 
         // +8 不进
         setDue(interestId, TODAY.plusDays(8));
