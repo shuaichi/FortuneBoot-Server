@@ -2469,3 +2469,222 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 | 30018 | ORDER_HISTORY_EXISTS | 已存在流水历史 |
 | 30019 | ORDER_REFERENCE_INVALID | 引用非法 |
 | 30020 | ORDER_AMOUNT_INVALID | 金额非法 |
+
+---
+
+# 存单 API — `FortuneDepositRest`（2026-12-18 V1.9.0 新增）
+
+> 一张存单 = 一个固定存款账户 + 付息计划表 + 由存单派生的流水。本金只走转账，只有利息走收入「理财收益」；每笔到账必须用户手点确认。
+
+## 方法一览
+
+| 功能 | 方法 | 路径 | 入参 | 出参 | 权限 |
+|---|---|---|---|---|---|
+| 建单 | POST | `/fortune/deposit/add` | `FortuneDepositAddCommand` | `FortuneDepositDetailVo` | bookActor |
+| 列表 | GET | `/fortune/deposit/getPage` | `FortuneDepositQuery` | `PageDTO<FortuneDepositListVo>` | bookVisitor |
+| 详情 | GET | `/fortune/deposit/{bookId}/{depositId}` | path | `FortuneDepositDetailVo` | bookVisitor |
+| 派息计划预览 | POST | `/fortune/deposit/previewSchedule` | `DepositPreviewScheduleCommand` | `DepositSchedulePreviewVo`（只读不落库，与建单同内核） | bookVisitor |
+| 确认到账 | POST | `/fortune/deposit/confirmInstallment` | `FortuneDepositConfirmCommand` | `FortuneDepositConfirmVo` | bookActor |
+| 加额外利息 | POST | `/fortune/deposit/addExtraInterest` | `FortuneDepositExtraCommand` | `FortuneDepositExtraVo` | bookActor |
+| 提前支取试算 | POST | `/fortune/deposit/previewEarlyWithdraw` | `FortuneDepositEarlyWithdrawCommand` | `FortuneDepositEarlyWithdrawPreviewVo` | bookVisitor |
+| 提前支取确认 | POST | `/fortune/deposit/earlyWithdraw` | 同上 | `FortuneDepositEarlyWithdrawVo` | bookActor |
+| 待确认清单 | GET | `/fortune/deposit/reminders?bookId=` | query | `List<FortuneDepositReminderVo>` | bookVisitor |
+| 作废存单 | POST | `/fortune/deposit/void` | `FortuneDepositVoidCommand` | `Void` | bookActor |
+| 人读导出 | GET | `/fortune/deposit/exportHuman` | `FortuneDepositQuery` | `.xlsx` 文件流 | bookVisitor |
+| 机读导出 | GET | `/fortune/deposit/exportMachine` | `FortuneDepositQuery` | `.json` 文件流 | bookVisitor |
+
+## 入参说明
+
+### DepositPreviewScheduleCommand（派息计划预览，JSON）
+字段与建单计息部分一致：`bookId, principal, annualRate, startDate, termMonths, interestType, payFrequency?, payDay?`（无 requestId/银行卡/名称）。校验规则与建单完全相同（非法参数走同一 33xxx 错误码）。出参 `maturityDate / installmentCount / totalInterest / installments[{seq,periodStart,dueDate,days,interestAmount,principalAmount}]`。**不落库**，且与建单后详情的期次逐字段一致（共用计息内核）。
+
+### FortuneDepositAddCommand（建单，JSON）
+
+| 字段 | 类型 | 必填 | 规则 |
+|---|---|---|---|
+| bookId | Long | 是 | 账本id |
+| requestId | String | 否 | 请求幂等ID，同 bookId 重复提交不产生第二张单 |
+| depositName | String | 是 | ≤50字，空则默认「存单-{起存日}」 |
+| bankAccountId | Long | 是 | 银行卡，本金从它出、利息与到期本金回它 |
+| principal | BigDecimal | 是 | >0，最多2位小数 |
+| annualRate | BigDecimal | 是 | 百分数，0<rate≤100（9.00 表示 9%） |
+| startDate | LocalDate | 是 | 起存日=起息日，yyyy-MM-dd，可补录过去 |
+| termMonths | Integer | 是 | 1~360 |
+| interestType | Integer | 是 | 1 到期一次还本付息 / 2 按期付息 |
+| payFrequency | Integer | 条件 | 按期付息必填：1按月 2按季 3按年 |
+| payDay | Integer | 条件 | 按期付息必填：1~31，当月无该日取月末 |
+| remark | String | 否 | ≤200字 |
+
+### FortuneDepositConfirmCommand / FortuneDepositExtraCommand / FortuneDepositEarlyWithdrawCommand
+
+- `confirmInstallment`：`{bookId, depositId, installmentId, confirmDate?}`，confirmDate 默认今天。
+- `addExtraInterest`：`{bookId, depositId, amount, receivedDate?, accountId?, remark?}`，amount>0 且最多2位小数。
+- `previewEarlyWithdraw` / `earlyWithdraw`：`{bookId, depositId, withdrawDate?, demandAnnualRate?, recoverPaidInterest}`，活期利率默认 0.35%。
+
+## 出参说明
+
+### FortuneDepositDetailVo（详情/建单返回）
+
+基础：`depositId/depositName/status/statusDesc/currencyCode/principal/annualRate/startDate/maturityDate/termMonths/interestType/payFrequency/payDay/totalInterest/installmentCount/bankAccountId/bankAccountName/depositAccountId`。
+汇总：`receivedInterest`（累计已收=Σ已确认期次+Σ额外利息+Σ冲回）、`remainingInstallmentCount`（待收期次数）、`nextDueDate`/`nextInterestAmount`（待收期里 due_date 最小者）、`maturityPrincipal`（存续=本金，结清/支取=0）、`heldDays`（today−起存日，负数按0）、`remainingDays`（到期日−today，负数按0）。
+数组：`installments[]`（每期 seq/periodStart/dueDate/days/interestAmount/principalAmount/status/statusDesc/confirmDate）、`extras[]`。
+
+### FortuneDepositEarlyWithdrawPreviewVo（试算）
+
+`heldDays/plannedTotalInterest/demandInterest/lossInterest（少拿）/paidInterest（已收C）/recoverAmount（勾选=max(0,C−I)）/actualReceipt（实到手）`。试算与确认共用同一计算内核，试算不落库。
+
+### FortuneDepositReminderVo（待确认清单）
+
+`depositId/depositName/installmentId/seq/reminderType/reminderTypeDesc/dueDate/overdueDays/earlyDays/interestAmount/principalAmount/totalAmount/text`。`seq` 为期次序号（确认弹窗显示「第 N 期」用，与 installmentId 不同）。筛选 `dueDate<=今天+7 且 待收 且 存单存续中`，按到期日升序。
+
+## 业务规则摘要
+
+- 计息：年基365天，逐段按实际天数，`利息=本金×年利率÷100÷365×天数`，HALF_UP 2位；全期总利息=Σ每期四舍五入后的利息。
+- 首期付息日=起存月的次月付息日；末期截到到期日且带本金；候选日越过到期日则只生成1期到到期日。
+- 确认幂等：条件更新 `status=待收→已确认`，重复确认返回 33004，账户/流水/期次状态同事务。
+- 最后一期确认：同事务生成「本金转账（存单账户→银行卡）+ 末期利息收入」，存单转「已到期结清」。
+- 提前支取：应得 I=本金×活期利率÷365×持有天数；勾选扣回则差额 D=C−I>0 记负收入「理财收益冲回 −D」，实到手=本金+I−max(0,C−I)；不勾则记正收入 I。
+- 作废：仅无已确认期次且无额外利息时可用，同事务撤销建单转账、期次全作废、存单账户进回收站、存单归档。
+- 资产口径：存单账户 `account_type=5/include=1`，自动进总资产、资产负债与「固定存款」类型分布；本金转账不计收支统计。
+
+## 双轨导出
+
+- `exportHuman`：Excel，中文列头 12 列（存单名称/本金/年利率/起存日/期限/付息方式/付息日/到期日/累计已收利息/剩余期数/下次付息日/状态）。原始账单导出 `FortuneBillDownloadVo` 保持不变。
+- `exportMachine`：JSON，字段名固定英文、枚举原值+枚举名、日期 ISO-8601、金额两位小数字符串。
+
+## 新增错误码（33001—33013）
+
+| code | 常量 | 说明 |
+|------|------|------|
+| 33001 | DEPOSIT_NOT_FOUND | 存单不存在 |
+| 33002 | DEPOSIT_STATUS_INVALID | 存单状态不允许此操作 |
+| 33003 | DEPOSIT_INSTALLMENT_NOT_FOUND | 付息期次不存在 |
+| 33004 | DEPOSIT_INSTALLMENT_ALREADY_CONFIRMED | 期次已确认，不能重复到账 |
+| 33005 | DEPOSIT_PARAM_INVALID | 存单参数非法 |
+| 33006 | DEPOSIT_BANK_ACCOUNT_INVALID | 银行卡账户无效或不可转出 |
+| 33007 | DEPOSIT_CANNOT_VOID | 已有确认期次或额外利息，不能作废 |
+| 33008 | DEPOSIT_AMOUNT_INVALID | 金额非法 |
+| 33009 | DEPOSIT_INSTALLMENT_VOIDED | 期次已作废，不能确认 |
+| 33010 | DEPOSIT_EXTRA_ACCOUNT_INVALID | 到账账户无效或不可收款 |
+| 33011 | DEPOSIT_BILL_LOCKED | 存单派生流水只能改金额、时间、备注与附件 |
+| 33013 | DEPOSIT_CONFIRM_TOO_EARLY | 第 N 期付息日还有 N 天，付息日前 7 天才可确认 |
+
+---
+
+## v1.0.3 存单增量说明（2026-12-18）
+
+### 时间精确到秒（V1.9.2）
+- `confirmInstallment` 的 `confirmDate`：`LocalDateTime`，格式 `yyyy-MM-dd HH:mm:ss`，为空取服务器当前时间到秒；派生流水 `trade_time`、期次 `confirm_date` 均带秒。
+- `addExtraInterest` 的 `receivedDate` 同上；`fortune_deposit_extra.received_date` 与派生流水均带秒。
+- `InstallmentVo.confirmDate`、`ExtraVo.receivedDate` 返回到秒。V1.9.2 迁移：sqlite 老日期补 ` 00:00:00`，mysql `date` 改 `datetime`。
+
+### 额外利息改为 multipart
+`POST /fortune/deposit/addExtraInterest` 改为与账单 add 同构：`@RequestPart("data")`（JSON command）+ `@RequestPart(value="files", required=false)`（附件）。command 增 `accountId`（可选，默认存单银行卡；传了须是该分组下可收入/启用账户，否则 33010）、`remark`、附件走 `fortune_file`（bill_id=派生收入流水）。详情 `extras[]` 每条含 `receivedDate/accountId/accountName/remark/fileNames[]`。
+
+### 提前 7 天确认（E）
+- 确认开放窗口：`dueDate - 7 天` 起可确认，**所有期次含带本金的末期/到期一次**（提前确认带本金期次=本金提前回卡、存单提前结清）。
+- 早于窗口确认 → 33013。提醒清单纳入 `dueDate <= today+7`（不再只 dueDate<=today），`FortuneDepositReminderVo` 加 `earlyDays`（0=当天/逾期，>0=距付息日还有 N 天）。
+- 提前文案（earlyDays>0）：`REMINDER_INTEREST_EARLY_TEXT / MATURITY_EARLY_TEXT / ONE_TIME_EARLY_TEXT`。到期/当天沿用原三句（已去掉多余"存单"二字）。
+
+### 派生单编辑回填（C）
+`fortune_bill.deposit_id` 非空的流水为派生单：
+- 只允许改 **金额 / 交易时间 / 备注 / 附件**；改账本/账户/转入账户/类型/分类 → 33011。
+- 金额回填：期次利息单（`installment.interest_bill_id`）改金额→回写 `interest_amount` 并重算 `total_interest`；额外利息单（`extra.bill_id`）→回写 `amount`。**本金类（末期本金 `principal_bill_id`、建单转账、提前支取、收益冲回）金额锁定**，改则 33011（提示作废重开/在存单里操作）。
+- 时间回填：改 `trade_time` → 同步 `installment.confirm_date` / `extra.received_date`（同一事实只存一处）。
+- `FortuneBillVo` 增 `depositId`，前端账单编辑页据此置灰不可改字段并给提示。
+
+---
+
+## v1.0.4 存单增量说明（2026-12-18）
+
+### 新增接口：编辑存单
+`POST /fortune/deposit/modify`，权限 bookActor，入参 `FortuneDepositModifyCommand`（bookId/depositId/depositName/bankAccountId/principal/annualRate/startDate/termMonths/interestType/payFrequency/payDay/remark），返回 `FortuneDepositDetailVo`。校验同建单；跨账本 33001、非合法参数 33005、银行卡无效 33006。
+
+两档规则：
+- **档1 干净存单**（存续中、无已确认期次、无额外利息）：全字段可改；保存时重算计划表（删除旧期次并重建）、重写主表、撤销并重建建单转账流水（金额/交易日/账户同步）、同步存单账户（名称/余额=新本金/币种）；`requestId` 不变，可反复编辑。
+- **档2 已有流水**（含已结清/已提前支取）：仅名称与备注可改；其余字段变化抛 **33015 DEPOSIT_PARAMS_LOCKED**（已产生利息流水的存单只可改名称与备注）。
+
+### QG-1：计划 vs 实际（修正 v1.0.3 C-2）
+- v1.0.3「改派生利息账单金额 → 覆盖 installment.interest_amount 并重算 total_interest」**已撤回**：计划利息与计划总利息保持建单值不变。
+- `FortuneDepositDetailVo.InstallmentVo` 新增：`interestBillId/principalBillId/actualAmount/accountName/tradeTime/remark/fileNames`。`actualAmount` = 派生利息流水账单金额（未确认为 null）；账户/时间/备注/附件均从派生流水读取。批量查询防 N+1。
+- `ExtraVo` 新增 `billId`；实际金额从派生收入账单读。
+- `receivedInterest`（详情汇总）及提前支取试算的已收利息一律按**实际账单金额**算（账单缺失回退原值）。
+- 机读导出 `exportMachine.installments[]` 增加上述字段（金额两位小数字符串）；人读导出 12 列不变。
+
+### 新错误码
+| code | 常量 | 说明 |
+|---|---|---|
+| 33015 | DEPOSIT_PARAMS_LOCKED | 已产生利息流水的存单只可改名称与备注 |
+
+### G-4 顺手修
+派生流水标题前缀识别改用 `DepositConstants.BILL_TITLE_*_PREFIX` 常量（不再裸写）；派生流水映射多行时报错而非静默取第一条；所有时间列前端统一 `YYYY-MM-DD HH:mm:ss` 格式化（不接受带 T 的 ISO 串）。
+
+---
+
+## v1.0.5 存单返修说明（2026-12-18）
+
+- `FortuneDepositDetailVo` 顶层新增 `remark`（P1-2：编辑弹窗回显存单备注，不再被清空）。
+- `InstallmentVo` / `ExtraVo` 新增 `bill`（完整 `FortuneBillVo` 对象：billId/bookId/title/billType/accountId/accountName/amount/tradeTime/confirm/include/categoryAmountPair/tagList/memberList/extras/depositId 等）。未确认期次 `bill=null`；前端点「计划利息/实际金额/到账金额」或【修改】时直接把 `bill` 作为账单编辑弹窗入参，不再自行拼装（修复保存报 103/33011、标题被冲的问题）。
+- 详情组装的账户名/附件/账单关联数据改为批量查询（`FortuneBillService.assembleVoMap` + `FortuneFileRepo.getByBillIdList`），无 N+1。
+- 前端【编辑存单】按钮仅在存续中（status=1）显示；非存续存单的修改仍由后端 33015 护栏兜底。
+
+---
+
+## v1.0.6 存单返修说明（2026-12-18）
+
+- **时间格式统一（输入/输出对齐）**：`FortuneBillVo.tradeTime`（以及所有账单/存单详情里 `bill.tradeTime` 的输出）加 `@JsonFormat(shape = STRING, pattern = "yyyy-MM-dd HH:mm:ss")`，与输入 `FortuneBillAddCommand.tradeTime` 一致。此前输出 ISO 带 `T`（`2026-12-18T00:00:00`），前端账单编辑弹窗 `Object.assign(formData, row)` 回填后「只改金额、不动时间直接保存」会把带 T 字符串回传，后端 `FortuneBillModifyCommand` 按空格格式反序列化失败 → 500；现已修复。影响面含普通账单列表编辑弹窗（同样用行数据回填）。
+- 前端加固：`bill-form.vue` 编辑回填时 `formData.tradeTime = dayjs(props.row.tradeTime).format("YYYY-MM-DD HH:mm:ss")`，防御任何来源的怪格式。
+- 未改动 QG-1 计划/实际口径、P1-2 备注回显、P2-1 编辑按钮仅 ACTIVE、P2-2 批量装配。
+
+---
+
+## v1.0.7 存单时间规则补齐（2026-12-19）
+
+- 落实「本项目所有开发的时间输入输出保持一致」规则（任务清单 §6 第 8 条），补齐 v1.0.6 漏掉的存单详情 3 个时间字段：
+  - `FortuneDepositDetailVo.InstallmentVo.confirmDate`
+  - `FortuneDepositDetailVo.InstallmentVo.tradeTime`
+  - `FortuneDepositDetailVo.ExtraVo.receivedDate`
+  - 三字段各加 `@JsonFormat(shape = STRING, pattern = "yyyy-MM-dd HH:mm:ss")`，输出由 ISO 带 `T` 改为空格格式。`installments[].bill.tradeTime`（v1.0.6 已修）不动。
+- 机读导出 `exportMachine` 的 `installments[].tradeTime` 由 `LocalDateTime.toString()`（带 T、秒为 0 时省秒）改为共用 `dateTime()` 函数（`yyyy-MM-dd HH:mm:ss`，null 仍 null）。人读 Excel 导出不动。
+- 全项目非存单老字段（如 `UserDTO.createTime`、`FortuneRecurringBillRuleVo`、`FortuneBillDownloadVo` 等 30+ 处）的 ISO 带 `T` 为二开前既有行为，本轮不越界改动；如需统一另开单。
+
+---
+
+## v1.0.8 存单派生流水删除与回退（2026-12-19）
+
+### 新增接口
+| 功能 | 方法 | 路径 | 入参 | 出参 | 权限 |
+|---|---|---|---|---|---|
+| 删除期次确认 | POST | `/fortune/deposit/removeInstallmentConfirm` | `{bookId, depositId, installmentId}` | `FortuneDepositDetailVo` | bookActor |
+| 删除额外利息 | POST | `/fortune/deposit/removeExtraInterest` | `{bookId, depositId, extraId}` | `FortuneDepositDetailVo` | bookActor |
+
+- 删除某期已确认的派生流水：同事务删利息单 +（末期）本金转账单（走账单删除同一套余额回退/附件/分类/标签/成员清理），期次 `CONFIRMED→PENDING` 并清空 `interest_bill_id/principal_bill_id/confirm_date`；末期带本金时存单 `MATURED→ACTIVE`。删除后该期**可重新确认**（重复确认未删除时仍 33004）。
+- 删除额外利息：删派生账单 + `fortune_deposit_extra` 行，累计已收自动重算。
+- 账单页删除派生单（`DELETE /fortune/bill/{bookId}/{billId}/remove`）走同一回退入口：利息单/本金单/额外利息单删除后自动回退；建单转账/提前支取/收益冲回单 **33016 拒绝**（账单页入口校验，存单作废/支取内部撤销不受影响）。
+- 全删完（无已确认期次、无额外利息）自然回到档1，`POST /fortune/deposit/modify` 全字段可改（沿用现有档位判定，未加新标记）。
+
+### 新增错误码
+| code | 常量 | 说明 |
+|---|---|---|
+| 33016 | DEPOSIT_BILL_NOT_DELETABLE | 该存单派生流水不允许删除（建单转账/提前支取/收益冲回） |
+| 33017 | DEPOSIT_INSTALLMENT_NOT_CONFIRMED | 该期次未确认到账，不能删除 |
+| 33018 | DEPOSIT_EXTRA_NOT_FOUND | 找不到指定额外利息 |
+
+### 前端
+付息计划/额外利息表：【修改】改【删除】（danger，仅已确认行显示）、二次确认后调删除接口刷新；点整行打开账单编辑弹窗，行内按钮 `.stop`；待收行金额保持纯文本。
+
+---
+
+## v1.0.9 存单派生单删除补丁（2026-12-19）
+
+- **兄弟流水连带删除**：账单页删某期的利息单或末期本金单之一时，另一张（兄弟）也走同一账单删除路径（退款/分类/标签/成员/附件/账单）一并删除，保证「两张要么都在、要么都不在」；删兄弟不递归回退（内部 cascade=false），已删则幂等跳过。存单详情入口 `removeInstallmentConfirm` 本就两张一起删，行为不变。
+- **派生单标题锁定**：C-1 补充 `title` 为锁定字段，派生流水改标题 → 33011（此前改标题可绕过 33016 或把利息单伪装成建单转账单）。
+- **33016 角色判定改按关联字段**：不再靠标题前缀，而是 `billId` 命中某期 `interest_bill_id`/`principal_bill_id` 或 `extra.bill_id` 才允许删；建单转账/提前支取/收益冲回等无关联字段的派生单 → 33016。非派生单（deposit_id 空）走普通删除。
+- 回归：口径A 161 全绿、口径B 失败集合 34 = 基线（新增红 0）；前端未动。
+
+---
+
+## v1.0.11 小补丁（2026-12-19）
+
+- `FortuneDepositReminderVo` 新增 `seq`（期次序号），`reminders()` 从 installment 行 `setSeq(row.getSeq())`。确认弹窗（详情页与列表提醒条共用）显示「第 N 期」时取 `row.seq`，此前提醒行无 seq 会落到 installmentId（如第1期显示成「第 20 期」）。前端不用改。
+- 前端 `useDepositListHook` 删除生产代码零引用的 `confirm()` 与 `confirmInstallment` import（v1.0.10 起提醒条确认走公用弹窗组件自己提交）。

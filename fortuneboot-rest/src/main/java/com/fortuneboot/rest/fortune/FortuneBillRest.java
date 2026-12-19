@@ -88,6 +88,7 @@ public class FortuneBillRest {
     @AccessLog(title = "好记-账单管理", businessType = BusinessTypeEnum.DELETE)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
     public ResponseDTO<Void> remove(@PathVariable @Positive Long bookId, @PathVariable @Positive Long billId) {
+        fortuneBillService.assertDepositBillDeletable(billId); // 存单派生单删除范围校验
         fortuneBillService.remove(bookId, billId);
         return ResponseDTO.ok();
     }

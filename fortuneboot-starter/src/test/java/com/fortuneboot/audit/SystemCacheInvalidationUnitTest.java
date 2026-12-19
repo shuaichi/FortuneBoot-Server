@@ -29,6 +29,7 @@ import com.fortuneboot.service.cache.CacheService;
 import com.fortuneboot.service.system.ConfigApplicationService;
 import com.fortuneboot.service.system.MenuApplicationService;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,25 @@ class SystemCacheInvalidationUnitTest {
 
     private AbstractGuavaCacheTemplate<String> previousConfigCache;
     private InMemoryCacheTemplate<SysRoleEntity> previousRoleCache;
+
+    /**
+     * 类级 fork 隔离（reuseForks=false，v1.1 起为存单上下文串库加的）下，本纯 Mockito 测试
+     * 无 Spring 预热 MyBatis-Plus lambda cache；被测 MenuApplicationService.updateMenu 用
+     * SysRoleMenuEntity::getRoleId 的 LambdaQueryWrapper 会因 cache 未初始化而抛
+     * MybatisPlusException。上游单跑靠 JVM 复用碰巧预热过，这里显式预热一次即可（不改断言）。
+     */
+    @BeforeAll
+    static void warmUpLambdaCache() {
+        org.apache.ibatis.builder.MapperBuilderAssistant assistant =
+                new org.apache.ibatis.builder.MapperBuilderAssistant(new org.apache.ibatis.session.Configuration(),
+                        "com.fortuneboot.audit.SystemCacheInvalidationUnitTest");
+        assistant.setCurrentNamespace("com.fortuneboot.audit.SystemCacheInvalidationUnitTest");
+        // 被测 updateMenu 及其依赖会用到这几个实体的 LambdaQueryWrapper，逐个预热 TableInfo
+        for (Class<?> entity : new Class<?>[]{SysRoleMenuEntity.class, SysUserEntity.class,
+                SysRoleEntity.class, SysMenuEntity.class}) {
+            com.baomidou.mybatisplus.core.metadata.TableInfoHelper.initTableInfo(assistant, entity);
+        }
+    }
 
     @BeforeEach
     void capturePreviousCaches() {

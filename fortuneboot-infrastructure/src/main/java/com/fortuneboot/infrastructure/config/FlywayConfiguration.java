@@ -59,7 +59,10 @@ public class FlywayConfiguration {
                     "V1.7.2__account_icon.sql",
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
-                    "V1.8.1__bill_book_converted_amount.sql"
+                    "V1.8.1__bill_book_converted_amount.sql",
+                    "V1.9.0__deposit.sql",
+                    "V1.9.1__deposit_menu.sql",
+                    "V1.9.2__deposit_datetime.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -76,7 +79,10 @@ public class FlywayConfiguration {
                     "V1.7.2__account_icon.sql",
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
-                    "V1.8.1__fix_bigint_and_bill_book_converted_amount.sql"
+                    "V1.8.1__fix_bigint_and_bill_book_converted_amount.sql",
+                    "V1.9.0__deposit.sql",
+                    "V1.9.1__deposit_menu.sql",
+                    "V1.9.2__deposit_datetime.sql"
             }
     );
 

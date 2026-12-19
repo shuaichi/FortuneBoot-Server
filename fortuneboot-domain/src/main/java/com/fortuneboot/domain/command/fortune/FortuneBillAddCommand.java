@@ -138,6 +138,11 @@ public class FortuneBillAddCommand {
     private String orderComponent;
 
     /**
+     * 存单ID；仅存单派生流水使用，普通流水为空。
+     */
+    private Long depositId;
+
+    /**
      * 请求幂等ID；旧接口为空时由服务端生成一次UUID，不承诺跨请求去重。
      */
     private String requestId;

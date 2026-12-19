@@ -385,6 +385,40 @@ public enum ErrorCode implements ErrorCodeInterface {
         MEMBER_NOT_MATCH_BOOK(32003, "成员与账本不匹配", "Business.MEMBER_NOT_MATCH_BOOK"),
 
         MEMBER_ALREADY_USED(32004, "成员已被使用，不能删除，请删除账单后再试", "Business.MEMBER_ALREADY_USED"),
+
+        // ---------------------------------- DEPOSIT 存单 -----------------------------------------------
+
+        DEPOSIT_NOT_FOUND(33001, "找不到ID为 {} 的存单", "Business.DEPOSIT_NOT_FOUND"),
+
+        DEPOSIT_STATUS_INVALID(33002, "存单状态不允许此操作：{}", "Business.DEPOSIT_STATUS_INVALID"),
+
+        DEPOSIT_INSTALLMENT_NOT_FOUND(33003, "找不到ID为 {} 的付息期次", "Business.DEPOSIT_INSTALLMENT_NOT_FOUND"),
+
+        DEPOSIT_INSTALLMENT_ALREADY_CONFIRMED(33004, "该期次已确认，不能重复到账", "Business.DEPOSIT_INSTALLMENT_ALREADY_CONFIRMED"),
+
+        DEPOSIT_PARAM_INVALID(33005, "存单参数非法：{}", "Business.DEPOSIT_PARAM_INVALID"),
+
+        DEPOSIT_BANK_ACCOUNT_INVALID(33006, "银行卡账户无效或不可转出：{}", "Business.DEPOSIT_BANK_ACCOUNT_INVALID"),
+
+        DEPOSIT_CANNOT_VOID(33007, "该存单已产生确认期次或额外利息，不能作废，请走提前支取", "Business.DEPOSIT_CANNOT_VOID"),
+
+        DEPOSIT_AMOUNT_INVALID(33008, "金额非法：{}", "Business.DEPOSIT_AMOUNT_INVALID"),
+
+        DEPOSIT_INSTALLMENT_VOIDED(33009, "该期次已作废，不能确认到账", "Business.DEPOSIT_INSTALLMENT_VOIDED"),
+
+        DEPOSIT_EXTRA_ACCOUNT_INVALID(33010, "到账账户无效或不可收款：{}", "Business.DEPOSIT_EXTRA_ACCOUNT_INVALID"),
+
+        DEPOSIT_BILL_LOCKED(33011, "存单派生流水只能改金额、时间、备注与附件", "Business.DEPOSIT_BILL_LOCKED"),
+
+        DEPOSIT_CONFIRM_TOO_EARLY(33013, "第 {} 期付息日还有 {} 天，付息日前 {} 天才可确认", "Business.DEPOSIT_CONFIRM_TOO_EARLY"),
+
+        DEPOSIT_PARAMS_LOCKED(33015, "已产生利息流水的存单只可改名称与备注", "Business.DEPOSIT_PARAMS_LOCKED"),
+
+        DEPOSIT_BILL_NOT_DELETABLE(33016, "该存单派生流水不允许删除", "Business.DEPOSIT_BILL_NOT_DELETABLE"),
+
+        DEPOSIT_INSTALLMENT_NOT_CONFIRMED(33017, "该期次未确认到账，不能删除", "Business.DEPOSIT_INSTALLMENT_NOT_CONFIRMED"),
+
+        DEPOSIT_EXTRA_NOT_FOUND(33018, "找不到ID为 {} 的额外利息", "Business.DEPOSIT_EXTRA_NOT_FOUND"),
         ;
 
         private final int code;

@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
+import com.fortuneboot.common.constant.DepositConstants;
+import com.fortuneboot.common.enums.fortune.DepositInstallmentStatusEnum;
+import com.fortuneboot.common.enums.fortune.DepositStatusEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
@@ -21,6 +24,7 @@ import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.domain.entity.fortune.*;
 import com.fortuneboot.domain.query.fortune.FortuneBillQuery;
 import com.fortuneboot.domain.vo.fortune.bill.BillCategoryAmountVo;
+import com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportExcelVo;
 import com.fortuneboot.domain.vo.fortune.include.*;
 import com.fortuneboot.factory.fortune.factory.*;
@@ -113,6 +117,11 @@ public class FortuneBillService {
     private final FortuneBillExtraCategoryValidator extraCategoryValidator;
     private final FortuneBillOrderPipelineAdapter orderPipelineAdapter;
 
+    // C 段：存单派生单编辑回填（依赖 repo，避免与存单服务循环依赖）
+    private final com.fortuneboot.repository.fortune.deposit.FortuneDepositInstallmentRepo depositInstallmentRepo;
+    private final com.fortuneboot.repository.fortune.deposit.FortuneDepositExtraRepo depositExtraRepo;
+    private final com.fortuneboot.repository.fortune.deposit.FortuneDepositRepo depositRepo;
+
     private final TransactionTemplate transactionTemplate;
     private final FortuneBillImportExcelExporter importExcelExporter;
 
@@ -190,6 +199,28 @@ public class FortuneBillService {
         // 批量填充附加费用（手续费/优惠）
         this.fillExtras(list);
         return new PageDTO<>(list, page.getTotal());
+    }
+
+    /**
+     * P1-1：按一批 billId 批量装配完整 FortuneBillVo（复用 getPage 的 fill* 链路，零 N+1）。
+     * 供存单详情把派生流水完整回传给前端账单编辑弹窗使用。
+     */
+    public Map<Long, FortuneBillVo> assembleVoMap(java.util.Collection<Long> billIds) {
+        if (CollectionUtils.isEmpty(billIds)) return java.util.Map.of();
+        List<FortuneBillEntity> entities = fortuneBillRepo.listByIds(billIds);
+        if (CollectionUtils.isEmpty(entities)) return java.util.Map.of();
+        List<FortuneBillBo> bos = entities.stream().map(FortuneBillBo::new).toList();
+        this.fillAccount(bos);
+        this.fillBook(bos);
+        this.fillCategory(bos);
+        this.fillTag(bos);
+        this.fillMember(bos);
+        this.fillPayee(bos);
+        this.fillOrder(bos);
+        this.fillHasFiles(bos);
+        this.fillExtras(bos);
+        return bos.stream().collect(java.util.stream.Collectors.toMap(
+                FortuneBillBo::getBillId, FortuneBillVo::new, (a, b) -> a));
     }
 
     private void fillCategory(List<FortuneBillBo> list) {
@@ -586,6 +617,12 @@ public class FortuneBillService {
         originalBill.checkBookId(modifyCommand.getBookId());
         this.validatePublicBillType(originalBill.getBillType());
 
+        // C-1：存单派生单只允许改金额/时间/备注/附件，其余字段锁定（33011）
+        Long derivedDepositId = originalBill.getDepositId();
+        if (derivedDepositId != null) {
+            validateDepositBillLocked(originalBill, modifyCommand);
+        }
+
         // 构建策略执行上下文并校验账本/分组可用状态
         BillStrategyContext context = this.buildContext(originalBill);
         context.getBookModel().checkUsable();
@@ -665,6 +702,12 @@ public class FortuneBillService {
 
         // 7. 更新账单主记录（并显式写回可能被清空为 null 的外键与置空备注字段，避免 MyBatis-Plus 忽略 null 导致旧值残留）
         originalBill.updateById();
+
+        // C-2/C-3：存单派生单金额/时间回填到原存单期次/额外利息
+        if (derivedDepositId != null) {
+            backfillDepositBill(modifyCommand.getBillId(), incomingAmount, previousAmount,
+                    modifyCommand.getTradeTime());
+        }
         if (Objects.isNull(originalBill.getAccountId())
                 || Objects.isNull(originalBill.getToAccountId())
                 || Objects.isNull(originalBill.getPayeeId())
@@ -711,6 +754,117 @@ public class FortuneBillService {
                 moneyFactorChanged);
     }
 
+    // ---------------------------------------------------------------------
+    // C 段：存单派生单编辑约束与回填
+    // ---------------------------------------------------------------------
+    /** C-1：派生单只允许改金额/时间/备注/附件，其余字段变更一律 33011。 */
+    private void validateDepositBillLocked(FortuneBillModel original, FortuneBillModifyCommand cmd) {
+        boolean locked =
+                !Objects.equals(original.getBillType(), cmd.getBillType())
+                        || !Objects.equals(original.getAccountId(), cmd.getAccountId())
+                        || !Objects.equals(original.getToAccountId(), cmd.getToAccountId())
+                        // P2-1：标题也锁定（C-1 只允许改金额/时间/备注/附件）。
+                        // 否则改标题可绕过 33016 的角色判定，或把利息单伪装成建单转账单。
+                        || !Objects.equals(original.getTitle(), cmd.getTitle());
+        if (!locked && CollectionUtils.isNotEmpty(cmd.getCategoryAmountPair())) {
+            java.util.Set<Long> oldIds = fortuneCategoryRelationRepo.getByBillId(original.getBillId())
+                    .stream().map(com.fortuneboot.domain.entity.fortune.FortuneCategoryRelationEntity::getCategoryId)
+                    .collect(java.util.stream.Collectors.toSet());
+            java.util.Set<Long> newIds = cmd.getCategoryAmountPair().stream()
+                    .map(com.fortuneboot.domain.dto.fortune.CategoryAmountDTO::getCategoryId)
+                    .filter(Objects::nonNull)
+                    .collect(java.util.stream.Collectors.toSet());
+            locked = !oldIds.equals(newIds);
+        }
+        if (locked) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
+        }
+    }
+
+    /**
+     * QG-1/C-3：派生流水改时间回填到原存单；金额不回填（实际金额从账单读，计划值保持不变）。
+     * 本金类（末期本金/建单转账/提前支取/冲回）金额仍锁定；时间一律回填。
+     */
+    private void backfillDepositBill(Long billId, BigDecimal newAmount, BigDecimal originalAmount,
+                                     java.time.LocalDateTime newTradeTime) {
+        // 期次利息单：只回填确认时间；计划利息 interest_amount 保持建单值不动（QG-1）
+        var interestRow = depositInstallmentRepo.listByBillId(billId);
+        if (!interestRow.isEmpty()) {
+            if (interestRow.size() > 1) {
+                throw new IllegalStateException("派生利息单关联了多个期次，billId=" + billId);
+            }
+            var row = interestRow.get(0);
+            if (newTradeTime != null) {
+                row.setConfirmDate(newTradeTime);
+                depositInstallmentRepo.updateById(row);
+            }
+            return;
+        }
+        // 额外利息单：只回填到账时间；金额以账单为准（QG-1）
+        var extra = depositExtraRepo.getByBillId(billId);
+        if (extra != null) {
+            if (newTradeTime != null) {
+                extra.setReceivedDate(newTradeTime);
+                depositExtraRepo.updateById(extra);
+            }
+            return;
+        }
+        // 本金类：金额锁定（C-2），改金额则 33011；时间仍回填到 confirm_date
+        boolean amountChanged = newAmount != null && (originalAmount == null
+                || newAmount.compareTo(originalAmount) != 0);
+        var principalRows = depositInstallmentRepo.listPrincipalByBillId(billId);
+        if (!principalRows.isEmpty()) {
+            if (principalRows.size() > 1) {
+                throw new IllegalStateException("本金流水关联了多个期次，billId=" + billId);
+            }
+            if (amountChanged) {
+                throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
+            }
+            if (newTradeTime != null) {
+                var row = principalRows.get(0);
+                row.setConfirmDate(newTradeTime);
+                depositInstallmentRepo.updateById(row);
+            }
+            return;
+        }
+        // 建单转账 / 提前支取 / 收益冲回：按标题前缀识别（前缀走常量，禁裸写）
+        String title = "";
+        var billOpt = fortuneBillRepo.getById(billId);
+        if (billOpt != null) title = String.valueOf(billOpt.getTitle());
+        boolean principalByTitle =
+                title.startsWith(com.fortuneboot.common.constant.DepositConstants.BILL_TITLE_CREATE_PREFIX)
+                        || title.startsWith(com.fortuneboot.common.constant.DepositConstants.BILL_TITLE_EARLY_WITHDRAW_PREFIX)
+                        || title.startsWith(com.fortuneboot.common.constant.DepositConstants.BILL_TITLE_REVERSE_PREFIX);
+        if (principalByTitle && amountChanged) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_LOCKED);
+        }
+    }
+
+    /**
+     * 账单页删除入口校验：存单派生单里，只有"期次利息单/末期本金单/额外利息单"可删，
+     * 建单转账/提前支取/收益冲回不允许删除（33016）；已提前支取的存单整单不可再删派生单（33002）。
+     * <p>
+     * 角色判定按**关联字段**（interest_bill_id / principal_bill_id / extra.bill_id），不按 title——
+     * 否则改标题即可绕过 33016 或把利息单伪装成建单转账单（P2-1）。
+     * 仅由账单页 Rest 调用；存单作废/支取内部撤销不经过此处，避免误伤。
+     */
+    public void assertDepositBillDeletable(Long billId) {
+        FortuneBillEntity bill = fortuneBillRepo.getById(billId);
+        if (bill == null || bill.getDepositId() == null) {
+            return; // 非存单派生单，走普通删除
+        }
+        boolean deletable = !depositInstallmentRepo.listByBillId(billId).isEmpty()
+                || !depositInstallmentRepo.listPrincipalByBillId(billId).isEmpty()
+                || depositExtraRepo.getByBillId(billId) != null;
+        if (!deletable) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_NOT_DELETABLE);
+        }
+        var dep = depositRepo.getById(bill.getDepositId());
+        if (dep != null && DepositStatusEnum.EARLY_WITHDRAWN.getValue().equals(dep.getStatus())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_STATUS_INVALID, bill.getDepositId());
+        }
+    }
+
     public void remove(Long bookId, Long billId) {
         FortuneBillModel preCheck = fortuneBillFactory.loadById(billId);
         preCheck.checkBookId(bookId);
@@ -719,10 +873,18 @@ public class FortuneBillService {
             return;
         }
         Long preGroupId = preResolveGroupId(bookId);
-        transactionTemplate.executeWithoutResult(status -> removeNonOrderBill(bookId, billId, preGroupId));
+        transactionTemplate.executeWithoutResult(status -> removeNonOrderBill(bookId, billId, preGroupId, true));
     }
 
-    private void removeNonOrderBill(Long bookId, Long billId, Long preGroupId) {
+    /** 2 参 wrapper：存单作废/支取等内部撤销路径（分组已在外层锁定，preGroupId 传 null）。 */
+    private void removeNonOrderBill(Long bookId, Long billId) {
+        removeNonOrderBill(bookId, billId, null, true);
+    }
+
+    /**
+     * @param cascade 是否触发存单派生流水状态回退。删"兄弟流水"时传 false，避免递归回退。
+     */
+    private void removeNonOrderBill(Long bookId, Long billId, Long preGroupId, boolean cascade) {
         this.lockGroupIfPresent(preGroupId);
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
@@ -749,9 +911,108 @@ public class FortuneBillService {
         }
         // 删除账单附件
         fortuneFileRepo.removeByBillId(billId);
+        // 存单派生流水删除后的状态回退（与账单页/存单详情共用同一入口）
+        if (cascade) {
+            revertDerivedBillOnRemoved(fortuneBillModel);
+        }
         log.info("[账单流水] 删除流水并回滚余额成功, bookId={}, billId={}, billType={}, amount={}, wasConfirmed={}",
                 bookId, billId, fortuneBillModel.getBillType(), fortuneBillModel.getAmount(),
                 fortuneBillModel.getConfirm());
+    }
+
+    /**
+     * 存单派生流水被删除后的状态回退（同事务）。
+     * <p>
+     * 幂等：字段已被清空或状态已回滚时再次调用无副作用。
+     * 一期两张流水（利息单 + 末期本金单）"要么都在、要么都不在"：账单页删其中一张时，
+     * 把兄弟那张也走同一删除路径（退款/关联/附件）删掉，避免账与单不一致。
+     * 只处理"期次利息单 / 末期本金单 / 额外利息单"；建单转账、提前支取、收益冲回、
+     * 调整流水不在此回退（作废/支取内部撤销会走到这里，不能误伤）。
+     * 账单页对不可删派生单的 33016 拦截在 Rest 入口完成。
+     */
+    private void revertDerivedBillOnRemoved(FortuneBillEntity bill) {
+        if (bill == null || bill.getDepositId() == null || bill.getBillId() == null) {
+            return;
+        }
+        Long billId = bill.getBillId();
+        Long depositId = bill.getDepositId();
+
+        // 1) 期次利息单：按 interest_bill_id 反查
+        var interestRows = depositInstallmentRepo.listByBillId(billId);
+        if (!interestRows.isEmpty()) {
+            var row = interestRows.get(0);
+            // 先算兄弟（本金单），删兄弟时不递归；用 cascade=false 避免回头再回退
+            Long sibling = row.getPrincipalBillId();
+            removeSiblingBill(bill.getBookId(), sibling, billId);
+            revertInstallmentConfirm(row);
+            if (isMatured(depositId)) {
+                revertDepositToActive(depositId);
+            }
+            return;
+        }
+
+        // 2) 末期本金转账单：按 principal_bill_id 反查
+        var principalRows = depositInstallmentRepo.listPrincipalByBillId(billId);
+        if (!principalRows.isEmpty()) {
+            var row = principalRows.get(0);
+            Long sibling = row.getInterestBillId();
+            removeSiblingBill(bill.getBookId(), sibling, billId);
+            revertInstallmentConfirm(row);
+            if (isMatured(depositId)) {
+                revertDepositToActive(depositId);
+            }
+            return;
+        }
+
+        // 3) 额外利息单：按 extra.bill_id 反查，删掉 extra 行
+        var extra = depositExtraRepo.getByBillId(billId);
+        if (extra != null) {
+            depositExtraRepo.removeById(extra.getExtraId());
+        }
+    }
+
+    /** 删除兄弟流水（同一账本、同事务、完整退款与关联清理），不触发回退钩子防递归。已删/不存在则跳过。 */
+    private void removeSiblingBill(Long bookId, Long siblingBillId, Long currentBillId) {
+        if (siblingBillId == null || siblingBillId.equals(currentBillId)) {
+            return;
+        }
+        if (fortuneBillRepo.getById(siblingBillId) == null) {
+            return; // 兄弟已被删（如存单详情入口两张一起删）→ 幂等跳过
+        }
+        // 外层 remove() 已 preResolveGroupId 锁过分组；兄弟流水传 null 不再锁，cascade=false 防递归
+        removeNonOrderBill(bookId, siblingBillId, null, false);
+    }
+
+    /** 期次 CONFIRMED → PENDING，清空派生流水 id 与确认时间（用 wrapper 显式写 null，updateById 会忽略 null）。 */
+    private void revertInstallmentConfirm(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity row) {
+        if (row == null || !DepositInstallmentStatusEnum.CONFIRMED.getValue().equals(row.getStatus())) {
+            return;
+        }
+        LambdaUpdateWrapper<com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity> uw =
+                new LambdaUpdateWrapper<>();
+        uw.eq(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getInstallmentId,
+                        row.getInstallmentId())
+                .eq(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getStatus,
+                        DepositInstallmentStatusEnum.CONFIRMED.getValue())
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getStatus,
+                        DepositInstallmentStatusEnum.PENDING.getValue())
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getConfirmDate, null)
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getInterestBillId, null)
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getPrincipalBillId, null);
+        depositInstallmentRepo.update(uw);
+    }
+
+    private boolean isMatured(Long depositId) {
+        var dep = depositRepo.getById(depositId);
+        return dep != null && DepositStatusEnum.MATURED.getValue().equals(dep.getStatus());
+    }
+
+    private void revertDepositToActive(Long depositId) {
+        var dep = depositRepo.getById(depositId);
+        if (dep != null && DepositStatusEnum.MATURED.getValue().equals(dep.getStatus())) {
+            dep.setStatus(DepositStatusEnum.ACTIVE.getValue());
+            depositRepo.updateById(dep);
+        }
     }
 
     private BillStrategyContext buildContext(FortuneBillModel bill) {

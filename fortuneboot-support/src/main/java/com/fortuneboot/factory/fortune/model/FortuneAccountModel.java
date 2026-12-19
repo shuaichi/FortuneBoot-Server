@@ -61,7 +61,7 @@ public class FortuneAccountModel extends FortuneAccountEntity {
             throw new ApiException(ErrorCode.Business.ACCOUNT_TYPE_ERROR);
         }
         switch (accountTypeEnum) {
-            case CURRENT, CREDIT, ASSET, LOAN -> {
+            case CURRENT, CREDIT, ASSET, LOAN, DEPOSIT -> {
             }
             case null, default -> throw new ApiException(ErrorCode.Business.ACCOUNT_TYPE_ERROR);
         }

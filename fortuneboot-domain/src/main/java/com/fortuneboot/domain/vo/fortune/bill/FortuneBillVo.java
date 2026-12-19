@@ -1,5 +1,6 @@
 package com.fortuneboot.domain.vo.fortune.bill;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.fortuneboot.common.annotation.ExcelColumn;
@@ -68,6 +69,7 @@ public class FortuneBillVo {
      * 交易时间
      */
     @ExcelColumn(name = "交易时间")
+    @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime tradeTime;
 
     /**
@@ -192,4 +194,7 @@ public class FortuneBillVo {
      * 附加费用（手续费/优惠）
      */
     private List<FortuneBillExtraVo> extras;
+
+    /** 存单派生流水标识（非空表示由存单派生；C段前端据此置灰不可改字段）。 */
+    private Long depositId;
 }

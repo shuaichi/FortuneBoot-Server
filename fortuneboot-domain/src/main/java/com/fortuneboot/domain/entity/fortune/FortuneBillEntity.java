@@ -90,6 +90,10 @@ public class FortuneBillEntity extends BaseEntity<FortuneBillEntity> {
     @TableField("order_ledger_version")
     private Integer orderLedgerVersion;
 
+    @Schema(description = "存单ID（存单派生流水专用）")
+    @TableField("deposit_id")
+    private Long depositId;
+
     @Schema(description = "备注")
     @TableField("remark")
     private String remark;

@@ -60,6 +60,11 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <skipTests>false</skipTests>
+                    <!-- P2-1：MyBatis-Plus 的全局 ApplicationContextAware 在多测试类共享 JVM 时，
+                         后建的存单上下文会占据 Mapper 的 SqlSessionTemplate 引用，导致 order 域测试串库。
+                         每个测试类独立 fork，彻底隔离 Spring 上下文；不改任何既有测试源码/断言。 -->
+                    <forkCount>1</forkCount>
+                    <reuseForks>false</reuseForks>
                     <includes>
                         <include>**/lifecycle/*Test.java</include>
                         <include>**/audit/*Test.java</include>
@@ -73,6 +78,8 @@
                         <include>**/system/user/UserApplicationServiceTest.java</include>
                         <include>**/system/user/model/*Test.java</include>
                         <include>**/system/repository/*Test.java</include>
+                        <!-- 存单测试显式列出（也被上面 service/fortune/** 覆盖，保留以明确口径） -->
+                        <include>**/service/fortune/deposit/*Test.java</include>
                     </includes>
                 </configuration>
             </plugin>
