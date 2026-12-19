@@ -3,12 +3,14 @@ package com.fortuneboot.service.fortune.deposit;
 import com.fortuneboot.common.enums.fortune.DepositInterestTypeEnum;
 import com.fortuneboot.common.enums.fortune.DepositPayFrequencyEnum;
 import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.domain.command.fortune.FortuneBillModifyCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositAddCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositConfirmCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositExtraCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositRemoveExtraCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositRemoveInstallmentCommand;
 import com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositDetailVo;
+import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -229,5 +232,142 @@ class DepositDerivedRemovalTest extends DepositIntegrationTestBase {
         assertThatThrownBy(() -> service.confirmInstallment(confirmCmd(vo.getDepositId(), instId)))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("重复到账");
+    }
+
+    // ===== v1.0.9：账单页删一张 → 连带删兄弟（要么都在，要么都不在）=====
+
+    /** 确认末期（薛单最后一期带本金），返回确认结果。 */
+    private com.fortuneboot.domain.vo.fortune.deposit.FortuneDepositConfirmVo confirmFinal(Long depositId) {
+        var rows = installmentRepo.listByDepositId(depositId);
+        Long lastId = rows.get(rows.size() - 1).getInstallmentId();
+        dueBeforeToday(lastId);
+        return service.confirmInstallment(confirmCmd(depositId, lastId));
+    }
+
+    private boolean billAlive(Long billId) {
+        Integer deleted = jdbc.queryForObject("select deleted from fortune_bill where bill_id=?", Integer.class, billId);
+        return deleted != null && deleted == 0;
+    }
+
+    @Test
+    @DisplayName("v1.0.9 P1-1.1 账单页删本金单 → 利息单也被删、期次回PENDING、存单ACTIVE")
+    void billPageDeletePrincipalCascadesInterest() {
+        FortuneDepositDetailVo vo = createXue();
+        var confirm = confirmFinal(vo.getDepositId());
+        assertThat(billAlive(confirm.getInterestBillId())).isTrue();
+        assertThat(billAlive(confirm.getPrincipalBillId())).isTrue();
+
+        billService.assertDepositBillDeletable(confirm.getPrincipalBillId());
+        billService.remove(901L, confirm.getPrincipalBillId());
+
+        // 兄弟利息单也被删（complete refund + 逻辑删除）
+        assertThat(billAlive(confirm.getInterestBillId())).isFalse();
+        assertThat(billAlive(confirm.getPrincipalBillId())).isFalse();
+        // 期次回待收、billId 全清、存单回 ACTIVE
+        var last = installmentRepo.listByDepositId(vo.getDepositId()).get(5);
+        assertThat(last.getStatus()).isEqualTo(1);
+        assertThat(last.getInterestBillId()).isNull();
+        assertThat(last.getPrincipalBillId()).isNull();
+        assertThat(jdbc.queryForObject("select status from fortune_deposit where deposit_id=?",
+                Integer.class, vo.getDepositId())).isEqualTo(1);
+        // 账回滚：本金回存单账户、银行卡回基础 30000
+        assertThat(DepositTestSupport.balance(jdbc, vo.getDepositAccountId())).isEqualByComparingTo("170000.00");
+        assertThat(DepositTestSupport.balance(jdbc, 1001L)).isEqualByComparingTo("30000.00");
+    }
+
+    @Test
+    @DisplayName("v1.0.9 P1-1.2 账单页删利息单(末期) → 本金单也被删、存单回ACTIVE")
+    void billPageDeleteInterestCascadesPrincipal() {
+        FortuneDepositDetailVo vo = createXue();
+        var confirm = confirmFinal(vo.getDepositId());
+
+        billService.assertDepositBillDeletable(confirm.getInterestBillId());
+        billService.remove(901L, confirm.getInterestBillId());
+
+        assertThat(billAlive(confirm.getPrincipalBillId())).isFalse();
+        assertThat(jdbc.queryForObject("select status from fortune_deposit where deposit_id=?",
+                Integer.class, vo.getDepositId())).isEqualTo(1);
+        assertThat(DepositTestSupport.balance(jdbc, vo.getDepositAccountId())).isEqualByComparingTo("170000.00");
+        assertThat(DepositTestSupport.balance(jdbc, 1001L)).isEqualByComparingTo("30000.00");
+    }
+
+    @Test
+    @DisplayName("v1.0.9 P1-1.3 删完再确认成功、累计已收只算一次（无重复流水）")
+    void billPageDeleteThenReconfirmNoDuplicate() {
+        FortuneDepositDetailVo vo = createXue();
+        var confirm = confirmFinal(vo.getDepositId());
+        billService.remove(901L, confirm.getInterestBillId()); // 连带删本金
+        // 再确认：成功、只生成两张新流水、累计已收只算末期一次
+        var again = confirmFinal(vo.getDepositId());
+        assertThat(again.getInterestBillId()).isNotNull();
+        assertThat(again.getPrincipalBillId()).isNotNull();
+        long alive = jdbc.queryForObject(
+                "select count(*) from fortune_bill where deposit_id=? and bill_type=2 and deleted=0",
+                Long.class, vo.getDepositId());
+        assertThat(alive).isEqualTo(1); // 只有一笔新利息，旧的那笔已删
+    }
+
+    @Test
+    @DisplayName("v1.0.9 P1-1.4 非末期（只有利息单一张）删一张行为不变")
+    void billPageDeleteNonFinalSingleBill() {
+        FortuneDepositDetailVo vo = createXue();
+        Long instId = firstInstallmentId(vo.getDepositId());
+        dueBeforeToday(instId);
+        var confirm = service.confirmInstallment(confirmCmd(vo.getDepositId(), instId));
+        assertThat(confirm.getPrincipalBillId()).isNull();
+
+        billService.assertDepositBillDeletable(confirm.getInterestBillId());
+        billService.remove(901L, confirm.getInterestBillId());
+
+        assertThat(billAlive(confirm.getInterestBillId())).isFalse();
+        assertThat(installmentRepo.getById(instId).getStatus()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select status from fortune_deposit where deposit_id=?",
+                Integer.class, vo.getDepositId())).isEqualTo(1); // 本来就是 ACTIVE
+    }
+
+    @Test
+    @DisplayName("v1.0.9 P2-1 派生单改 title → 33011；建单转账单改标题仍 33016（按关联字段判角色）")
+    void titleLockedAndDeleteByRelation() {
+        FortuneDepositDetailVo vo = createXue();
+        // 1) 期次利息单改标题 → 33011
+        Long instId = firstInstallmentId(vo.getDepositId());
+        dueBeforeToday(instId);
+        var confirm = service.confirmInstallment(confirmCmd(vo.getDepositId(), instId));
+        FortuneBillModifyCommand titleCmd = baseModifyCmd(confirm.getInterestBillId(), "改名测试-随意");
+        assertThatThrownBy(() -> billService.modify(titleCmd))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("只能改金额");
+
+        // 2) 建单转账单改标题 → 33011（改不了）；按关联字段判定仍 33016（不是靠 title）
+        Long createBillId = jdbc.queryForObject(
+                "select bill_id from fortune_bill where deposit_id=? and title like '存单建单-%'",
+                Long.class, vo.getDepositId());
+        assertThatThrownBy(() -> billService.modify(baseModifyCmd(createBillId, "伪装标题")))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("只能改金额");
+        assertThatThrownBy(() -> billService.assertDepositBillDeletable(createBillId))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("不允许删除");
+    }
+
+    /** 账单修改 command：除 title 外其它字段保持派生单原值，避免 C-1 其它锁定字段干扰。 */
+    private FortuneBillModifyCommand baseModifyCmd(Long billId, String title) {
+        FortuneBillModifyCommand c = new FortuneBillModifyCommand();
+        c.setBillId(billId);
+        c.setBookId(901L);
+        c.setTitle(title);
+        Integer billType = jdbc.queryForObject("select bill_type from fortune_bill where bill_id=?", Integer.class, billId);
+        Long accountId = jdbc.queryForObject("select account_id from fortune_bill where bill_id=?", Long.class, billId);
+        c.setBillType(billType);
+        c.setAccountId(accountId);
+        c.setConfirm(true); c.setInclude(true);
+        List<Long> categoryIds = jdbc.queryForList(
+                "select category_id from fortune_category_relation where bill_id=?", Long.class, billId);
+        if (!categoryIds.isEmpty()) {
+            c.setCategoryAmountPair(List.of(new CategoryAmountDTO(categoryIds.get(0), new BigDecimal("1425.21"))));
+        }
+        c.setAmount(new BigDecimal("1425.21"));
+        c.setConvertedAmount(new BigDecimal("1425.21"));
+        return c;
     }
 }
