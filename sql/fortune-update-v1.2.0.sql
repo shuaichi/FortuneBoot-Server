@@ -60,3 +60,7 @@ drop key config_key_uniq_idx;
 
 create index config_key_idx
     on sys_config (config_key);
+
+-- 周期记账菜单与普通角色授权（与 Flyway V1.2.0 对齐）
+INSERT IGNORE INTO sys_menu (menu_id, menu_name, menu_type, router_name, parent_id, path, is_button, permission, meta_info, status, remark, creator_id, create_time, updater_id, update_time, deleted) VALUES (69, '周期记账', 1, 'FortuneRecurringBill', 66, '/fortune/recurring-bill/index', 0, '', '{"title":"周期记账","icon":"fa-solid:recycle","showLink":true,"showParent":true,"rank":10}', 1, '', 1, '2025-07-08 21:48:37', 1, '2025-07-08 21:48:37', 0);
+INSERT IGNORE INTO sys_role_menu (role_id, menu_id) VALUES (2, 69);

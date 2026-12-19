@@ -153,10 +153,12 @@ public class FortuneFinanceOrderV2Rest {
                                                              @PathVariable @Positive Long orderId,
                                                              Integer pageNum, Integer pageSize,
                                                              @RequestParam(required = false)
-                                                             FinanceOrderEntryQuery.EntryStatus entryStatus) {
+                                                             FinanceOrderEntryQuery.EntryStatus entryStatus,
+                                                             @RequestParam(required = false) @Positive Long billId) {
         FinanceOrderEntryQuery query = new FinanceOrderEntryQuery();
         query.setBookId(bookId);
         query.setOrderId(orderId);
+        query.setBillId(billId);
         query.setPageNum(pageNum);
         query.setPageSize(pageSize);
         query.setEntryStatus(entryStatus == null ? FinanceOrderEntryQuery.EntryStatus.ACTIVE : entryStatus);

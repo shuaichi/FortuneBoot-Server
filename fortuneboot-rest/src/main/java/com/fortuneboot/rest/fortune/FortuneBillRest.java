@@ -128,8 +128,8 @@ public class FortuneBillRest {
         return ResponseDTO.ok();
     }
 
-    @Operation(summary = "用户列表导出")
-    @AccessLog(title = "用户管理", businessType = BusinessTypeEnum.EXPORT)
+    @Operation(summary = "账单列表导出")
+    @AccessLog(title = "好记-账单管理", businessType = BusinessTypeEnum.EXPORT)
     @PreAuthorize("@fortune.bookVisitorPermission(#query.getBookId())")
     @GetMapping("/excel")
     public void exportUserByExcel(HttpServletResponse response, @Valid FortuneBillQuery query) {

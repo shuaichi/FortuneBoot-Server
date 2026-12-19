@@ -275,6 +275,12 @@ public class FinanceOrderAccessGuard {
                             || Boolean.TRUE.equals(category.getRecycleBin()))) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "分类不存在或不可用");
             }
+            BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(command.getBillType());
+            var expectedCategoryType = billTypeEnum == null ? null : billTypeEnum.getCategoryType();
+            if (expectedCategoryType != null && categoryList.stream()
+                    .anyMatch(category -> !Objects.equals(category.getCategoryType(), expectedCategoryType.getValue()))) {
+                throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "流水分类收支类型与单据流水类型不匹配");
+            }
         }
         if (CollectionUtils.isNotEmpty(command.getTagIdList())) {
             List<Long> distinctTagIds = command.getTagIdList().stream()

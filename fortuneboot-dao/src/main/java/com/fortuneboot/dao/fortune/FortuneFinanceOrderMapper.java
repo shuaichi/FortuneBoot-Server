@@ -51,6 +51,7 @@ public interface FortuneFinanceOrderMapper extends BaseMapper<FortuneFinanceOrde
             from fortune_bill b
             inner join fortune_finance_order o on o.order_id = b.order_id
             where b.book_id = #{bookId} and b.deleted = 0 and b.recycle_bin = 0 and b.confirm = 0
+              and b.order_ledger_version = 1
               and o.deleted = 0 and o.reconciliation_status = #{readyStatus}
             """)
     int countPendingReadyEntries(@Param("bookId") Long bookId, @Param("readyStatus") String readyStatus);

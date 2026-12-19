@@ -174,6 +174,9 @@ public class FinanceOrderEntryAssembler {
         if (!Objects.equals(order.getStatus(), FinanceOrderStatusEnum.USING.getValue())) {
             return new String[0];
         }
+        if (!FinanceOrderLedgerVersionEnum.isCurrentValue(bill.getOrderLedgerVersion())) {
+            return new String[]{FinanceOrderBillActionEnum.COPY.name()};
+        }
         List<FinanceOrderBillActionEnum> actions = new ArrayList<>();
         if (Boolean.TRUE.equals(bill.getRecycleBin())) {
             actions.add(FinanceOrderBillActionEnum.RESTORE);

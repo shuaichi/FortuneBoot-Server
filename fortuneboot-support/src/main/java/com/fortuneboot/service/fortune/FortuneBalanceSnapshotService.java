@@ -144,9 +144,8 @@ public class FortuneBalanceSnapshotService {
         if (accountIds == null || accountIds.isEmpty()) {
             return;
         }
-        // 事务外预读目标账户所属分组（若当前已处于外层持锁事务中，PROPAGATION_REQUIRED 会直接复用已持锁事务）
+        // 事务外预读目标账户所属分组（不过滤已停用/不计入净资产账户，确保对其历史单据分录执行作废/反确认时仍能重算并清理分组快照）
         List<Long> sortedGroupIds = fortuneAccountRepo.listByIds(accountIds).stream()
-                .filter(this::snapshotAccountEnabled)
                 .map(FortuneAccountEntity::getGroupId)
                 .filter(Objects::nonNull)
                 .distinct()
@@ -161,30 +160,27 @@ public class FortuneBalanceSnapshotService {
 
     private void rebuildAccountsInTransaction(List<Long> sortedGroupIds, LocalDate anchorDate, LocalDate startDate) {
         sortedGroupIds.forEach(financeOrderScopeLock::lockGroup);
+        LocalDate rebuildStartDate = maxDate(startDate, anchorDate.minusYears(REBUILD_YEARS));
         Map<Long, String> groupCurrencyMap = fortuneGroupRepo.listByIds(sortedGroupIds).stream()
                 .filter(group -> group.getGroupId() != null)
                 .collect(Collectors.toMap(FortuneGroupEntity::getGroupId,
                         group -> Objects.requireNonNullElse(group.getDefaultCurrency(), ""),
                         (left, right) -> left));
+        // 按 groupId 全量清理重算窗口内的旧快照，彻底消除已删除/已停用/不计入净资产兄弟账户残留行污染 MAX(s.net_assets)
+        fortuneBalanceSnapshotRepo.removeByGroupIdsAndDateBetween(
+                sortedGroupIds, rebuildStartDate, anchorDate);
         List<FortuneAccountEntity> groupAccounts = listSnapshotAccounts().stream()
                 .filter(account -> groupCurrencyMap.containsKey(account.getGroupId()))
                 .toList();
         if (groupAccounts.isEmpty()) {
             return;
         }
-        LocalDate rebuildStartDate = maxDate(startDate, anchorDate.minusYears(REBUILD_YEARS));
         ChangeLoadResult changeLoadResult = loadChanges(anchorDate, rebuildStartDate,
                 groupAccounts.stream().map(FortuneAccountEntity::getAccountId).toList());
         Map<Long, BigDecimal> balanceMap = buildAnchorBalanceMap(groupAccounts, changeLoadResult.futureDeltaMap());
         Map<Long, FortuneBookEntity> bookMap = fortuneBookRepo.list().stream()
                 .filter(book -> book.getBookId() != null)
                 .collect(Collectors.toMap(FortuneBookEntity::getBookId, book -> book, (left, right) -> left));
-
-        List<Long> groupAccountIds = groupAccounts.stream()
-                .map(FortuneAccountEntity::getAccountId)
-                .toList();
-        fortuneBalanceSnapshotRepo.removeByAccountIdsAndDateBetween(
-                groupAccountIds, rebuildStartDate, anchorDate);
         for (LocalDate date = anchorDate; !date.isBefore(rebuildStartDate); date = date.minusDays(1)) {
             List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(
                     date, groupAccounts, balanceMap, bookMap, groupCurrencyMap);

@@ -40,8 +40,8 @@
             WHERE deleted = 0
               AND group_id = #{groupId}
               <choose>
-                  <when test="periodType == 4">AND snapshot_date &gt;= date('now', '-5 year')</when>
-                  <otherwise>AND snapshot_date &gt;= date('now', '-12 month')</otherwise>
+                  <when test="periodType == 4">AND snapshot_date &gt;= date('now', 'localtime', '-5 year')</when>
+                  <otherwise>AND snapshot_date &gt;= date('now', 'localtime', '-12 month')</otherwise>
               </choose>
             GROUP BY period_name
         )
@@ -91,8 +91,8 @@
             WHERE deleted = 0
               AND account_id = #{accountId}
               <choose>
-                  <when test="periodType == 4">AND snapshot_date &gt;= date('now', '-5 year')</when>
-                  <otherwise>AND snapshot_date &gt;= date('now', '-12 month')</otherwise>
+                  <when test="periodType == 4">AND snapshot_date &gt;= date('now', 'localtime', '-5 year')</when>
+                  <otherwise>AND snapshot_date &gt;= date('now', 'localtime', '-12 month')</otherwise>
               </choose>
             GROUP BY period_name
         )

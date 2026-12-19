@@ -253,4 +253,27 @@ public class FortuneGoodsKeeperService {
     public FortuneGoodsKeeperStatisticsVo getGoodsKeeperStatistics(Long bookId) {
         return fortuneGoodsKeeperRepo.getGoodsKeeperStatistics(bookId);
     }
+
+    /**
+     * 原子递增在役且按次计费归物的使用次数（v1.8.2-compat P3：零触碰附件表，避免全量重传 Base64 附件）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo incrementUsage(Long bookId, Long goodsKeeperId) {
+        this.ensureBookUsable(bookId);
+        int updated = fortuneGoodsKeeperRepo.incrementUsageAtomic(bookId, goodsKeeperId);
+        if (updated != 1) {
+            FortuneGoodsKeeperEntity existing = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
+            if (existing == null) {
+                throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, goodsKeeperId, "归物");
+            }
+            if (!Objects.equals(existing.getBookId(), bookId)) {
+                throw new ApiException(ErrorCode.Business.GOODS_KEEPER_BOOK_NOT_MATCH);
+            }
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "仅在役且按次计费的归物支持增加使用次数");
+        }
+        FortuneGoodsKeeperEntity latest = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
+        FortuneGoodsKeeperVo vo = new FortuneGoodsKeeperVo(latest);
+        return new com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo(
+                latest.getGoodsKeeperId(), latest.getUsageNum(), vo.getDailyAverageCost());
+    }
 }

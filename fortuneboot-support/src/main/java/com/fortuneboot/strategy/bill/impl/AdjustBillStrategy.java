@@ -60,7 +60,7 @@ public class AdjustBillStrategy extends AbstractBillStrategy{
                 && Objects.nonNull(bookModel)
                 && Objects.nonNull(fromAccount.getCurrencyCode())
                 && Objects.nonNull(bookModel.getDefaultCurrency())
-                && !fromAccount.getCurrencyCode().equals(bookModel.getDefaultCurrency())) {
+                && !fromAccount.getCurrencyCode().trim().equalsIgnoreCase(bookModel.getDefaultCurrency().trim())) {
             BigDecimal converted = super.convertCurrency(
                     amount,
                     fromAccount.getCurrencyCode(),

@@ -87,6 +87,16 @@ public class FortuneGoodsKeeperRest {
         return ResponseDTO.ok(fortuneGoodsKeeperService.getFilesByGoodsKeeperId(null, keeperId));
     }
 
+    @Operation(summary = "快捷增加归物使用次数")
+    @PatchMapping("/{bookId}/{goodsKeeperId}/incrementUsage")
+    @AccessLog(title = "好记-归物", businessType = BusinessTypeEnum.MODIFY)
+    @PreAuthorize("@fortune.bookActorPermission(#bookId)")
+    public ResponseDTO<com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo> incrementUsage(
+            @PathVariable("bookId") @Positive Long bookId,
+            @PathVariable("goodsKeeperId") @Positive Long goodsKeeperId) {
+        return ResponseDTO.ok(fortuneGoodsKeeperService.incrementUsage(bookId, goodsKeeperId));
+    }
+
     @Operation(summary = "删除物品")
     @DeleteMapping("/{bookId}/{keeperId}/remove")
     @AccessLog(title = "好记-归物", businessType = BusinessTypeEnum.DELETE)

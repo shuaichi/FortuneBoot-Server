@@ -34,6 +34,12 @@ public class FinanceOrderEntryQuery {
     private Long orderId;
 
     /**
+     * 单据分录流水id（可选，v1.8.2-compat P5 支持按 billId O(1) 定位单笔分录）
+     */
+    @Positive(message = "流水id只能是正数")
+    private Long billId;
+
+    /**
      * 页码
      */
     @Min(value = 1, message = "页码不能小于1")

@@ -72,6 +72,7 @@ public class ReimburseStrategy extends AbstractBillStrategy {
         billModel.checkOrderId();
         FortuneFinanceOrderModel orderModel = fortuneFinanceOrderFactory.loadById(command.getOrderId());
         orderModel.checkBookId(command.getBookId());
+        orderModel.checkUsingOperateStatus();
         orderModel.setInAmount(orderModel.getInAmount().add(billModel.getAmount()));
         orderModel.updateById();
     }

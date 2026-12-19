@@ -21,6 +21,8 @@ public interface FortuneBalanceSnapshotRepo extends IService<FortuneBalanceSnaps
 
     void removeByAccountIdsAndDateBetween(List<Long> accountIds, LocalDate startDate, LocalDate endDate);
 
+    void removeByGroupIdsAndDateBetween(List<Long> groupIds, LocalDate startDate, LocalDate endDate);
+
     void removeAllSnapshots();
 
     boolean tryLock(String lockName, int timeoutSeconds);

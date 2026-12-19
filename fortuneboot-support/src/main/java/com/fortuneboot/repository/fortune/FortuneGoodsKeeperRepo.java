@@ -19,4 +19,6 @@ public interface FortuneGoodsKeeperRepo extends IService<FortuneGoodsKeeperEntit
      * @return
      */
     FortuneGoodsKeeperStatisticsVo getGoodsKeeperStatistics(Long bookId);
+
+    int incrementUsageAtomic(Long bookId, Long goodsKeeperId);
 }

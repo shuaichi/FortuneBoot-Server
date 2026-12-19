@@ -366,6 +366,24 @@ public class UserApplicationService {
     }
 
     public void updatePasswordBySelf(SystemLoginUser loginUser, UpdateUserPasswordCommand command) {
+        if (Boolean.TRUE.equals(command.getRsaEncrypted())) {
+            String plainOld;
+            String plainNew;
+            try {
+                plainOld = loginService.decryptPassword(command.getOldPassword());
+                plainNew = loginService.decryptPassword(command.getNewPassword());
+            } catch (Exception e) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "密码RSA解密失败");
+            }
+            if (StrUtil.isBlank(plainOld)) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "旧密码不能为空");
+            }
+            if (StrUtil.isBlank(plainNew) || plainNew.length() < 6 || plainNew.length() > 50) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "新密码长度必须在6到50个字符之间");
+            }
+            command.setOldPassword(plainOld);
+            command.setNewPassword(plainNew);
+        }
         UserModel userModel = userModelFactory.loadById(command.getUserId());
         userModel.modifyPassword(command);
         userModel.updateById();

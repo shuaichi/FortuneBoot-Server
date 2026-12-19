@@ -64,7 +64,28 @@ public class ConfigModel extends SysConfigEntity {
             if (Objects.isNull(this.getConfigOptions())) {
                 this.setConfigOptions("");
             }
+            validateConfigOptionsOnWrite(this.getConfigOptions());
             this.configOptionSet = parseConfigOptions(this.getConfigOptions());
+        }
+    }
+
+    private void validateConfigOptionsOnWrite(String rawOptions) {
+        if (StrUtil.isBlank(rawOptions)) {
+            return;
+        }
+        String trimmed = rawOptions.trim();
+        if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "参数可选项必须为合法的 JSON 字符串数组");
+        }
+        try {
+            List<String> options = JacksonUtil.fromList(trimmed, String.class);
+            if (options == null) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "参数可选项必须为合法的 JSON 字符串数组");
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "参数可选项必须为合法的 JSON 字符串数组");
         }
     }
 

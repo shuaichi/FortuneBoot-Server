@@ -24,4 +24,9 @@ public class FortuneGoodsKeeperRepoImpl extends ServiceImpl<FortuneGoodsKeeperMa
     public FortuneGoodsKeeperStatisticsVo getGoodsKeeperStatistics(Long bookId) {
         return fortuneGoodsKeeperMapper.getGoodsKeeperStatistics(bookId);
     }
+
+    @Override
+    public int incrementUsageAtomic(Long bookId, Long goodsKeeperId) {
+        return fortuneGoodsKeeperMapper.incrementUsageAtomic(bookId, goodsKeeperId);
+    }
 }

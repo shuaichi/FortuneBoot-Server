@@ -17,6 +17,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.util.List;
 
@@ -46,6 +47,17 @@ public class GlobalExceptionInterceptor {
         HttpServletRequest request) {
         log.error("请求地址'{}',不支持'{}'请求", request.getRequestURI(), e.getMethod());
         return ResponseDTO.fail(new ApiException(Client.COMMON_REQUEST_METHOD_INVALID, e.getMethod()));
+    }
+
+    /**
+     * 上传文件大小超出容器 Multipart 阈值
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseDTO<?> handleMaxUploadSizeExceededException(MaxUploadSizeExceededException e,
+                                                               HttpServletRequest request) {
+        long maxMb = e.getMaxUploadSize() > 0 ? Math.max(1L, e.getMaxUploadSize() / (1024 * 1024)) : 5L;
+        log.warn("请求地址'{}',上传文件超出最大限制: {}", request.getRequestURI(), e.getMessage());
+        return ResponseDTO.fail(new ApiException(Business.UPLOAD_FILE_SIZE_EXCEED_MAX_SIZE, maxMb));
     }
 
     /**

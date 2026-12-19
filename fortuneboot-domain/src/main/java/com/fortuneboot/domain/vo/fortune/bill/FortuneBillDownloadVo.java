@@ -35,104 +35,75 @@ public class FortuneBillDownloadVo {
                 .orElse(new ArrayList<>()).stream()
                 .map(FortuneTagEntity::getTagName)
                 .collect(Collectors.joining("， "));
-        this.confirm = bo.getConfirm() ? "是" : "否";
-        this.include = bo.getInclude() ? "是" : "否";
-        if (Objects.equals(BillTypeEnum.TRANSFER.getValue(),bo.getBillType())){
+        this.confirm = Boolean.TRUE.equals(bo.getConfirm()) ? "是" : "否";
+        this.include = Boolean.TRUE.equals(bo.getInclude()) ? "是" : "否";
+        if (Objects.equals(BillTypeEnum.TRANSFER.getValue(), bo.getBillType())) {
             this.accountName = bo.getAccountName() + " -> " + bo.getToAccountName();
         }
-        this.hasFileDesc = bo.getHasFile() ? "是" : "否";
+        this.hasFileDesc = Boolean.TRUE.equals(bo.getHasFile()) ? "是" : "否";
         this.orderTypeDesc = FinanceOrderTypeEnum.getDescByValue(bo.getOrderType());
         this.orderConfirm = Boolean.TRUE.equals(bo.getConfirm()) ? "是" : "否";
         this.orderVoided = Boolean.TRUE.equals(bo.getRecycleBin()) ? "是" : "否";
         this.orderCurrencyCode = bo.getOrderCurrencyCode();
     }
 
-    /**
-     * id
-     */
     @ExcelColumn(name = "账单ID")
     private Long billId;
 
-    /**
-     * 账本名称
-     */
     @ExcelColumn(name = "账本")
     private String bookName;
 
-    /**
-     * 标题
-     */
     @ExcelColumn(name = "标题")
     private String title;
 
-    /**
-     * 交易时间
-     */
     @ExcelColumn(name = "交易时间")
     private LocalDateTime tradeTime;
 
-    /**
-     * 账户
-     */
     @ExcelColumn(name = "账户")
     private String accountName;
 
-    /**
-     * 币种
-     */
     @ExcelColumn(name = "币种")
     private String currencyCode;
 
-    /**
-     * 流水类型
-     *
-     * @see BillTypeEnum
-     */
     @ExcelColumn(name = "流水类型")
     private String billTypeDesc;
 
     /**
-     * 汇率转换后的金额
+     * 账户原币金额（与 currencyCode 严格对齐，防止外币账单张冠李戴）
      */
     @ExcelColumn(name = "金额")
+    private BigDecimal amount;
+
+    /**
+     * 汇率折算金额（转账为转入账户币种金额，非转账为账本默认币种折算金额）
+     */
+    @ExcelColumn(name = "折算金额")
     private BigDecimal convertedAmount;
 
     /**
-     * 交易对象
+     * 账本本位币折算金额
      */
+    @ExcelColumn(name = "账本本位币金额")
+    private BigDecimal bookConvertedAmount;
+
     @ExcelColumn(name = "交易对象")
     private String payeeName;
 
-    /**
-     * 分类
-     */
     @ExcelColumn(name = "分类")
     private String categories;
 
-    /**
-     * 标签
-     */
     @ExcelColumn(name = "标签")
     private String tags;
 
-    /**
-     * 是否确认
-     */
     @ExcelColumn(name = "是否确认")
     private String confirm;
 
-    /**
-     * 是否统计
-     */
     @ExcelColumn(name = "是否统计")
     private String include;
 
     @ExcelColumn(name = "包含附件")
     private String hasFileDesc;
 
-    /**
-     * 备注
-     */
     @ExcelColumn(name = "备注")
     private String remark;
 

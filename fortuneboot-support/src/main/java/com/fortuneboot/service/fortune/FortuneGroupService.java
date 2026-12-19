@@ -114,7 +114,27 @@ public class FortuneGroupService {
                 fortuneGroupVo.setDefaultBookName(bookEntity.getBookName());
             }
         }
+        Long currentUserId = resolveCurrentUserIdSafely();
+        if (Objects.nonNull(currentUserId)) {
+            FortuneUserGroupRelationEntity relation = fortuneUserGroupRelationRepo.getByGroupAndUser(groupId, currentUserId);
+            if (Objects.nonNull(relation) && Objects.nonNull(relation.getRoleType())) {
+                RoleTypeEnum roleType = RoleTypeEnum.getByValue(relation.getRoleType());
+                if (Objects.nonNull(roleType)) {
+                    fortuneGroupVo.setRoleType(String.valueOf(roleType.getValue()));
+                    fortuneGroupVo.setRoleTypeDesc(roleType.getDescription());
+                }
+            }
+        }
         return fortuneGroupVo;
+    }
+
+    private Long resolveCurrentUserIdSafely() {
+        try {
+            var loginUser = AuthenticationUtils.getSystemLoginUser();
+            return loginUser == null ? null : loginUser.getUserId();
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -146,10 +166,18 @@ public class FortuneGroupService {
                 fortuneGroupModel.getDefaultCurrency());
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneGroupModifyCommand groupModifyCommand) {
         groupModifyCommand.setDefaultCurrency(
                 FortuneCurrencyValidator.normalizeAndValidate(groupModifyCommand.getDefaultCurrency(), applicationScopeBo));
+        // 事务首条 SQL 先锁分组，防止并发重算快照/删分组/改币种产生陈旧 MVCC ReadView
+        financeOrderReferenceGuard.lockGroupScope(groupModifyCommand.getGroupId());
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupModifyCommand.getGroupId());
+        if (org.apache.commons.lang3.StringUtils.isNotBlank(groupModifyCommand.getDefaultCurrency())
+                && !org.apache.commons.lang3.StringUtils.equalsIgnoreCase(
+                        fortuneGroupModel.getDefaultCurrency(), groupModifyCommand.getDefaultCurrency())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "分组默认币种创建后不支持修改");
+        }
         if (Objects.nonNull(groupModifyCommand.getDefaultBookId())) {
             FortuneBookEntity defaultBook = fortuneBookRepo.getById(groupModifyCommand.getDefaultBookId());
             if (defaultBook == null || !Objects.equals(defaultBook.getGroupId(), fortuneGroupModel.getGroupId())) {
@@ -340,11 +368,14 @@ public class FortuneGroupService {
                 .map(bookMap::get)
                 .ifPresent(book -> vo.setDefaultBookName(book.getBookName()));
 
-        // 处理角色类型描述
+        // 统一填充数值枚举字符串 roleType 与中文描述 roleTypeDesc（v1.8.2-compat P2）
         Optional.ofNullable(relationMap.get(vo.getGroupId()))
                 .map(FortuneUserGroupRelationEntity::getRoleType)
                 .map(RoleTypeEnum::getByValue)
-                .ifPresent(roleType -> vo.setRoleTypeDesc(roleType.getDescription()));
+                .ifPresent(roleType -> {
+                    vo.setRoleType(String.valueOf(roleType.getValue()));
+                    vo.setRoleTypeDesc(roleType.getDescription());
+                });
     }
 
     public void setDefaultBook(Long bookId) {

@@ -4,17 +4,25 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fortuneboot.common.core.page.AbstractLambdaPageQuery;
-import com.fortuneboot.common.enums.fortune.FinanceOrderLedgerVersionEnum;
 import com.fortuneboot.common.enums.common.DeleteEnum;
+import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderLedgerVersionEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderReconciliationStatusEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderStatusEnum;
+import com.fortuneboot.common.enums.fortune.FinanceOrderTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.utils.mybatis.WrapperUtil;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import lombok.AccessLevel;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 
@@ -45,9 +53,14 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     private Integer accountId;
 
     /**
-     * 账单类型
+     * 账单类型（单选兼容旧接口；若 billTypes 非空则优先使用 billTypes）
      */
     private Integer billType;
+
+    /**
+     * 账单类型多选集合（v1.8.2-compat P4：若非空则优先走 IN 条件并忽略单值 billType）
+     */
+    private List<Integer> billTypes;
 
     /**
      * 标题
@@ -117,8 +130,7 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     private Boolean recycleBin;
 
     /**
-     * 是否有文件
-     * TODO 待开发
+     * 是否有票据附件
      */
     private Boolean fileInclude;
 
@@ -131,6 +143,18 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
      * 排序字段
      */
     private String orderColumn;
+
+    /**
+     * 服务端内部标志：仅查询可回导的账单子集（下推至 SQL 层执行，避免先按 LIMIT 10000 截断再内存过滤导致漏导）
+     */
+    @JsonIgnore
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private transient boolean importExportableOnly;
+
+    public void enableImportExportableFilter() {
+        this.importExportableOnly = true;
+    }
 
     @Override
     public void addSortCondition(LambdaQueryWrapper<FortuneBillEntity> queryWrapper) {
@@ -151,10 +175,16 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     public LambdaQueryWrapper<FortuneBillEntity> addQueryCondition() {
         String normalizedStart = normalizeStartDateParam(tradeTimeStartTime);
         String exclusiveEnd = parseExclusiveEndDateParam(tradeTimeEndTime);
+        List<Integer> resolvedBillTypes = normalizeAndValidateBillTypes(billTypes);
+
         QueryWrapper<FortuneBillEntity> queryWrapper = WrapperUtil.getQueryWrapper(FortuneBillEntity.class, Boolean.FALSE);
-        queryWrapper.eq(Objects.nonNull(bookId), "bill.book_id", bookId)
-                .eq(Objects.nonNull(billType), "bill.bill_type", billType)
-                .and(Objects.nonNull(accountId), wrapper -> wrapper
+        queryWrapper.eq(Objects.nonNull(bookId), "bill.book_id", bookId);
+        if (CollectionUtils.isNotEmpty(resolvedBillTypes)) {
+            queryWrapper.in("bill.bill_type", resolvedBillTypes);
+        } else {
+            queryWrapper.eq(Objects.nonNull(billType), "bill.bill_type", billType);
+        }
+        queryWrapper.and(Objects.nonNull(accountId), wrapper -> wrapper
                         .eq("bill.account_id", accountId)
                         .or()
                         .eq("bill.to_account_id", accountId)
@@ -174,6 +204,17 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                 .eq(Objects.nonNull(orderId), "bill.order_id", orderId)
                 .like(StringUtils.isNotBlank(remark), "bill.remark", remark)
                 .eq("bill.deleted", DeleteEnum.VALID.getValue());
+
+        if (Boolean.TRUE.equals(fileInclude)) {
+            queryWrapper.apply("EXISTS (SELECT 1 FROM fortune_file ff WHERE ff.bill_id = bill.bill_id AND ff.deleted = 0)");
+        } else if (Boolean.FALSE.equals(fileInclude)) {
+            queryWrapper.apply("NOT EXISTS (SELECT 1 FROM fortune_file ff WHERE ff.bill_id = bill.bill_id AND ff.deleted = 0)");
+        }
+
+        if (importExportableOnly) {
+            applyImportExportableCondition(queryWrapper);
+        }
+
         applyOrderPipelineVisibility(queryWrapper);
 
         // 根据ID进行分组（使用表前缀避免多表 JOIN 时歧义）
@@ -185,6 +226,35 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
         queryWrapper.orderBy(true, isAsc, orderCol);
         queryWrapper.orderByDesc("bill.create_time");
         return queryWrapper.lambda();
+    }
+
+    private List<Integer> normalizeAndValidateBillTypes(List<Integer> rawTypes) {
+        if (CollectionUtils.isEmpty(rawTypes)) {
+            return List.of();
+        }
+        if (rawTypes.stream().anyMatch(type -> type == null || !BillTypeEnum.isValidValue(type))) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "流水类型筛选列表包含非法值");
+        }
+        return rawTypes.stream().distinct().toList();
+    }
+
+    private void applyImportExportableCondition(QueryWrapper<FortuneBillEntity> queryWrapper) {
+        queryWrapper.eq("bill.recycle_bin", Boolean.FALSE);
+        queryWrapper.apply(
+                "((bill.bill_type IN ({0}, {1}, {2}) AND bill.order_id IS NULL) "
+                        + "OR (bill.bill_type IN ({3}, {4}) AND bill.order_id IS NOT NULL "
+                        + "AND EXISTS (SELECT 1 FROM fortune_finance_order fo "
+                        + "WHERE fo.order_id = bill.order_id AND fo.deleted = 0 "
+                        + "AND fo.type = {5} AND fo.status IN ({6}, {7}) AND fo.reconciliation_status = {8})))",
+                BillTypeEnum.EXPENSE.getValue(),
+                BillTypeEnum.INCOME.getValue(),
+                BillTypeEnum.TRANSFER.getValue(),
+                BillTypeEnum.ADVANCE.getValue(),
+                BillTypeEnum.REIMBURSE.getValue(),
+                FinanceOrderTypeEnum.EXPENSE_CLAIM.getValue(),
+                FinanceOrderStatusEnum.INIT.getValue(),
+                FinanceOrderStatusEnum.USING.getValue(),
+                FinanceOrderReconciliationStatusEnum.READY.getValue());
     }
 
     private String normalizeStartDateParam(String rawStart) {

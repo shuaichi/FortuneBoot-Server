@@ -68,6 +68,10 @@ class FinanceOrderQueryServiceTest {
     void setUp() {
         FinanceOrderStage03TestSupport.cleanAllTables(jdbcTemplate);
         this.fixture = FinanceOrderStage03TestSupport.insertFixture(jdbcTemplate);
+        jdbcTemplate.update("""
+                insert into fortune_category(category_id, category_type, category_name, book_id, parent_id, enable, deleted)
+                values (2, 2, '阶段03收入分类', ?, 0, 1, 0)
+                """, fixture.bookIdA());
         login(fixture.ownerUserId());
     }
 
@@ -338,7 +342,7 @@ class FinanceOrderQueryServiceTest {
         if (billType == 7 || billType == 8) {
             entry.setAmount(null);
             entry.setCategoryAmountPair(List.of(new com.fortuneboot.domain.dto.fortune.CategoryAmountDTO(
-                    1L, new java.math.BigDecimal(amount))));
+                    billType == 8 ? 2L : 1L, new java.math.BigDecimal(amount))));
         } else {
             entry.setAmount(new java.math.BigDecimal(amount));
             entry.setCategoryAmountPair(List.of());

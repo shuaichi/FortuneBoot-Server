@@ -145,6 +145,8 @@ public class FortuneBillService {
      * 展示用导出仍走 FortuneBillDownloadVo，两种格式互不影响。
      */
     public List<FortuneBillImportExcelVo> listImportExcelRows(FortuneBillQuery query) {
+        // 将可回导类型条件直接下推到 SQL 层过滤后再分页，避免前 10000 行夹杂单据/调整流水时截断后续合法普通流水
+        query.enableImportExportableFilter();
         PageDTO<FortuneBillBo> page = this.getPage(query);
         List<FortuneBillBo> exportableRows = page.getRows().stream()
                 .filter(this::isImportExportableBill)
@@ -380,6 +382,16 @@ public class FortuneBillService {
         });
     }
 
+    /**
+     * 供外层已按全局锁序（group -> account）持有分组排他锁的余额调整事务直接调用，避免重复预读或逆序加锁
+     */
+    public Long addAdjustBillInLockedGroup(FortuneBillAddCommand addCommand) {
+        if (!Objects.equals(addCommand.getBillType(), BillTypeEnum.ADJUST.getValue())) {
+            throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(addCommand.getBillType()));
+        }
+        return this.addInternal(addCommand);
+    }
+
     private void validatePublicBillType(Integer billType) {
         BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
         if (billTypeEnum == null || billTypeEnum == BillTypeEnum.ADJUST || billTypeEnum == BillTypeEnum.LOSS) {
@@ -469,8 +481,8 @@ public class FortuneBillService {
         }
         // 校验标签启用
         fortuneBillModel.checkTagListEnable(fortuneTagModels);
-        // 构建新增command
-        List<FortuneTagRelationAddCommand> commands = tagIds.stream()
+        // 构建新增command（使用去重后的 distinctTagIds 防止重复关联落库）
+        List<FortuneTagRelationAddCommand> commands = distinctTagIds.stream()
                 .map(tagId -> new FortuneTagRelationAddCommand(fortuneBillModel.getBillId(), tagId))
                 .collect(Collectors.toList());
         fortuneTagRelationService.batchAdd(commands);
@@ -548,7 +560,7 @@ public class FortuneBillService {
             throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, distinctMemberIds, "家庭成员");
         }
         fortuneBillModel.checkMemberListEnable(memberModels);
-        List<com.fortuneboot.domain.command.fortune.FortuneMemberRelationAddCommand> commands = memberIds.stream()
+        List<com.fortuneboot.domain.command.fortune.FortuneMemberRelationAddCommand> commands = distinctMemberIds.stream()
                 .map(memberId -> new com.fortuneboot.domain.command.fortune.FortuneMemberRelationAddCommand(fortuneBillModel.getBillId(), memberId))
                 .collect(Collectors.toList());
         fortuneMemberRelationService.batchAdd(commands);
@@ -1036,7 +1048,7 @@ public class FortuneBillService {
         // 构建数据映射表
         Map<String, FortuneLineVo> dataMap = originData.stream()
                 .filter(vo -> StringUtils.isNotBlank(vo.getName()))
-                .collect(Collectors.toMap(FortuneLineVo::getName, Function.identity()));
+                .collect(Collectors.toMap(FortuneLineVo::getName, Function.identity(), (left, right) -> right));
 
         // 补全缺失数据
         return timeKeys.stream().map(key -> dataMap.containsKey(key) ? dataMap.get(key) : new FortuneLineVo(key, BigDecimal.ZERO)).toList();

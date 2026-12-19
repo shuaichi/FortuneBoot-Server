@@ -33,9 +33,27 @@ public class FortuneRecurringBillScheduleService {
     private final Scheduler scheduler;
 
     /**
-     * 创建或更新定时任务
+     * 创建或更新定时任务（若处于活跃数据库事务中，延迟至 afterCommit 执行，防止 DB 回滚导致内存 RAMJobStore 脑裂）
      */
     public void scheduleJob(FortuneRecurringBillRuleModel rule) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            try {
+                                doScheduleJob(rule);
+                            } catch (Exception ex) {
+                                log.error("[周期记账] 事务提交后同步注册 Quartz 任务失败，规则ID: {}", rule.getRuleId(), ex);
+                            }
+                        }
+                    });
+            return;
+        }
+        doScheduleJob(rule);
+    }
+
+    private void doScheduleJob(FortuneRecurringBillRuleModel rule) {
         try {
             String jobName = JOB_NAME_PREFIX + rule.getRuleId();
             JobKey jobKey = new JobKey(jobName, GROUP_NAME);
@@ -68,9 +86,27 @@ public class FortuneRecurringBillScheduleService {
     }
 
     /**
-     * 删除定时任务
+     * 删除定时任务（若处于活跃数据库事务中，延迟至 afterCommit 执行，防止 DB 回滚导致内存 RAMJobStore 脑裂）
      */
     public void deleteJob(Long ruleId) {
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            try {
+                                doDeleteJob(ruleId);
+                            } catch (Exception ex) {
+                                log.error("[周期记账] 事务提交后同步移除 Quartz 任务失败，规则ID: {}", ruleId, ex);
+                            }
+                        }
+                    });
+            return;
+        }
+        doDeleteJob(ruleId);
+    }
+
+    private void doDeleteJob(Long ruleId) {
         try {
             String jobName = JOB_NAME_PREFIX + ruleId;
             JobKey jobKey = new JobKey(jobName, GROUP_NAME);

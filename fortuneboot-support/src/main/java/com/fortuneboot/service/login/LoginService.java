@@ -61,6 +61,9 @@ public class LoginService {
 
     private final GuavaCacheService guavaCache;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.repository.system.SysConfigRepo sysConfigRepo;
+
     public static final int MAX_LOGIN_FAILURES = 5;
     public static final long LOCKOUT_DURATION_MINUTES = 15L;
 
@@ -135,6 +138,10 @@ public class LoginService {
 
         boolean isCaptchaOn = isCaptchaOn();
         configDTO.setIsCaptchaOn(isCaptchaOn);
+        String registerConfig = sysConfigRepo != null
+                ? sysConfigRepo.getConfigValueByKey(ConfigKeyEnum.REGISTER.getValue())
+                : guavaCache.configCache.get(ConfigKeyEnum.REGISTER.getValue());
+        configDTO.setRegisterEnabled(Boolean.parseBoolean(registerConfig));
         configDTO.setDictionary(MapCache.dictionaryCache());
         return configDTO;
     }

@@ -183,6 +183,18 @@ public class LoginRest {
         if (loginService.isCaptchaOn()) {
             loginService.validateCaptcha(command.getUsername(), command.getCaptchaCode(), command.getCaptchaCodeKey());
         }
+        if (Boolean.TRUE.equals(command.getRsaEncrypted())) {
+            String decrypted;
+            try {
+                decrypted = loginService.decryptPassword(command.getPassword());
+            } catch (Exception e) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "注册密码RSA解密失败");
+            }
+            if (StrUtil.isBlank(decrypted) || decrypted.length() < 6 || decrypted.length() > 50) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "密码长度必须在6到50个字符之间");
+            }
+            command.setPassword(decrypted);
+        }
         // 设置注册默认参数
         command.setSource(UserSourceEnum.REGISTER.getValue());
         command.setStatus(StatusEnum.ENABLE.getValue());

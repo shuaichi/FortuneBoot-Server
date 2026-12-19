@@ -26,7 +26,6 @@ import java.util.Objects;
  **/
 @Slf4j
 @Service
-@AllArgsConstructor
 public class FortuneRecurringBillExecutor {
 
     private final FortuneRecurringBillRuleFactory fortuneRecurringBillRuleFactory;
@@ -34,16 +33,38 @@ public class FortuneRecurringBillExecutor {
     private final FortuneBillService fortuneBillService;
     private final FortuneRecurringBillScheduleService scheduleService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.factory.fortune.factory.FortuneBookFactory fortuneBookFactory;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.service.fortune.order.FinanceOrderScopeLock financeOrderScopeLock;
+
+    public FortuneRecurringBillExecutor(FortuneRecurringBillRuleFactory fortuneRecurringBillRuleFactory,
+                                        FortuneRecurringBillRuleRepo fortuneRecurringBillRuleRepo,
+                                        FortuneBillService fortuneBillService,
+                                        FortuneRecurringBillScheduleService scheduleService) {
+        this.fortuneRecurringBillRuleFactory = fortuneRecurringBillRuleFactory;
+        this.fortuneRecurringBillRuleRepo = fortuneRecurringBillRuleRepo;
+        this.fortuneBillService = fortuneBillService;
+        this.scheduleService = scheduleService;
+    }
+
     /**
      * 执行周期记账
+     * <p>【工程陷阱说明 / 防误报】：
+     * 必须在事务外完成 preCheck 快速过滤与 groupId 预解析；进入写事务后首条 SQL 先按全局锁序锁分组（group -> rule -> account）
+     * 并执行 tryAcquireExecutionSlot（UPDATE 行锁），随后再执行 loadById 读取最新规则，
+     * 彻底消除 MySQL REPEATABLE READ 下在加锁前普通 SELECT 冻结陈旧 MVCC ReadView 的问题。
      */
     @RecurringBillLog(value = "执行周期记账")
-    @Transactional(rollbackFor = Exception.class)
     public Long executeRecurringBill(Long ruleId, LocalDateTime executionTime) {
         if (ruleId == null || executionTime == null) {
             return null;
         }
-        // 占槽前先快速检查是否尚未到达开始日期，避免在 startDate 之前每次定时触发都抛异常写入虚假 FAILURE 执行日志
+        // 事务外快速预检：避免在 startDate 之前每次定时触发都开启写事务或抛异常写入虚假 FAILURE 执行日志
         FortuneRecurringBillRuleEntity preCheck = fortuneRecurringBillRuleRepo.getById(ruleId);
         if (preCheck == null || !Boolean.TRUE.equals(preCheck.getEnable())) {
             return null;
@@ -52,8 +73,20 @@ public class FortuneRecurringBillExecutor {
             log.info("规则尚未到开始日期({})，跳过本次调度触发，规则ID: {}", preCheck.getStartDate(), ruleId);
             return null;
         }
+        Long preGroupId = (fortuneBookFactory != null && preCheck.getBookId() != null)
+                ? fortuneBookFactory.loadById(preCheck.getBookId()).getGroupId()
+                : null;
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> executeInTransaction(ruleId, executionTime, preGroupId));
+        }
+        return executeInTransaction(ruleId, executionTime, preGroupId);
+    }
 
-        // 先原子占槽（按 executionTime 去重并锁定规则行），再读取最新规则，避免并发重入或旧快照判断
+    private Long executeInTransaction(Long ruleId, LocalDateTime executionTime, Long preGroupId) {
+        if (financeOrderScopeLock != null && preGroupId != null) {
+            financeOrderScopeLock.lockGroup(preGroupId);
+        }
+        // 先原子占槽（按 executionTime 去重并锁定规则行），再开启 MVCC ReadView 读取最新规则
         if (!fortuneRecurringBillRuleRepo.tryAcquireExecutionSlot(ruleId, executionTime)) {
             log.warn("规则未能获取执行名额（可能已禁用、已执行过该时间点或达到最大次数），规则ID: {}", ruleId);
             return null;

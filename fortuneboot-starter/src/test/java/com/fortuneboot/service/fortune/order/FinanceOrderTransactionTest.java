@@ -455,7 +455,7 @@ class FinanceOrderTransactionTest {
         command.setConfirm(confirmed);
         command.setInclude(true);
         command.setAmount(new BigDecimal(amount));
-        command.setCategoryAmountPair(List.of(new CategoryAmountDTO(1L, new BigDecimal(amount))));
+        command.setCategoryAmountPair(List.of(new CategoryAmountDTO(FinanceOrderSqliteTestSupport.categoryIdForBillType(billType), new BigDecimal(amount))));
         command.setRequestId(UUID.randomUUID().toString());
         command.setExpectedVersion(orderLong("version", 0));
         return command;

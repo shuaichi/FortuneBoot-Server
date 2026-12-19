@@ -73,6 +73,10 @@ public final class FinanceOrderSqliteTestSupport {
                 values (1, 1, '阶段02分类', 901, 0, 1, 0)
                 """);
         jdbcTemplate.update("""
+                insert into fortune_category(category_id, category_type, category_name, book_id, parent_id, enable, deleted)
+                values (2, 2, '阶段02收入分类', 901, 0, 1, 0)
+                """);
+        jdbcTemplate.update("""
                 insert into fortune_account(account_id, group_id, account_name, account_type, balance, currency_code,
                     enable, include, can_expense, can_income, deleted)
                 values (1001, 900, '账户A', 1, 10000.00, 'CNY', 1, 1, 1, 1, 0)
@@ -93,6 +97,15 @@ public final class FinanceOrderSqliteTestSupport {
     public static BigDecimal accountBalance(JdbcTemplate jdbcTemplate, Long accountId) {
         return jdbcTemplate.queryForObject("select balance from fortune_account where account_id = ?",
                 BigDecimal.class, accountId);
+    }
+
+    public static long categoryIdForBillType(int billType) {
+        var typeEnum = com.fortuneboot.common.enums.fortune.BillTypeEnum.getByValue(billType);
+        if (typeEnum != null
+                && typeEnum.getCategoryType() == com.fortuneboot.common.enums.fortune.CategoryTypeEnum.INCOME) {
+            return 2L;
+        }
+        return 1L;
     }
 
     public record Fixture(Long groupId, Long bookId, Long accountIdA, Long accountIdB, Long orderId) {

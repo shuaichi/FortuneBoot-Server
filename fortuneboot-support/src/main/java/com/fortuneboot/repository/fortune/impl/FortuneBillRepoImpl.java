@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * @Author work.chi.zhang@gmail.com
@@ -148,7 +149,8 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     @Override
     public Page<FortuneBillEntity> pageByEntryQuery(FinanceOrderEntryQuery query) {
         LambdaQueryWrapper<FortuneBillEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillEntity.class);
-        wrapper.eq(FortuneBillEntity::getOrderId, query.getOrderId());
+        wrapper.eq(FortuneBillEntity::getOrderId, query.getOrderId())
+                .eq(Objects.nonNull(query.getBillId()), FortuneBillEntity::getBillId, query.getBillId());
         FinanceOrderEntryQuery.EntryStatus entryStatus = query.getEntryStatus();
         if (entryStatus == FinanceOrderEntryQuery.EntryStatus.ACTIVE) {
             wrapper.eq(FortuneBillEntity::getRecycleBin, false);

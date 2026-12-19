@@ -449,7 +449,7 @@ public class FortuneIncludeService {
     private List<FortuneLineVo> completeDailySeries(List<FortuneLineVo> originData, LocalDate startDate, LocalDate endDate) {
         Map<String, FortuneLineVo> dataMap = originData.stream()
                 .filter(vo -> StringUtils.isNotBlank(vo.getName()))
-                .collect(Collectors.toMap(FortuneLineVo::getName, Function.identity()));
+                .collect(Collectors.toMap(FortuneLineVo::getName, Function.identity(), (left, right) -> right));
         return startDate.datesUntil(endDate.plusDays(1)).map(date -> {
             String key = DAY_FORMATTER.format(date);
             return dataMap.getOrDefault(key, new FortuneLineVo(key, BigDecimal.ZERO));
@@ -460,7 +460,7 @@ public class FortuneIncludeService {
         if (query.getStartDate() == null || query.getEndDate() == null) {
             return originData;
         }
-        Map<String, BillCompareVo> dataMap = originData.stream().collect(Collectors.toMap(BillCompareVo::getName, Function.identity()));
+        Map<String, BillCompareVo> dataMap = originData.stream().collect(Collectors.toMap(BillCompareVo::getName, Function.identity(), (left, right) -> right));
         if (Objects.equals(query.getCompareType(), 2)) {
             return IntStream.rangeClosed(query.getStartDate().getYear(), query.getEndDate().getYear()).mapToObj(year ->
                     dataMap.getOrDefault(String.valueOf(year), emptyCompare(String.valueOf(year)))

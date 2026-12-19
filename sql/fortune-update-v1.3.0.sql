@@ -28,3 +28,6 @@ create table fortune_finance_order
 create index idx_fortune_book_group_recycle_enable_sort
     on fortune_finance_order (book_id);
 
+-- 单据管理菜单（与 Flyway V1.3.0 对齐）
+INSERT IGNORE INTO sys_menu (menu_id, menu_name, menu_type, router_name, parent_id, path, is_button, permission, meta_info, status, remark, creator_id, create_time, updater_id, update_time, deleted) VALUES (90, '单据管理', 1, 'FortuneFinanceOrder', 66, '/fortune/finance-order/index', 0, '', '{"title":"单据管理","icon":"fa:first-order","showLink":true,"showParent":true,"rank":11}', 1, '', 1, '2025-10-07 16:40:44', 1, '2025-10-07 16:41:23', 0);
+

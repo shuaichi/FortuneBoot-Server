@@ -324,13 +324,12 @@
         CROSS JOIN total t
     </select>
 
-    <!-- ==================== 统计模块公共查询条件 ==================== -->
-    <sql id="billIncludeBaseFilter">
+    <!-- ==================== 统计模块公共查询条件（不含 startDate，供按整年查询的热力图安全复用） ==================== -->
+    <sql id="billIncludeCommonFilter">
         AND b.recycle_bin = 0
         AND (b.order_id IS NULL OR (b.order_ledger_version = 1 AND b.recycle_bin = 0
             AND b.confirm = 1 AND b.include = 1))
         <if test='query.bookId != null'> AND b.book_id = #{query.bookId}</if>
-        <if test='query.startDate != null'> AND b.trade_time &gt;= #{query.startDate}</if>
         <if test='query.accountIds != null and query.accountIds.size() &gt; 0'>
             AND b.account_id IN
             <foreach collection='query.accountIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
@@ -577,7 +576,7 @@
           AND b.bill_type = #{query.billType}
           AND b.trade_time &gt;= CONCAT(#{query.year}, '-01-01')
           AND b.trade_time &lt;= CONCAT(#{query.year}, '-12-31 23:59:59')
-          <include refid="billIncludeBaseFilter"/>
+          <include refid="billIncludeCommonFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
         GROUP BY DATE(b.trade_time)
         ORDER BY date ASC
@@ -591,7 +590,7 @@
           AND b.bill_type = #{query.billType}
           AND b.trade_time &gt;= #{query.year} || '-01-01'
           AND b.trade_time &lt; date(#{query.year} || '-12-31', '+1 day')
-          <include refid="billIncludeBaseFilter"/>
+          <include refid="billIncludeCommonFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
         GROUP BY date(b.trade_time)
         ORDER BY date ASC
@@ -729,6 +728,11 @@
                 WHERE mr.bill_id = b.bill_id AND mr.deleted = 0 AND mr.member_id IN
                 <foreach collection='query.memberIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>)
         </if>
+    </sql>
+
+    <sql id="billIncludeBaseFilter">
+        <include refid="billIncludeCommonFilter"/>
+        <if test='query.startDate != null'> AND b.trade_time &gt;= #{query.startDate}</if>
     </sql>
 
     <select id="countUnconfirmedBills" databaseId="mysql" resultType="java.lang.Integer">

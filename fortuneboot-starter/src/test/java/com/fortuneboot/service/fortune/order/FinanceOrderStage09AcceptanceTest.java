@@ -181,7 +181,7 @@ class FinanceOrderStage09AcceptanceTest {
         command.setConfirm(true);
         command.setInclude(true);
         command.setAmount(new BigDecimal(amount));
-        command.setCategoryAmountPair(List.of(new CategoryAmountDTO(1L, new BigDecimal(amount))));
+        command.setCategoryAmountPair(List.of(new CategoryAmountDTO(FinanceOrderSqliteTestSupport.categoryIdForBillType(billType), new BigDecimal(amount))));
         command.setRequestId(UUID.randomUUID().toString());
         command.setExpectedVersion(expectedVersion);
         return command;

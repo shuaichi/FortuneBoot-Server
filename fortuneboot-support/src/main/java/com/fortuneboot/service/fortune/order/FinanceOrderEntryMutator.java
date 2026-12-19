@@ -241,6 +241,7 @@ public class FinanceOrderEntryMutator {
         mergeDeltas(oldEffect, newEffect)
                 .forEach((accountId, delta) -> {
                     if (delta.compareTo(BigDecimal.ZERO) != 0) {
+                        // FortuneAccountRepoImpl.addBalanceAtomic 内部强制校验 updated == 1
                         accountRepo.addBalanceAtomic(accountId, delta);
                     }
                 });

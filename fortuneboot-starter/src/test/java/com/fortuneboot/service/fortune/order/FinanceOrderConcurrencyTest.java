@@ -155,7 +155,7 @@ class FinanceOrderConcurrencyTest {
             command.setConfirm(true);
             command.setInclude(true);
             command.setAmount(new BigDecimal(amount));
-            command.setCategoryAmountPair(List.of(new CategoryAmountDTO(1L, new BigDecimal(amount))));
+            command.setCategoryAmountPair(List.of(new CategoryAmountDTO(FinanceOrderSqliteTestSupport.categoryIdForBillType(billType), new BigDecimal(amount))));
             command.setRequestId(requestId);
             command.setExpectedVersion(currentVersion());
 
@@ -272,7 +272,7 @@ class FinanceOrderConcurrencyTest {
         command.setConfirm(true);
         command.setInclude(true);
         command.setAmount(new BigDecimal(amount));
-        command.setCategoryAmountPair(List.of(new CategoryAmountDTO(1L, new BigDecimal(amount))));
+        command.setCategoryAmountPair(List.of(new CategoryAmountDTO(FinanceOrderSqliteTestSupport.categoryIdForBillType(billType), new BigDecimal(amount))));
         command.setRequestId(requestId);
         command.setExpectedVersion(currentVersion());
 

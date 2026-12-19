@@ -44,6 +44,26 @@ public interface FortuneBalanceSnapshotMapper extends BaseMapper<FortuneBalanceS
                                            @Param("startDate") LocalDate startDate,
                                            @Param("endDate") LocalDate endDate);
 
+    @Delete("""
+            <script>
+            DELETE FROM fortune_balance_snapshot
+            WHERE snapshot_date BETWEEN #{startDate} AND #{endDate}
+              AND
+              <choose>
+                <when test="groupIds != null and !groupIds.isEmpty()">
+                  group_id IN
+                  <foreach collection="groupIds" item="groupId" open="(" separator="," close=")">#{groupId}</foreach>
+                </when>
+                <otherwise>
+                  1 = 0
+                </otherwise>
+              </choose>
+            </script>
+            """)
+    void deleteByGroupIdsAndDateBetween(@Param("groupIds") List<Long> groupIds,
+                                         @Param("startDate") LocalDate startDate,
+                                         @Param("endDate") LocalDate endDate);
+
     @Delete("DELETE FROM fortune_balance_snapshot")
     void deleteAllSnapshots();
 

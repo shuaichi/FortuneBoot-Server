@@ -44,6 +44,14 @@ public class FortuneBalanceSnapshotRepoImpl
     }
 
     @Override
+    public void removeByGroupIdsAndDateBetween(List<Long> groupIds, LocalDate startDate, LocalDate endDate) {
+        if (groupIds == null || groupIds.isEmpty()) {
+            return;
+        }
+        fortuneBalanceSnapshotMapper.deleteByGroupIdsAndDateBetween(groupIds, startDate, endDate);
+    }
+
+    @Override
     public void removeAllSnapshots() {
         fortuneBalanceSnapshotMapper.deleteAllSnapshots();
     }

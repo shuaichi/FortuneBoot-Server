@@ -51,6 +51,9 @@ public class FinanceOrderEntryPersistence {
     private final FortuneFileRepo fileRepo;
     private final FortuneBillExtraRepo billExtraRepo;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.service.fortune.FortuneFileService fortuneFileService;
+
     @Transactional(rollbackFor = Exception.class)
     public FortuneBillEntity add(FinanceOrderEntryCommand command, List<MultipartFile> files) {
         FortuneBillEntity bill = billFactory.buildAddBill(command);
@@ -108,10 +111,31 @@ public class FinanceOrderEntryPersistence {
             billExtraRepo.saveBatch(relations, RELATION_BATCH_SIZE);
         }
         if (CollectionUtils.isNotEmpty(files)) {
-            List<FortuneFileEntity> relations = files.stream()
-                    .map(file -> file(bill.getBillId(), file))
-                    .toList();
-            fileRepo.saveBatch(relations, FILE_BATCH_SIZE);
+            if (fortuneFileService != null) {
+                fortuneFileService.batchAdd(bill.getBillId(), files);
+            } else {
+                List<MultipartFile> nonNullFiles = files.stream().filter(java.util.Objects::nonNull).toList();
+                if (!nonNullFiles.isEmpty()) {
+                    if (nonNullFiles.size() > com.fortuneboot.service.fortune.FortuneFileService.MAX_FILES_PER_OWNER) {
+                        throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                                "单个账单或归物最多允许上传 "
+                                        + com.fortuneboot.service.fortune.FortuneFileService.MAX_FILES_PER_OWNER + " 个附件");
+                    }
+                    long batchBytes = 0L;
+                    for (MultipartFile f : nonNullFiles) {
+                        batchBytes += Math.max(f.getSize(), 0L);
+                        if (batchBytes > com.fortuneboot.service.fortune.FortuneFileService.MAX_BATCH_TOTAL_BYTES) {
+                            throw new ApiException(ErrorCode.Business.UPLOAD_FILE_SIZE_EXCEED_MAX_SIZE,
+                                    com.fortuneboot.service.fortune.FortuneFileService.MAX_BATCH_TOTAL_BYTES
+                                            / com.fortuneboot.common.constant.Constants.MB);
+                        }
+                    }
+                    List<FortuneFileEntity> relations = nonNullFiles.stream()
+                            .map(file -> file(bill.getBillId(), file))
+                            .toList();
+                    fileRepo.saveBatch(relations, FILE_BATCH_SIZE);
+                }
+            }
         }
     }
 

@@ -13,6 +13,8 @@ public class ConfigDTO {
 
     private Boolean isCaptchaOn;
 
+    private Boolean registerEnabled;
+
     private Map<String, List<DictionaryData>> dictionary;
 
 }

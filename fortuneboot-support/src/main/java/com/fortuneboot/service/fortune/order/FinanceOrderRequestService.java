@@ -20,6 +20,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -109,7 +110,12 @@ public class FinanceOrderRequestService {
             if (concurrentReceipt != null) {
                 return replay(concurrentReceipt, requestHash);
             }
-            throw new ApiException(ErrorCode.Business.ORDER_REQUEST_CONFLICT);
+            if (exception instanceof DuplicateKeyException) {
+                log.warn("[单据幂等] 请求占位唯一键冲突且未查到已提交回执, bookId={}, requestId={}", bookId, requestId);
+                throw new ApiException(ErrorCode.Business.ORDER_REQUEST_CONFLICT);
+            }
+            log.error("[单据幂等] 单据写操作发生底层数据访问异常, bookId={}, requestId={}", bookId, requestId, exception);
+            throw exception;
         }
     }
 

@@ -9,6 +9,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneMemberEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneTagEntity;
 import com.fortuneboot.domain.vo.fortune.bill.BillCategoryAmountVo;
 import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -19,6 +20,7 @@ import java.util.List;
  * @Date 2025/2/9 21:51
  **/
 @Data
+@NoArgsConstructor
 public class FortuneBillBo {
 
     public FortuneBillBo(FortuneBillEntity entity) {
@@ -98,8 +100,9 @@ public class FortuneBillBo {
     private String accountIcon;
 
     /**
-     * 金额
+     * 金额（账户原币金额）
      */
+    @ExcelColumn(name = "金额")
     private BigDecimal amount;
 
     /**
@@ -116,8 +119,14 @@ public class FortuneBillBo {
     /**
      * 汇率转换后的金额
      */
-    @ExcelColumn(name = "金额")
+    @ExcelColumn(name = "折算金额")
     private BigDecimal convertedAmount;
+
+    /**
+     * 账本本位币折算金额
+     */
+    @ExcelColumn(name = "账本本位币金额")
+    private BigDecimal bookConvertedAmount;
 
     /**
      * 交易对象

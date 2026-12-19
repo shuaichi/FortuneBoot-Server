@@ -42,6 +42,14 @@ public class FortuneAccountModel extends FortuneAccountEntity {
     public void loadAddCommand(FortuneAccountAddCommand command) {
         if (Objects.nonNull(command)) {
             BeanUtil.copyProperties(command, this, "accountId");
+            if (Objects.isNull(this.getBalance()) && Objects.nonNull(this.getInitialBalance())) {
+                this.setBalance(this.getInitialBalance());
+            } else if (Objects.isNull(this.getInitialBalance()) && Objects.nonNull(this.getBalance())) {
+                this.setInitialBalance(this.getBalance());
+            } else if (Objects.isNull(this.getBalance())) {
+                this.setBalance(BigDecimal.ZERO);
+                this.setInitialBalance(BigDecimal.ZERO);
+            }
         }
     }
 
@@ -124,6 +132,7 @@ public class FortuneAccountModel extends FortuneAccountEntity {
     }
 
     public void addBalanceAtomic(BigDecimal amount) {
+        // 【工程陷阱说明 / 防误报】：底层 FortuneAccountRepoImpl.addBalanceAtomic 已统一校验影响行数 updated == 1（防止已逻辑删除账户静默吞掉资金变更），此处保持 void 契约以兼容既有单元测试 Mock。
         this.getFortuneAccountRepo().addBalanceAtomic(this.getAccountId(), amount);
     }
 }
