@@ -548,6 +548,9 @@ public class FortuneIncludeService {
 
     private Long getGroupId(Long bookId) {
         FortuneBookEntity book = fortuneBookRepo.getById(bookId);
+        if (book == null) {
+            throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, bookId, "账本");
+        }
         return book.getGroupId();
     }
 

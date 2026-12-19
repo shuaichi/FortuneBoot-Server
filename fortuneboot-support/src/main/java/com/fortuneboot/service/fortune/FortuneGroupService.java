@@ -7,6 +7,7 @@ import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.domain.command.fortune.FortuneBookAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGroupAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGroupModifyCommand;
@@ -98,6 +99,7 @@ public class FortuneGroupService {
     private final FortuneFinanceOrderRepo fortuneFinanceOrderRepo;
     private final FortuneFinanceOrderRequestRepo fortuneFinanceOrderRequestRepo;
     private final FortuneFinanceOrderAuditRepo fortuneFinanceOrderAuditRepo;
+    private final ApplicationScopeBo applicationScopeBo;
 
 
     public FortuneGroupVo getByGroupId(Long groupId) {
@@ -117,6 +119,8 @@ public class FortuneGroupService {
 
     @Transactional(rollbackFor = Exception.class)
     public void add(FortuneGroupAddCommand groupAddCommand, Long userId) {
+        groupAddCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(groupAddCommand.getDefaultCurrency(), applicationScopeBo));
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.create();
         fortuneGroupModel.loadAddCommand(groupAddCommand);
         fortuneGroupModel.insert();
@@ -136,9 +140,15 @@ public class FortuneGroupService {
         // 更新默认账本id
         fortuneGroupModel.setDefaultBookId(fortuneBookModel.getBookId());
         fortuneGroupModel.updateById();
+        log.info("[分组管理] 新增分组及默认账本成功, groupId={}, groupName={}, ownerUserId={}, defaultBookId={}, currency={}",
+                fortuneGroupModel.getGroupId(), fortuneGroupModel.getGroupName(),
+                fortuneUserGroupRelationAddCommand.getUserId(), fortuneBookModel.getBookId(),
+                fortuneGroupModel.getDefaultCurrency());
     }
 
     public void modify(FortuneGroupModifyCommand groupModifyCommand) {
+        groupModifyCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(groupModifyCommand.getDefaultCurrency(), applicationScopeBo));
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupModifyCommand.getGroupId());
         if (Objects.nonNull(groupModifyCommand.getDefaultBookId())) {
             FortuneBookEntity defaultBook = fortuneBookRepo.getById(groupModifyCommand.getDefaultBookId());
@@ -151,25 +161,40 @@ public class FortuneGroupService {
             if (Boolean.TRUE.equals(defaultBook.getRecycleBin())) {
                 throw new ApiException(ErrorCode.Business.BOOK_PLEASE_MOVE_OUT_RECYCLE_BIN_FIRST);
             }
+            fortuneGroupModel.setDefaultBookId(groupModifyCommand.getDefaultBookId());
+        }
+        if (Objects.nonNull(groupModifyCommand.getEnable())
+                && !Objects.equals(groupModifyCommand.getEnable(), fortuneGroupModel.getEnable())) {
+            if (Boolean.FALSE.equals(groupModifyCommand.getEnable())) {
+                this.checkDefault(groupModifyCommand.getGroupId());
+            }
+            fortuneGroupModel.setEnable(groupModifyCommand.getEnable());
         }
         fortuneGroupModel.loadModifyCommand(groupModifyCommand);
         fortuneGroupModel.updateById();
+        if (Objects.isNull(fortuneGroupModel.getRemark())) {
+            fortuneGroupRepo.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<FortuneGroupEntity>()
+                    .eq(FortuneGroupEntity::getGroupId, fortuneGroupModel.getGroupId())
+                    .set(FortuneGroupEntity::getRemark, null));
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long groupId) {
+        // 事务内第一条 SQL 先锁分组，防止 checkDefault/loadById 在 MySQL RR 下提前冻结旧 MVCC ReadView
+        financeOrderReferenceGuard.lockGroupScope(groupId);
         this.checkDefault(groupId);
         this.removeGroupInternal(groupId, true);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void removeForAccountDeletion(Long groupId) {
+        financeOrderReferenceGuard.lockGroupScope(groupId);
         this.removeGroupInternal(groupId, false);
     }
 
     private void removeGroupInternal(Long groupId, boolean checkOrderHistory) {
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupId);
-        financeOrderReferenceGuard.lockGroupScope(groupId);
         List<FortuneBookEntity> bookList = fortuneBookService.getByGroupId(groupId);
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
         if (checkOrderHistory) {
@@ -198,6 +223,8 @@ public class FortuneGroupService {
         fortuneAccountRepo.remove(
                 new LambdaQueryWrapper<FortuneAccountEntity>()
                         .eq(FortuneAccountEntity::getGroupId, groupId));
+        log.info("[分组管理] 分组及全部下属账本/账户/快照清理完成, groupId={}, checkOrderHistory={}, bookCount={}",
+                groupId, checkOrderHistory, bookIds.size());
     }
 
     public PageDTO<FortuneGroupVo> getFortuneGroupPage(FortuneGroupQuery query) {
@@ -228,7 +255,6 @@ public class FortuneGroupService {
 
         return new PageDTO<>(voList, groupPage.getTotal());
     }
-
 
     public List<FortuneGroupVo> getEnableGroupList() {
         // 获取当前用户的组关系列表

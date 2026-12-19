@@ -36,11 +36,13 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 /**
  * @author valarchie
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class RoleApplicationService {
@@ -323,6 +325,8 @@ public class RoleApplicationService {
         if (!userIds.isEmpty()) {
             cacheService.removeLoginUsersByUserIds(userIds);
         }
+        log.info("[角色管理] 角色权限/状态/数据范围变更已同步清理在线会话, roleId={}, evictedUserCount={}",
+                roleId, userIds.size());
     }
 
 }

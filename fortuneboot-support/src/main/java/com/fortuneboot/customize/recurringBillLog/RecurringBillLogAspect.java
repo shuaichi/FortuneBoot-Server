@@ -30,11 +30,11 @@ public class RecurringBillLogAspect {
     @Around("@annotation(recurringBillLog)")
     public Object around(ProceedingJoinPoint joinPoint, RecurringBillLog recurringBillLog) throws Throwable {
         long startTime = System.currentTimeMillis();
-        LocalDateTime executionTime = LocalDateTime.now();
 
-        // 获取方法参数
+        // 获取方法参数（优先记录被调度的真实账期时间，保证启动补偿与实时触发日志口径一致）
         Object[] args = joinPoint.getArgs();
         Long ruleId = this.extractRuleId(args);
+        LocalDateTime executionTime = this.extractExecutionTime(args);
 
         String logDescription = recurringBillLog.value();
 
@@ -42,15 +42,17 @@ public class RecurringBillLogAspect {
             // 执行目标方法
             Object result = joinPoint.proceed();
 
-            // 记录成功日志
+            // 记录成功日志（当返回值为 null 时代表未到开始日期/超期/未抢到槽位等幂等跳过，不落库无效日志）
             Long billId = this.extractBillId(result);
             Long duration = System.currentTimeMillis() - startTime;
 
             this.recordExecutionLog(ruleId, executionTime, RecurringBillLogStatusEnum.SUCCESS.getValue(),
                     billId, null, duration);
 
-            log.info("{}成功，规则ID: {}, 执行时间: {}, 耗时: {}ms",
-                    logDescription, ruleId, executionTime, duration);
+            if (Objects.nonNull(billId)) {
+                log.info("{}成功，规则ID: {}, 执行时间: {}, 耗时: {}ms",
+                        logDescription, ruleId, executionTime, duration);
+            }
 
             return result;
 
@@ -73,10 +75,20 @@ public class RecurringBillLogAspect {
      * 从参数中提取规则ID
      */
     private Long extractRuleId(Object[] args) {
-        if (Objects.nonNull(args)  && args.length > 0 && args[0] instanceof Long) {
-            return (Long) args[0];
+        if (Objects.nonNull(args) && args.length > 0 && args[0] instanceof Long ruleId) {
+            return ruleId;
         }
         return null;
+    }
+
+    /**
+     * 从参数中提取目标执行时间（若不存在则回退当前时间）
+     */
+    private LocalDateTime extractExecutionTime(Object[] args) {
+        if (Objects.nonNull(args) && args.length > 1 && args[1] instanceof LocalDateTime scheduledTime) {
+            return scheduledTime;
+        }
+        return LocalDateTime.now();
     }
 
     /**
@@ -101,7 +113,6 @@ public class RecurringBillLogAspect {
         }
         boolean isSuccess = Objects.equals(status, RecurringBillLogStatusEnum.SUCCESS.getValue());
         if (isSuccess && Objects.isNull(billId)) {
-            log.warn("成功执行日志缺少账单ID，无法记录执行日志，规则ID: {}", ruleId);
             return;
         }
         Long persistedBillId = Objects.nonNull(billId) ? billId : 0L;

@@ -210,6 +210,16 @@ public class JacksonUtil {
     }
 
     /**
+     * 解析为 JsonNode 树节点
+     */
+    public static JsonNode readTree(String json) {
+        if (StringUtils.isBlank(json)) {
+            return null;
+        }
+        return mapper.readTree(json);
+    }
+
+    /**
      * JSON反序列化（Map）
      */
     public static Map<String, Object> fromMap(String json) {
@@ -327,17 +337,21 @@ public class JacksonUtil {
     /**
      * 从json串中获取某个字段
      *
-     * @return BigInteger，默认为 0.0
+     * @return BigInteger，默认为 0
      */
     public static BigInteger getAsBigInteger(String json, String key) {
         if (StringUtils.isEmpty(json)) {
-            return new BigInteger(String.valueOf(0.00));
+            return BigInteger.ZERO;
         }
         JsonNode jsonNode = getAsJsonObject(json, key);
-        if (null == jsonNode) {
-            return new BigInteger(String.valueOf(0.00));
+        if (null == jsonNode || jsonNode.isNull()) {
+            return BigInteger.ZERO;
         }
-        return jsonNode.isBigInteger() ? jsonNode.bigIntegerValue() : new BigInteger(getAsString(jsonNode));
+        if (jsonNode.isNumber()) {
+            return jsonNode.bigIntegerValue();
+        }
+        String text = getAsString(jsonNode);
+        return StringUtils.isBlank(text) ? BigInteger.ZERO : new BigInteger(text.trim());
     }
 
     /**

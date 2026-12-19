@@ -7,22 +7,22 @@
         <choose>
             <!-- 1-周：按天分组 -->
             <when test="billTrendsQuery.timeGranularity == 1">
-                SELECT DATE(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT DATE(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <!-- 2-月：按天分组 -->
             <when test="billTrendsQuery.timeGranularity == 2">
-                SELECT DATE(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT DATE(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <!-- 3-年中的月份 -->
             <when test="billTrendsQuery.timeGranularity == 3">
-                SELECT DATE_FORMAT(trade_time, '%Y-%m') AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT DATE_FORMAT(trade_time, '%Y-%m') AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <!-- 4-年：年份 -->
             <when test="billTrendsQuery.timeGranularity == 4">
-                SELECT YEAR(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT YEAR(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <otherwise>
-                SELECT DATE(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT DATE(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </otherwise>
         </choose>
         FROM fortune_bill
@@ -54,19 +54,19 @@
     <select id="getBillTrends" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
         <choose>
             <when test="billTrendsQuery.timeGranularity == 1">
-                SELECT date(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT date(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 2">
-                SELECT date(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT date(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 3">
-                SELECT strftime('%Y-%m', trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT strftime('%Y-%m', trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 4">
-                SELECT strftime('%Y', trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT strftime('%Y', trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </when>
             <otherwise>
-                SELECT date(trade_time) AS name, SUM(COALESCE(converted_amount, amount)) AS value
+                SELECT date(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
             </otherwise>
         </choose>
         FROM fortune_bill
@@ -124,7 +124,9 @@
     <!-- ==================== getCategoryInclude - MySQL 版本 ==================== -->
     <select id="getCategoryInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortunePieVo">
         WITH filtered_bills AS (
-          SELECT b.bill_id, b.amount, b.converted_amount
+          SELECT b.bill_id,
+                 b.amount,
+                 COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE b.converted_amount END) AS book_converted_amount
           FROM fortune_bill b
           <where>
             b.include = TRUE
@@ -139,8 +141,8 @@
           SELECT c.category_id,
                  c.category_name AS name,
                  SUM(CASE
-                       WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.converted_amount IS NOT NULL
-                       THEN cr.amount * (fb.converted_amount / fb.amount)
+                       WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.book_converted_amount IS NOT NULL
+                       THEN cr.amount * (fb.book_converted_amount / fb.amount)
                        ELSE cr.amount
                      END) AS value
           FROM filtered_bills fb
@@ -164,7 +166,9 @@
     <!-- ==================== getCategoryInclude - SQLite 版本 ==================== -->
     <select id="getCategoryInclude" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortunePieVo">
         WITH filtered_bills AS (
-          SELECT b.bill_id, b.amount, b.converted_amount
+          SELECT b.bill_id,
+                 b.amount,
+                 COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE b.converted_amount END) AS book_converted_amount
           FROM fortune_bill b
           <where>
             b.include = 1
@@ -179,8 +183,8 @@
           SELECT c.category_id,
                  c.category_name AS name,
                  SUM(CASE
-                       WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.converted_amount IS NOT NULL
-                       THEN CAST(cr.amount AS REAL) * (CAST(fb.converted_amount AS REAL) / CAST(fb.amount AS REAL))
+                       WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.book_converted_amount IS NOT NULL
+                       THEN CAST(cr.amount AS REAL) * (CAST(fb.book_converted_amount AS REAL) / CAST(fb.amount AS REAL))
                        ELSE cr.amount
                      END) AS value
           FROM filtered_bills fb

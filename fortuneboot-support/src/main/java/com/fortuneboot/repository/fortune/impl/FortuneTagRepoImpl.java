@@ -11,9 +11,9 @@ import lombok.AllArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -38,11 +38,28 @@ public class FortuneTagRepoImpl extends ServiceImpl<FortuneTagMapper, FortuneTag
 
     @Override
     public List<FortuneTagEntity> getEnableTagList(Long bookId, Integer billType) {
+        boolean requireExpense = false;
+        boolean requireIncome = false;
+        boolean requireTransfer = false;
+        if (billType != null) {
+            BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
+            if (billTypeEnum == null) {
+                return Collections.emptyList();
+            }
+            switch (billTypeEnum) {
+                case EXPENSE, LOSS, ADVANCE, LOAN_OUT, LOAN_REPAY -> requireExpense = true;
+                case INCOME, PROFIT, REIMBURSE, LOAN_RECOVER, LOAN_IN -> requireIncome = true;
+                case TRANSFER -> requireTransfer = true;
+                default -> {
+                    return Collections.emptyList();
+                }
+            }
+        }
         LambdaQueryWrapper<FortuneTagEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneTagEntity.class);
         queryWrapper.eq(FortuneTagEntity::getBookId, bookId)
-                .eq(Objects.equals(billType, BillTypeEnum.EXPENSE.getValue()), FortuneTagEntity::getCanExpense, Boolean.TRUE)
-                .eq(Objects.equals(billType, BillTypeEnum.INCOME.getValue()), FortuneTagEntity::getCanIncome, Boolean.TRUE)
-                .eq(Objects.equals(billType, BillTypeEnum.TRANSFER.getValue()), FortuneTagEntity::getCanTransfer, Boolean.TRUE)
+                .eq(requireExpense, FortuneTagEntity::getCanExpense, Boolean.TRUE)
+                .eq(requireIncome, FortuneTagEntity::getCanIncome, Boolean.TRUE)
+                .eq(requireTransfer, FortuneTagEntity::getCanTransfer, Boolean.TRUE)
                 .eq(FortuneTagEntity::getEnable, Boolean.TRUE)
                 .eq(FortuneTagEntity::getRecycleBin, Boolean.FALSE)
                 .orderByAsc(FortuneTagEntity::getSort);

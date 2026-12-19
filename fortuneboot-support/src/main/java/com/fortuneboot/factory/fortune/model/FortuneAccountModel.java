@@ -49,12 +49,17 @@ public class FortuneAccountModel extends FortuneAccountEntity {
         if (Objects.isNull(command)) {
             return;
         }
-        // 余额修改必须通过 balanceAdjust 走调整账单流程，modify 不允许直接覆写 balance
-        BeanUtil.copyProperties(command, this, "accountId", "balance");
+        // 余额修改必须通过 balanceAdjust 走调整账单流程，同时隔离 groupId / recycleBin
+        BeanUtil.copyProperties(command, this, "accountId", "balance", "groupId", "recycleBin");
     }
 
     public void checkAccountType() {
-        AccountTypeEnum accountTypeEnum = AccountTypeEnum.getEnumByValue(this.getAccountType());
+        final AccountTypeEnum accountTypeEnum;
+        try {
+            accountTypeEnum = AccountTypeEnum.getEnumByValue(this.getAccountType());
+        } catch (IllegalArgumentException ex) {
+            throw new ApiException(ErrorCode.Business.ACCOUNT_TYPE_ERROR);
+        }
         switch (accountTypeEnum) {
             case CURRENT, CREDIT, ASSET, LOAN, DEPOSIT -> {
             }
@@ -93,13 +98,14 @@ public class FortuneAccountModel extends FortuneAccountEntity {
     }
 
     public void checkEnable() {
-        if (!this.getEnable()) {
+        if (Boolean.FALSE.equals(this.getEnable()) || Boolean.TRUE.equals(this.getRecycleBin())) {
             throw new ApiException(ErrorCode.Business.BILL_ACCOUNT_DISABLE, this.getAccountName());
         }
     }
 
     public FortuneBillAddCommand loadAdjustCommand(FortuneAccountAdjustCommand adjustCommand) {
-        BigDecimal balance = adjustCommand.getBalance().subtract(this.getBalance());
+        BigDecimal currentBalance = Objects.requireNonNullElse(this.getBalance(), BigDecimal.ZERO);
+        BigDecimal balance = adjustCommand.getBalance().subtract(currentBalance);
         if (BigDecimal.ZERO.compareTo(balance) == 0) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_BALANCE_ADJUST_NOT_MODIFY);
         }

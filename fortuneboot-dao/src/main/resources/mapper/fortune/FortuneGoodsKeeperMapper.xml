@@ -6,38 +6,38 @@
     <select id="getGoodsKeeperStatistics" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo">
         SELECT
             -- 全部物品成本
-            ROUND(SUM(price), 2) AS allPrice,
+            COALESCE(ROUND(SUM(price), 2), 0) AS allPrice,
 
-            -- 日均成本
-            ROUND(SUM(
+            -- 日均成本（use_by_times 为 0 或 NULL 时均按持有天数折算，与 FortuneGoodsKeeperVo 保持一致）
+            COALESCE(ROUND(SUM(
                 CASE
-                    WHEN use_by_times = 1 AND usage_num > 0 THEN
+                    WHEN use_by_times = 1 AND usage_num &gt; 0 THEN
                         (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) / usage_num
                     WHEN use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
                         price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN use_by_times = 0 THEN
+                    WHEN COALESCE(use_by_times, 0) = 0 THEN
                         (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) /
                         GREATEST(1, DATEDIFF(CASE WHEN status = 1 OR retired_date IS NULL THEN CURDATE() ELSE retired_date END, purchase_date) + 1)
                     ELSE 0
                 END
-            ), 2) AS allDailyPrice,
+            ), 2), 0) AS allDailyPrice,
 
             -- 在役物品成本
-            ROUND(SUM(CASE WHEN status = 1 THEN price ELSE 0 END), 2) AS activePrice,
+            COALESCE(ROUND(SUM(CASE WHEN status = 1 THEN price ELSE 0 END), 2), 0) AS activePrice,
 
             -- 在役物品日均成本
-            ROUND(SUM(
+            COALESCE(ROUND(SUM(
                 CASE
-                    WHEN status = 1 AND use_by_times = 1 AND usage_num > 0 THEN
+                    WHEN status = 1 AND use_by_times = 1 AND usage_num &gt; 0 THEN
                         (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) / usage_num
                     WHEN status = 1 AND use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
                         price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN status = 1 AND use_by_times = 0 THEN
+                    WHEN status = 1 AND COALESCE(use_by_times, 0) = 0 THEN
                         (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) /
                         GREATEST(1, DATEDIFF(CURDATE(), purchase_date) + 1)
                     ELSE 0
                 END
-            ), 2) AS activeDailyPrice
+            ), 2), 0) AS activeDailyPrice
         FROM
             fortune_goods_keeper
         WHERE
@@ -49,38 +49,38 @@
     <select id="getGoodsKeeperStatistics" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo">
         SELECT
             -- 全部物品成本
-            ROUND(SUM(price), 2) AS allPrice,
+            COALESCE(ROUND(SUM(price), 2), 0) AS allPrice,
 
-            -- 日均成本
-            ROUND(SUM(
+            -- 日均成本（use_by_times 为 0 或 NULL 时均按持有天数折算，与 FortuneGoodsKeeperVo 保持一致）
+            COALESCE(ROUND(SUM(
                 CASE
-                    WHEN use_by_times = 1 AND usage_num > 0 THEN
+                    WHEN use_by_times = 1 AND usage_num &gt; 0 THEN
                         CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) / usage_num
                     WHEN use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
                         price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN use_by_times = 0 THEN
+                    WHEN COALESCE(use_by_times, 0) = 0 THEN
                         CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) /
                         MAX(1, CAST(julianday(CASE WHEN status = 1 OR retired_date IS NULL THEN date('now', 'localtime') ELSE retired_date END) - julianday(purchase_date) AS INTEGER) + 1)
                     ELSE 0
                 END
-            ), 2) AS allDailyPrice,
+            ), 2), 0) AS allDailyPrice,
 
             -- 在役物品成本
-            ROUND(SUM(CASE WHEN status = 1 THEN price ELSE 0 END), 2) AS activePrice,
+            COALESCE(ROUND(SUM(CASE WHEN status = 1 THEN price ELSE 0 END), 2), 0) AS activePrice,
 
             -- 在役物品日均成本
-            ROUND(SUM(
+            COALESCE(ROUND(SUM(
                 CASE
-                    WHEN status = 1 AND use_by_times = 1 AND usage_num > 0 THEN
+                    WHEN status = 1 AND use_by_times = 1 AND usage_num &gt; 0 THEN
                         CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) / usage_num
                     WHEN status = 1 AND use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
                         price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN status = 1 AND use_by_times = 0 THEN
+                    WHEN status = 1 AND COALESCE(use_by_times, 0) = 0 THEN
                         CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) /
                         MAX(1, CAST(julianday(date('now', 'localtime')) - julianday(purchase_date) AS INTEGER) + 1)
                     ELSE 0
                 END
-            ), 2) AS activeDailyPrice
+            ), 2), 0) AS activeDailyPrice
         FROM
             fortune_goods_keeper
         WHERE

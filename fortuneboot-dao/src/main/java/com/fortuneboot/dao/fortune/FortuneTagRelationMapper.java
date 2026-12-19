@@ -3,6 +3,7 @@ package com.fortuneboot.dao.fortune;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.fortuneboot.domain.entity.fortune.FortuneTagRelationEntity;
 import org.apache.ibatis.annotations.Delete;
+import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
@@ -18,5 +19,5 @@ public interface FortuneTagRelationMapper extends BaseMapper<FortuneTagRelationE
      * 物理删除
      * @param ids
      */
-    void phyDeleteByIds(List<Long> ids);
+    void phyDeleteByIds(@Param("ids") List<Long> ids);
 }

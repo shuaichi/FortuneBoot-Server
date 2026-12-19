@@ -22,17 +22,19 @@ public class ServletHolderUtil {
     }
 
     /**
-     * 获取request
+     * 获取request（非 Web 请求上下文或异步线程中安全返回 null）
      */
     public static HttpServletRequest getRequest() {
-        return getRequestAttributes().getRequest();
+        ServletRequestAttributes attributes = getRequestAttributes();
+        return attributes == null ? null : attributes.getRequest();
     }
 
     /**
-     * 获取response
+     * 获取response（非 Web 请求上下文或异步线程中安全返回 null）
      */
     public static HttpServletResponse getResponse() {
-        return getRequestAttributes().getResponse();
+        ServletRequestAttributes attributes = getRequestAttributes();
+        return attributes == null ? null : attributes.getResponse();
     }
 
 
@@ -66,6 +68,9 @@ public class ServletHolderUtil {
      */
     public static String getContextUrl() {
         HttpServletRequest request = getRequest();
+        if (request == null) {
+            return "";
+        }
         StringBuffer url = request.getRequestURL();
         String contextPath = request.getServletContext().getContextPath();
         String strip = StrUtil.strip(url, null, request.getRequestURI());

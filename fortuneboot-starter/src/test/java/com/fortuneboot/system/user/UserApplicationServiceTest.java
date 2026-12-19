@@ -51,9 +51,16 @@ class UserApplicationServiceTest {
 
     private final UserModel userModel = mock(UserModel.class);
 
+    private InMemoryCacheTemplate<com.fortuneboot.domain.entity.system.SysUserEntity> previousUserCache;
+
+    @org.junit.jupiter.api.BeforeEach
+    void saveCacheCenter() {
+        previousUserCache = CacheCenter.userCache;
+    }
+
     @AfterEach
     void cleanCacheCenter() {
-        CacheCenter.userCache = null;
+        CacheCenter.userCache = previousUserCache;
     }
 
     @Test

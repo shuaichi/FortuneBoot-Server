@@ -19,8 +19,11 @@ import org.springframework.util.MimeType;
 import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import lombok.extern.slf4j.Slf4j;
+
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Objects;
@@ -30,12 +33,18 @@ import java.util.Objects;
  *
  * @author valarchie
  */
+@Slf4j
 public class FileUploadUtils {
 
     /**
      * 默认大小 50M
      */
     public static final long MAX_FILE_SIZE = 50 * Constants.MB;
+
+    /**
+     * 头像单文件最大限制 2M
+     */
+    public static final long MAX_AVATAR_FILE_SIZE = 2 * Constants.MB;
 
     /**
      * 默认的文件名最大长度 127
@@ -90,6 +99,48 @@ public class FileUploadUtils {
         }
     }
 
+    public static String uploadAvatar(String subDir, MultipartFile file) {
+        if (file != null && file.getSize() > MAX_AVATAR_FILE_SIZE) {
+            throw new ApiException(ErrorCode.Business.UPLOAD_FILE_SIZE_EXCEED_MAX_SIZE,
+                    MAX_AVATAR_FILE_SIZE / Constants.MB);
+        }
+        return uploadImage(subDir, file);
+    }
+
+    /**
+     * 安全清理已替换的旧上传文件（仅允许删除指定 subDir 下的受管相对 URL 文件，严格防御目录穿越与外部 URL 误删）。
+     */
+    public static void deleteUploadedFileSafely(String subDir, String relativeFileUrl) {
+        if (StrUtil.isBlank(subDir) || StrUtil.isBlank(relativeFileUrl)) {
+            return;
+        }
+        String expectedPrefix = StrUtil.format("/{}/{}/", Constants.RESOURCE_PREFIX, subDir);
+        String trimmedUrl = relativeFileUrl.trim();
+        if (!trimmedUrl.startsWith(expectedPrefix)) {
+            return;
+        }
+        String fileName = trimmedUrl.substring(expectedPrefix.length());
+        if (StrUtil.isBlank(fileName)
+                || fileName.contains("/")
+                || fileName.contains("\\")
+                || fileName.contains("..")) {
+            return;
+        }
+        try {
+            Path allowedSubDir = getNormalizedBaseDir().resolve(subDir).normalize();
+            Path targetPath = allowedSubDir.resolve(fileName).normalize();
+            if (!targetPath.startsWith(allowedSubDir)) {
+                return;
+            }
+            if (Files.deleteIfExists(targetPath)) {
+                log.info("[文件存储] 已清理被替换的旧文件, subDir={}, fileName={}", subDir, fileName);
+            }
+        } catch (IOException e) {
+            log.warn("[文件存储] 清理旧文件失败(忽略不影响主流程), subDir={}, url={}, err={}",
+                    subDir, relativeFileUrl, e.getMessage());
+        }
+    }
+
     /**
      * 文件上传
      *
@@ -120,14 +171,19 @@ public class FileUploadUtils {
             throw new ApiException(Internal.INVALID_PARAMETER, "subDir or fileName");
         }
 
-        File destination = new File(getFileAbsolutePath(subDir, fileName));
-        if (!destination.exists()) {
-            if (!destination.getParentFile().exists()) {
-                destination.getParentFile().mkdirs();
-            }
+        Path destinationPath = Paths.get(getFileAbsolutePath(subDir, fileName)).toAbsolutePath().normalize();
+        Path baseDir = getNormalizedBaseDir();
+        if (!destinationPath.startsWith(baseDir)) {
+            throw new ApiException(Internal.INVALID_PARAMETER, "illegal destination path");
+        }
+        Path parent = destinationPath.getParent();
+        if (parent != null && !Files.exists(parent)) {
+            Files.createDirectories(parent);
         }
 
-        file.transferTo(destination);
+        file.transferTo(destinationPath.toFile());
+        log.info("[文件存储] 文件保存成功, subDir={}, fileName={}, size={}, targetPath={}",
+                subDir, fileName, file.getSize(), destinationPath);
     }
 
     /**
@@ -178,7 +234,7 @@ public class FileUploadUtils {
         if (StrUtil.isBlank(resource) || StrUtil.contains(resource, "..") || StrUtil.contains(resource, "\\")) {
             return false;
         }
-        Path baseDir = Paths.get(FortuneBootConfig.getFileBaseDir()).toAbsolutePath().normalize();
+        Path baseDir = getNormalizedBaseDir();
         Path resolved = baseDir.resolve(resource.startsWith("/") ? resource.substring(1) : resource).normalize();
         if (!resolved.startsWith(baseDir)) {
             return false;
@@ -246,8 +302,14 @@ public class FileUploadUtils {
     }
 
 
+    public static Path getNormalizedBaseDir() {
+        String rawBaseDir = FortuneBootConfig.getFileBaseDir();
+        String effectiveBaseDir = StrUtil.isBlank(rawBaseDir) ? "./data/files" : rawBaseDir.trim();
+        return Paths.get(effectiveBaseDir).toAbsolutePath().normalize();
+    }
+
     public static String getFileAbsolutePath(String subDir, String fileName) {
-        return FortuneBootConfig.getFileBaseDir() + File.separator + subDir + File.separator + fileName;
+        return getNormalizedBaseDir().resolve(subDir).resolve(fileName).normalize().toString();
     }
 
 

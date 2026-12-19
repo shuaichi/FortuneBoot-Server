@@ -1,6 +1,7 @@
 package com.fortuneboot.service.fortune;
 
 import cn.hutool.core.bean.BeanUtil;
+import com.fortuneboot.common.enums.common.UserStatusEnum;
 import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
@@ -59,7 +60,14 @@ public class FortuneUserGroupRelationService {
         return userMutationLocks[index];
     }
 
+    private void validateRoleType(Integer roleType) {
+        if (roleType == null || RoleTypeEnum.getDescByValue(roleType) == null) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "无效的角色类型");
+        }
+    }
+
     public void add(FortuneUserGroupRelationAddCommand addCommand) {
+        validateRoleType(addCommand.getRoleType());
         synchronized (lockForUser(addCommand.getUserId())) {
             transactionTemplate.executeWithoutResult(status -> {
                 FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();
@@ -74,31 +82,81 @@ public class FortuneUserGroupRelationService {
     }
 
     public void inviteUser(FortuneUserGroupRelationInviteCommand inviteCommand) {
+        validateRoleType(inviteCommand.getRoleType());
         SysUserEntity user = userRepository.getUserByUserName(inviteCommand.getUsername());
-        if (Objects.isNull(user)) {
+        // 对不存在、已禁用或冻结的账号统一返回相同业务错误码，配合 Controller 层 @RateLimit 防止状态侧信道探测与批量账号枚举
+        if (Objects.isNull(user) || !Objects.equals(UserStatusEnum.NORMAL.getValue(), user.getStatus())) {
             throw new ApiException(ErrorCode.Business.GROUP_USER_NON_EXIST);
         }
+        // 【工程陷阱说明 / 防误报】：
+        // 1. 自托管家庭/团队记账当前前后端契约（FortuneBoot-Ui / FortuneBoot-App）均为同步直接拉入分组，
+        //    客户端尚未实现“待接受邀请收件箱（PENDING -> ACCEPTED）”二阶段状态机与交互页面，严禁单方面更改后端协议；
+        // 2. 下方 setDefaultGroup(!Boolean.TRUE.equals(exists)) 仅在被邀请人当前没有任何分组（孤儿账号）时兜底初始化默认分组，
+        //    已有默认分组的正常用户 exists == true，绝不会篡改其原有默认分组。
         synchronized (lockForUser(user.getUserId())) {
             transactionTemplate.executeWithoutResult(status -> {
                 FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();
                 relationModel.setUserId(user.getUserId());
                 relationModel.loadInviteCommand(inviteCommand);
                 relationModel.checkRepeat(inviteCommand.getUsername());
+                Boolean exists = fortuneUserGroupRelationRepo.existsByUserId(user.getUserId());
+                relationModel.setDefaultGroup(!Boolean.TRUE.equals(exists));
                 relationModel.insert();
+                log.info("[分组成员] 邀请成员加入分组成功, groupId={}, invitedUserId={}, roleType={}, defaultGroup={}",
+                        inviteCommand.getGroupId(), user.getUserId(), inviteCommand.getRoleType(),
+                        relationModel.getDefaultGroup());
             });
         }
     }
 
     public void removeGroupUser(Long id) {
         FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.loadById(id);
-        if (relationModel.getDefaultGroup()) {
-            throw new ApiException(ErrorCode.Business.GROUP_CANNOT_DELETE_DEFAULT_GROUP);
-        }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
         if (Objects.equals(loginUser.getUserId(), relationModel.getUserId())) {
             throw new ApiException(ErrorCode.Business.GROUP_CANNOT_DELETE_SELF);
         }
-        relationModel.deleteById();
+        Long targetUserId = relationModel.getUserId();
+        synchronized (lockForUser(targetUserId)) {
+            transactionTemplate.executeWithoutResult(status -> {
+                FortuneUserGroupRelationEntity latest = fortuneUserGroupRelationRepo.getById(id);
+                if (Objects.isNull(latest)) {
+                    return;
+                }
+                boolean wasDefault = Boolean.TRUE.equals(latest.getDefaultGroup());
+                fortuneUserGroupRelationRepo.removeById(id);
+                if (wasDefault) {
+                    List<FortuneUserGroupRelationEntity> remainingRelations =
+                            fortuneUserGroupRelationRepo.getByUserId(targetUserId);
+                    if (!remainingRelations.isEmpty()) {
+                        List<Long> remainingGroupIds = remainingRelations.stream()
+                                .map(FortuneUserGroupRelationEntity::getGroupId)
+                                .filter(Objects::nonNull)
+                                .distinct()
+                                .toList();
+                        if (!remainingGroupIds.isEmpty()) {
+                            List<FortuneGroupEntity> enabledGroups =
+                                    fortuneGroupRepo.getEnableByGroupIds(remainingGroupIds);
+                            if (!enabledGroups.isEmpty()) {
+                                java.util.Set<Long> enabledGroupIdSet = enabledGroups.stream()
+                                        .map(FortuneGroupEntity::getGroupId)
+                                        .collect(Collectors.toSet());
+                                Long fallbackGroupId = remainingRelations.stream()
+                                        .filter(rel -> enabledGroupIdSet.contains(rel.getGroupId())
+                                                && Objects.equals(RoleTypeEnum.OWNER.getValue(), rel.getRoleType()))
+                                        .map(FortuneUserGroupRelationEntity::getGroupId)
+                                        .findFirst()
+                                        .orElse(enabledGroups.get(0).getGroupId());
+                                fortuneUserGroupRelationRepo.switchDefaultGroupAtomic(targetUserId, fallbackGroupId);
+                                log.info("[分组成员] 被移除成员原默认分组已自动回退切换, targetUserId={}, removedGroupId={}, fallbackGroupId={}",
+                                        targetUserId, latest.getGroupId(), fallbackGroupId);
+                            }
+                        }
+                    }
+                }
+                log.info("[分组成员] 移除分组成员成功, operatorUserId={}, relationId={}, groupId={}, removedUserId={}, wasDefault={}",
+                        loginUser.getUserId(), id, latest.getGroupId(), targetUserId, wasDefault);
+            });
+        }
     }
 
     public List<FortuneUserGroupRelationVo> getGroupUser(Long groupId) {

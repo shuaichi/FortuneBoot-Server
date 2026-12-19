@@ -84,10 +84,10 @@ public class FortuneRecurringBillRecoveryService {
         try {
             CronExpression cronExpr = new CronExpression(rule.getCronExpression());
 
-            // 确保from不早于startDate
+            // 确保from不早于startDate（减 1 秒避免 00:00:00 零点 Cron 在 startDate 当天被 getNextValidTimeAfter 跳过）
             LocalDateTime effectiveFrom = from;
             if (Objects.nonNull(rule.getStartDate())) {
-                LocalDateTime startDateTime = rule.getStartDate().atStartOfDay();
+                LocalDateTime startDateTime = rule.getStartDate().atStartOfDay().minusSeconds(1);
                 if (effectiveFrom.isBefore(startDateTime)) {
                     effectiveFrom = startDateTime;
                 }

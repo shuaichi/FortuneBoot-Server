@@ -45,7 +45,7 @@ public class FortunePayeeModel extends FortunePayeeEntity {
         if (Objects.isNull(command)) {
             return;
         }
-        this.loadAddCommand(command);
+        BeanUtil.copyProperties(command, this, "payeeId", "bookId", "recycleBin");
     }
 
     public void checkBookId(Long bookId) {

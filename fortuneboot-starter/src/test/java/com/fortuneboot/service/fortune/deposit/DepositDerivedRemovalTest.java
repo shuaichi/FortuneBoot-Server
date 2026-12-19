@@ -358,8 +358,10 @@ class DepositDerivedRemovalTest extends DepositIntegrationTestBase {
         c.setTitle(title);
         Integer billType = jdbc.queryForObject("select bill_type from fortune_bill where bill_id=?", Integer.class, billId);
         Long accountId = jdbc.queryForObject("select account_id from fortune_bill where bill_id=?", Long.class, billId);
+        Long toAccountId = jdbc.queryForObject("select to_account_id from fortune_bill where bill_id=?", Long.class, billId);
         c.setBillType(billType);
         c.setAccountId(accountId);
+        c.setToAccountId(toAccountId); // 上游 validateCommandSemantics：转账单必带 toAccountId（前端传完整 bill）
         c.setConfirm(true); c.setInclude(true);
         List<Long> categoryIds = jdbc.queryForList(
                 "select category_id from fortune_category_relation where bill_id=?", Long.class, billId);

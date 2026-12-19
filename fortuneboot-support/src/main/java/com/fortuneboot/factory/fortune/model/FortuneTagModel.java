@@ -74,12 +74,15 @@ public class FortuneTagModel extends FortuneTagEntity {
         int height = 1;
         Set<Long> visited = new HashSet<>();
         while (pId != null && pId != -1) {
-            if (height > 3 || !visited.add(pId)) {
+            if (height >= 3 || !visited.add(pId)) {
                 throw new ApiException(ErrorCode.Business.TAG_HEIGHT_EXCEEDS_THREE);
             }
             FortuneTagEntity parent = fortuneTagRepo.getById(pId);
             if (parent == null || !Objects.equals(parent.getBookId(), this.getBookId())) {
                 throw new ApiException(ErrorCode.Business.TAG_NOT_MATCH_BOOK);
+            }
+            if (Boolean.TRUE.equals(parent.getRecycleBin())) {
+                throw new ApiException(ErrorCode.Business.TAG_PARENT_IN_RECYCLE, parent.getTagName());
             }
             pId = parent.getParentId();
             height++;
@@ -105,6 +108,25 @@ public class FortuneTagModel extends FortuneTagEntity {
             }
             if (Boolean.TRUE.equals(parent.getRecycleBin())) {
                 throw new ApiException(ErrorCode.Business.TAG_PARENT_IN_RECYCLE, parent.getTagName());
+            }
+            pId = parent.getParentId();
+        }
+    }
+
+    public void checkParentDisabled() {
+        Long pId = this.getParentId();
+        Set<Long> visited = new HashSet<>();
+        while (pId != null && pId != -1) {
+            if (!visited.add(pId)) {
+                break;
+            }
+            FortuneTagEntity parent = fortuneTagRepo.getById(pId);
+            if (parent == null) {
+                break;
+            }
+            if (Boolean.FALSE.equals(parent.getEnable())) {
+                throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION,
+                        "父级标签【" + parent.getTagName() + "】已停用，请先启用父级标签");
             }
             pId = parent.getParentId();
         }

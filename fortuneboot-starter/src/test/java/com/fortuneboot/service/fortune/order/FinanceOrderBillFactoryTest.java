@@ -31,6 +31,7 @@ class FinanceOrderBillFactoryTest {
         assertThat(bill.getAccountId()).isEqualTo(10L);
         assertThat(bill.getAmount()).isEqualByComparingTo("100.00");
         assertThat(bill.getConvertedAmount()).isEqualByComparingTo("100.00");
+        assertThat(bill.getBookConvertedAmount()).isEqualByComparingTo("100.00");
         assertThat(bill.getPayeeId()).isEqualTo(20L);
         assertThat(bill.getBillType()).isEqualTo(7);
         assertThat(bill.getToAccountId()).isNull();
@@ -87,6 +88,7 @@ class FinanceOrderBillFactoryTest {
         assertThat(bill.getAccountId()).isEqualTo(11L);
         assertThat(bill.getAmount()).isEqualByComparingTo("88.00");
         assertThat(bill.getConvertedAmount()).isEqualByComparingTo("88.00");
+        assertThat(bill.getBookConvertedAmount()).isEqualByComparingTo("88.00");
         assertThat(bill.getPayeeId()).isEqualTo(21L);
         assertThat(bill.getConfirm()).isFalse();
         assertThat(bill.getInclude()).isFalse();

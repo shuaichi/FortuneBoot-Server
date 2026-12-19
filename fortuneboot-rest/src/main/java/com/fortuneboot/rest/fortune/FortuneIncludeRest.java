@@ -50,7 +50,7 @@ public class FortuneIncludeRest {
     @Operation(summary = "统计支出收入")
     @GetMapping("/getBillStatistics")
     @PreAuthorize("@fortune.bookVisitorPermission(#query.getBookId())")
-    public ResponseDTO<BillStatisticsVo> getBillStatistics(FortuneBillQuery query) {
+    public ResponseDTO<BillStatisticsVo> getBillStatistics(@Valid FortuneBillQuery query) {
         return ResponseDTO.ok(fortuneBillService.getBillStatistics(query));
     }
 

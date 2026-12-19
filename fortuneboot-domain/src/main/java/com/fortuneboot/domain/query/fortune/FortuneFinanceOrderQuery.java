@@ -4,7 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fortuneboot.common.core.page.AbstractLambdaPageQuery;
 import com.fortuneboot.common.utils.mybatis.WrapperUtil;
 import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderEntity;
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.lang3.StringUtils;
@@ -20,7 +21,8 @@ import java.util.Objects;
 @EqualsAndHashCode(callSuper = true)
 public class FortuneFinanceOrderQuery extends AbstractLambdaPageQuery<FortuneFinanceOrderEntity> {
 
-    @NotBlank(message = "账本id不能为空")
+    @NotNull(message = "账本id不能为空")
+    @Positive(message = "账本id必须为正数")
     private Long bookId;
 
     /**

@@ -88,6 +88,7 @@ class FortuneBillImportRowPersistor {
                 .entryCommand(command)
                 .requestId(command.getRequestId())
                 .fileList(List.of())
+                .skipSnapshotRebuild(true)
                 .build());
         row.setBillId(result.getBillId());
         billIds.add(result.getBillId());

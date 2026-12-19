@@ -1,5 +1,7 @@
 package com.fortuneboot.domain.command.fortune;
 
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -16,6 +18,8 @@ public class FortuneRecurringBillRuleModifyCommand extends FortuneRecurringBillR
     /**
      * 规则id
      */
+    @NotNull(message = "规则id不能为空")
+    @Positive(message = "规则id必须是正整数")
     private Long ruleId;
 
 }

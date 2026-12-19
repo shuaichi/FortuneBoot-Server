@@ -43,4 +43,8 @@ public class FortuneFileEntity extends BaseEntity<FortuneFileEntity> {
     @Schema(description = "账单ID")
     @TableField("bill_id")
     private Long billId;
+
+    @Schema(description = "归物ID")
+    @TableField("goods_keeper_id")
+    private Long goodsKeeperId;
 }

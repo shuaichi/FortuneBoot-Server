@@ -105,7 +105,15 @@ public class FinanceOrderEntryMutator {
         applyCashDeltas(oldEffect, newEffect);
         FortuneBillEntity persistedBill = persist(command, oldBill, targetBill);
         rebuildOrderSummary(order, targetSnapshot, command.getOperation(), persistedBill);
-        rebuildSnapshots(oldBill, targetBill, oldEffect, newEffect);
+        // 【工程陷阱说明 / 防误报】
+        // Excel 混合批量导入场景下，普通账单的附加费（fortune_bill_extra）缓存在批次内存中，直到循环末尾 relationBatch.save() 才统一入库；
+        // 若此处按行触发 rebuildSnapshots：
+        // 1) 快照反推器会读取到已扣减前序附加费的账户实时余额，却查不到尚未入库的 fortune_bill_extra，导致历史快照偏移；
+        // 2) 导入 N 条单据分录会重复执行 N 次全分组历史快照重算，引发 O(N) 级性能雪崩。
+        // 因此批量导入显式传 skipSnapshotRebuild=true，并在批次全部关联数据落库后统一重算一次，切勿误判为漏调快照重算。
+        if (!command.isSkipSnapshotRebuild()) {
+            rebuildSnapshots(oldBill, targetBill, oldEffect, newEffect);
+        }
 
         FinanceOrderMutationVo result = new FinanceOrderMutationVo(order.getOrderId(), persistedBill.getBillId(),
                 nextVersion, false);

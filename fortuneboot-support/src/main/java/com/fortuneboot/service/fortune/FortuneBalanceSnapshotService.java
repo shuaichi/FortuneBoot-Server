@@ -22,7 +22,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -61,34 +61,48 @@ public class FortuneBalanceSnapshotService {
     private final FortuneBillExtraRepo fortuneBillExtraRepo;
     private final FortuneBillBalanceDeltaCalculator balanceDeltaCalculator;
     private final FinanceOrderScopeLock financeOrderScopeLock;
+    private final TransactionTemplate transactionTemplate;
 
-    @Transactional(rollbackFor = Exception.class)
     public void generateMonthEndSnapshot() {
         rebuildDailySnapshots();
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void generateSnapshot(LocalDate snapshotDate) {
         rebuildDailySnapshots();
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void rebuildDailySnapshots() {
         rebuildDailySnapshots(LocalDate.now());
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void rebuildDailySnapshots(LocalDate anchorDate) {
+        // 【工程陷阱说明 / 防误报】：在开启写事务前先预读候选 groupIds，进入 transactionTemplate 后首条 SQL 立即按升序 lockGroup，
+        // 避免 MySQL REPEATABLE READ 在加锁前执行 SELECT 冻结旧 MVCC ReadView，导致账户实时余额与新提交账单对不上。
+        List<Long> preGroupIds = fortuneGroupRepo.list().stream()
+                .map(FortuneGroupEntity::getGroupId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .toList();
+        transactionTemplate.executeWithoutResult(status -> rebuildAllGroupsInTransaction(anchorDate, preGroupIds));
+    }
+
+    private void rebuildAllGroupsInTransaction(LocalDate anchorDate, List<Long> preGroupIds) {
+        for (Long groupId : preGroupIds) {
+            if (fortuneGroupRepo.lockGroup(groupId) != 1) {
+                log.debug("跳过快照重算期间已删除的分组: groupId={}", groupId);
+            }
+        }
         List<FortuneGroupEntity> activeGroups = fortuneGroupRepo.list();
         Map<Long, String> groupCurrencyMap = activeGroups.stream()
                 .filter(group -> group.getGroupId() != null)
                 .collect(Collectors.toMap(FortuneGroupEntity::getGroupId,
                         group -> Objects.requireNonNullElse(group.getDefaultCurrency(), ""),
                         (left, right) -> left));
-        List<Long> groupIds = groupCurrencyMap.keySet().stream()
+        groupCurrencyMap.keySet().stream()
+                .filter(id -> !preGroupIds.contains(id))
                 .sorted()
-                .toList();
-        groupIds.forEach(financeOrderScopeLock::lockGroup);
+                .forEach(financeOrderScopeLock::lockGroup);
         // 仅纳入有效分组下的账户，避免孤儿账户（所属分组已软删）拖垮全量重算
         List<FortuneAccountEntity> accounts = listSnapshotAccounts().stream()
                 .filter(account -> groupCurrencyMap.containsKey(account.getGroupId()))
@@ -126,23 +140,26 @@ public class FortuneBalanceSnapshotService {
                 startDate, anchorDate, accounts.size(), changeLoadResult.billCount(), snapshotCount);
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void rebuildDailySnapshots(List<Long> accountIds, LocalDate anchorDate, LocalDate startDate) {
         if (accountIds == null || accountIds.isEmpty()) {
             return;
         }
-        List<FortuneAccountEntity> targetAccounts = fortuneAccountRepo.listByIds(accountIds).stream()
+        // 事务外预读目标账户所属分组（若当前已处于外层持锁事务中，PROPAGATION_REQUIRED 会直接复用已持锁事务）
+        List<Long> sortedGroupIds = fortuneAccountRepo.listByIds(accountIds).stream()
                 .filter(this::snapshotAccountEnabled)
-                .toList();
-        if (targetAccounts.isEmpty()) {
-            return;
-        }
-        List<Long> sortedGroupIds = targetAccounts.stream()
                 .map(FortuneAccountEntity::getGroupId)
                 .filter(Objects::nonNull)
                 .distinct()
                 .sorted()
                 .toList();
+        if (sortedGroupIds.isEmpty()) {
+            return;
+        }
+        transactionTemplate.executeWithoutResult(
+                status -> rebuildAccountsInTransaction(sortedGroupIds, anchorDate, startDate));
+    }
+
+    private void rebuildAccountsInTransaction(List<Long> sortedGroupIds, LocalDate anchorDate, LocalDate startDate) {
         sortedGroupIds.forEach(financeOrderScopeLock::lockGroup);
         Map<Long, String> groupCurrencyMap = fortuneGroupRepo.listByIds(sortedGroupIds).stream()
                 .filter(group -> group.getGroupId() != null)

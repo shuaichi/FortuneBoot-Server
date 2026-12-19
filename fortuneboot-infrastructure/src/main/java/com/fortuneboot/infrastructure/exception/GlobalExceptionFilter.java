@@ -30,7 +30,6 @@ public class GlobalExceptionFilter implements Filter {
             chain.doFilter(request, response);
         } catch (ApiException ex) {
             log.error("global filter exceptions", ex);
-            ResponseDTO.fail(ex);
             String resultJson = JacksonUtil.to(ResponseDTO.fail(ex));
             writeToResponse(response, resultJson);
         } catch (Exception e) {

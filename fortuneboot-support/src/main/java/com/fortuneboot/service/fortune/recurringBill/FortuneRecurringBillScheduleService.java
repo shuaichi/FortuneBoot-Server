@@ -4,7 +4,7 @@ import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.factory.fortune.model.FortuneRecurringBillRuleModel;
 import com.fortuneboot.job.FortuneRecurringBillJob;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.*;
 import org.springframework.stereotype.Service;
@@ -24,12 +24,13 @@ import java.util.Objects;
  **/
 @Slf4j
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class FortuneRecurringBillScheduleService {
 
+    private static final String GROUP_NAME = "RecurringBillGroup";
+    private static final String JOB_NAME_PREFIX = "RecurringBill_";
+
     private final Scheduler scheduler;
-    private final String GROUP_NAME = "RecurringBillGroup";
-    private final String JOB_NAME_PREFIX = "RecurringBill_";
 
     /**
      * 创建或更新定时任务

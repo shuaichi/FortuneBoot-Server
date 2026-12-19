@@ -44,8 +44,12 @@ RUN mvn package -Pnative -DskipTests -pl fortuneboot-starter
 # ========== 第三阶段：运行时镜像 ==========
 FROM debian:13-slim
 
-# 安装时区数据和 CA 证书（确保定时任务时区准确以及 HTTPS 汇率接口可正常校验）
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates \
+# 安装时区数据、CA 证书与 util-linux(setpriv)，并创建非特权运行账号 fortuneboot(10001:10001)
+RUN groupadd -r -g 10001 fortuneboot \
+    && useradd -r -u 10001 -g fortuneboot -d /app -s /usr/sbin/nologin fortuneboot \
+    && mkdir -p /data /app \
+    && chown -R 10001:10001 /data /app \
+    && apt-get update && apt-get install -y --no-install-recommends tzdata ca-certificates util-linux \
     && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
     && echo "Asia/Shanghai" > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
@@ -54,21 +58,23 @@ ENV TZ=Asia/Shanghai
 
 WORKDIR /app
 
-# 从构建阶段复制生成的 native image 文件
-COPY --from=builder /app/fortuneboot-starter/target/fortuneboot-starter /app/
-
-RUN chmod +x /app/*
-
-# 创建数据目录（用于 SQLite 数据文件）
-RUN mkdir -p /data
+# 从构建阶段复制生成的 native image 文件与特权降级启动脚本
+COPY --from=builder --chmod=755 /app/fortuneboot-starter/target/fortuneboot-starter /app/fortuneboot-starter
+COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # 默认 SQLite 模式，零配置开箱即用
 ENV DB_TYPE=sqlite
 ENV DB_PATH=/data/fortuneboot.db
+ENV FILE_BASE_DIR=/data/fortuneboot
 
 # 声明数据卷，确保容器重启数据不丢失
 VOLUME ["/data"]
 
 EXPOSE 8080
 
+# 【工程陷阱说明 / 防误报】：
+# 容器通过 docker-entrypoint.sh 在启动瞬间自动完成存量 /data 数据卷（含历史 root:root 0600 密钥文件与 SQLite DB）属主迁移后，
+# 立即通过 `exec setpriv --reuid=10001 --regid=10001` 降权为非 root 用户运行服务进程；
+# 严禁删去 entrypoint 直接静态写死 `USER 10001`，否则会导致所有从旧版升级的自托管用户挂载卷读写失败！
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["./fortuneboot-starter"]

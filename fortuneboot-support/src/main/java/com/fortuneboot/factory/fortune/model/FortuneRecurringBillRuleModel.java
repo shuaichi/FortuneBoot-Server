@@ -43,6 +43,9 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
     public void loadAddCommand(FortuneRecurringBillRuleAddCommand command) {
         if (Objects.nonNull(command)) {
             BeanUtil.copyProperties(command, this, IGNORED_RUNTIME_FIELDS);
+            if (Objects.isNull(this.getEnable())) {
+                this.setEnable(Boolean.TRUE);
+            }
             this.setExecutedCount(0L);
             this.setLastExecutedTime(null);
             this.setNextExecutionTime(null);
@@ -56,7 +59,11 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
         if (Objects.isNull(command)) {
             return;
         }
+        Boolean previousEnable = this.getEnable();
         BeanUtil.copyProperties(command, this, IGNORED_RUNTIME_FIELDS);
+        if (Objects.isNull(command.getEnable())) {
+            this.setEnable(Objects.requireNonNullElse(previousEnable, Boolean.TRUE));
+        }
         this.setBillRequest(JacksonUtil.to(command.getBillRequest()));
     }
 
@@ -115,5 +122,25 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
     public boolean canExecuteNow() {
         LocalDate today = LocalDate.now();
         return !checkBeforeStartDate(today) && !checkOverEndDate(today);
+    }
+
+    public void validateDateRange() {
+        if (Objects.nonNull(this.getStartDate())
+                && Objects.nonNull(this.getEndDate())
+                && this.getStartDate().isAfter(this.getEndDate())) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "周期记账开始日期不能晚于结束日期");
+        }
+    }
+
+    public void ensureCanBeEnabled() {
+        this.validateDateRange();
+        if (Boolean.TRUE.equals(this.checkOverExecutions())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION,
+                    "该周期记账规则已达到最大执行次数，请先调整最大执行次数后再启用");
+        }
+        if (this.checkOverEndDate(LocalDate.now())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION,
+                    "该周期记账规则已超过结束日期，请先调整结束日期后再启用");
+        }
     }
 }

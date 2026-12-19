@@ -1,21 +1,21 @@
 package com.fortuneboot.infrastructure.config.captcha;
 
-import cn.hutool.core.util.EnumUtil;
-import cn.hutool.core.util.RandomUtil;
+import java.security.SecureRandom;
 
 /**
- * verification code of math Generator
- * <p>
- * 不再依赖 kaptcha 的 DefaultTextCreator，纯文本生成，兼容 GraalVM native image。
+ * 数学算术验证码生成器（使用密码学安全的 {@link SecureRandom}，兼容 GraalVM Native Image）。
  *
  * @author valarchie
  */
 public class CaptchaMathTextCreator {
 
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+
     public String getText() {
-        int x = RandomUtil.randomInt(13);
-        int y = RandomUtil.randomInt(13);
-        Operand randomOperand = EnumUtil.getEnumAt(Operand.class, RandomUtil.randomInt(4));
+        int x = SECURE_RANDOM.nextInt(13);
+        int y = SECURE_RANDOM.nextInt(13);
+        Operand[] operands = Operand.values();
+        Operand randomOperand = operands[SECURE_RANDOM.nextInt(operands.length)];
 
         StringBuilder mathExpression = new StringBuilder();
         int result = randomOperand.generateMathExpression(x, y, mathExpression);
@@ -26,50 +26,40 @@ public class CaptchaMathTextCreator {
 
     enum Operand {
         /**
-         * 加减乘除操作  用来生成验证码的图片表达式
+         * 加减乘除操作，用来生成验证码的图片表达式
          */
         ADD {
             @Override
             public int generateMathExpression(int x, int y, StringBuilder expression) {
-                expression.append(x);
-                expression.append("+");
-                expression.append(y);
+                expression.append(x).append("+").append(y);
                 return x + y;
             }
         },
         MINUS {
             @Override
             public int generateMathExpression(int x, int y, StringBuilder expression) {
-                expression.append(Math.max(x, y));
-                expression.append("-");
-                expression.append(Math.min(x, y));
+                expression.append(Math.max(x, y)).append("-").append(Math.min(x, y));
                 return Math.abs(x - y);
             }
         },
         MULTIPLE {
             @Override
             public int generateMathExpression(int x, int y, StringBuilder expression) {
-                expression.append(x);
-                expression.append("*");
-                expression.append(y);
+                expression.append(x).append("*").append(y);
                 return x * y;
             }
         },
         DIVIDE {
             @Override
             public int generateMathExpression(int x, int y, StringBuilder expression) {
-                // Judge whether an integer can be divided
                 if (x != 0 && y % x == 0) {
-                    expression.append(y);
-                    expression.append("/");
-                    expression.append(x);
+                    expression.append(y).append("/").append(x);
                     return y / x;
-                } else {
-                    // use add addition instead
-                    return Operand.ADD.generateMathExpression(x, y, expression);
                 }
+                return Operand.ADD.generateMathExpression(x, y, expression);
             }
         };
+
         public abstract int generateMathExpression(int x, int y, StringBuilder expression);
     }
 }

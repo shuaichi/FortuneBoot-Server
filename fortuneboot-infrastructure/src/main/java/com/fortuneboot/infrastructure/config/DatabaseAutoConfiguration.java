@@ -132,8 +132,12 @@ public class DatabaseAutoConfiguration {
         DruidDataSource dataSource = new DruidDataSource();
 
         // 基础连接属性
+        String username = environment.getProperty("spring.datasource.druid.username");
+        if (username == null || username.isBlank()) {
+            throw new IllegalStateException("MySQL 模式下必须通过环境变量配置 DB_USERNAME 和 DB_PASSWORD");
+        }
         dataSource.setUrl(environment.getProperty("spring.datasource.druid.url"));
-        dataSource.setUsername(environment.getProperty("spring.datasource.druid.username"));
+        dataSource.setUsername(username);
         dataSource.setPassword(environment.getProperty("spring.datasource.druid.password"));
         dataSource.setDriverClassName("com.mysql.cj.jdbc.Driver");
 

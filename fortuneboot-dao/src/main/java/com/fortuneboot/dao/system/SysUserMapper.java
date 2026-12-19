@@ -33,6 +33,7 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
         + "FROM sys_role r "
         + " LEFT JOIN sys_user u ON u.role_id = r.role_id "
         + "WHERE r.deleted = 0 "
+        + " AND u.deleted = 0 "
         + " AND u.user_id = #{userId}")
     List<SysRoleEntity> getRolesByUserId(Long userId);
 
@@ -49,6 +50,7 @@ public interface SysUserMapper extends BaseMapper<SysUserEntity> {
         + " LEFT JOIN sys_role r ON r.role_id = u.role_id "
         + "WHERE m.status = 1 AND m.deleted = 0 "
         + " AND r.status = 1 AND r.deleted = 0 "
+        + " AND u.deleted = 0 "
         + " AND u.user_id = #{userId}")
     Set<String> getMenuPermsByUserId(Long userId);
 

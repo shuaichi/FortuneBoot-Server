@@ -59,17 +59,17 @@ public class FortuneCategoryQuery extends AbstractLambdaPageQuery<FortuneCategor
     public LambdaQueryWrapper<FortuneCategoryEntity> addQueryCondition(Boolean conditionQuery) {
         LambdaQueryWrapper<FortuneCategoryEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneCategoryEntity.class);
         queryWrapper.eq(FortuneCategoryEntity::getBookId, bookId)
-                .eq( FortuneCategoryEntity::getRecycleBin, recycleBin)
+                .eq(FortuneCategoryEntity::getRecycleBin, recycleBin)
                 .eq(Objects.nonNull(categoryType), FortuneCategoryEntity::getCategoryType, categoryType)
-                .eq(Objects.nonNull(enable), FortuneCategoryEntity::getEnable, enable)
                 .orderByAsc(FortuneCategoryEntity::getSort);
-        if (conditionQuery){
-            queryWrapper.like(StringUtils.isNotBlank(categoryName), FortuneCategoryEntity::getCategoryName, categoryName);
+        if (Boolean.TRUE.equals(conditionQuery)) {
+            queryWrapper.eq(Objects.nonNull(enable), FortuneCategoryEntity::getEnable, enable)
+                    .like(StringUtils.isNotBlank(categoryName), FortuneCategoryEntity::getCategoryName, categoryName);
         }
         return queryWrapper;
     }
 
     public Boolean conditionQuery() {
-        return StringUtils.isNotBlank(categoryName);
+        return StringUtils.isNotBlank(categoryName) || Objects.nonNull(enable);
     }
 }

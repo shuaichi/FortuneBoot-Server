@@ -61,6 +61,8 @@ public interface FortuneFinanceOrderRepo extends IService<FortuneFinanceOrderEnt
      */
     List<FortuneFinanceOrderEntity> listByBookIdIncludeDeleted(Long bookId);
 
+    List<FortuneFinanceOrderEntity> listActiveByBookId(Long bookId);
+
     /**
      * 判断账本是否存在任意单据历史（含逻辑删除）。
      */

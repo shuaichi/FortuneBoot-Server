@@ -51,7 +51,6 @@ public class FinanceOrderManualConfirmMutator {
             FinanceOrderReconciliationIssueEnum.UNKNOWN_COMPONENT.name(),
             FinanceOrderReconciliationIssueEnum.UNKNOWN_BILL_TYPE.name(),
             FinanceOrderReconciliationIssueEnum.CURRENCY_MISMATCH.name(),
-            FinanceOrderReconciliationIssueEnum.LEGACY_LOAN_ISOLATED.name(),
             FinanceOrderReconciliationIssueEnum.CALCULATION_INVALID.name()
     );
 

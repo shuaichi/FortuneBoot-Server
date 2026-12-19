@@ -53,21 +53,52 @@ public class FileRest {
     public ResponseEntity<byte[]> fileDownload(String fileName, HttpServletResponse response) {
         try {
             if (!FileUploadUtils.isAllowDownload(fileName)) {
-                // 返回类型是ResponseEntity 不能捕获异常， 需要手动将错误填到 ResponseEntity
                 ResponseDTO<Object> fail = ResponseDTO.fail(
-                    new ApiException(Business.COMMON_FILE_NOT_ALLOWED_TO_DOWNLOAD, fileName));
-                return new ResponseEntity<>(JacksonUtil.to(fail).getBytes(), FileUploadUtils.getDownloadHeader(fileName), HttpStatus.OK);
+                        new ApiException(Business.COMMON_FILE_NOT_ALLOWED_TO_DOWNLOAD, fileName));
+                HttpHeaders jsonHeaders = new HttpHeaders();
+                jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+                return new ResponseEntity<>(JacksonUtil.to(fail).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        jsonHeaders, HttpStatus.FORBIDDEN);
             }
 
-            String filePath = FileUploadUtils.getFileAbsolutePath(UploadSubDir.DOWNLOAD_PATH, fileName);
+            java.nio.file.Path baseDir = FileUploadUtils.getNormalizedBaseDir();
+            String cleanName = fileName.startsWith("/") ? fileName.substring(1) : fileName;
+            String resourcePrefix = com.fortuneboot.common.constant.Constants.RESOURCE_PREFIX + "/";
+            if (cleanName.startsWith(resourcePrefix)) {
+                cleanName = cleanName.substring(resourcePrefix.length());
+            }
+            java.nio.file.Path directCandidate = baseDir.resolve(cleanName).normalize();
+            java.nio.file.Path downloadCandidate = baseDir.resolve(UploadSubDir.DOWNLOAD_PATH).resolve(cleanName).normalize();
+            java.nio.file.Path uploadCandidate = baseDir.resolve(UploadSubDir.UPLOAD_PATH).resolve(cleanName).normalize();
+            java.nio.file.Path targetPath = java.nio.file.Files.isRegularFile(directCandidate)
+                    ? directCandidate
+                    : (java.nio.file.Files.isRegularFile(downloadCandidate) ? downloadCandidate : uploadCandidate);
 
-            HttpHeaders downloadHeader = FileUploadUtils.getDownloadHeader(fileName);
+            if (!targetPath.startsWith(baseDir) || !java.nio.file.Files.isRegularFile(targetPath)) {
+                log.warn("[文件下载] 目标文件不存在, fileName={}", fileName);
+                ResponseDTO<Object> notFound = ResponseDTO.fail(
+                        new ApiException(Business.COMMON_OBJECT_NOT_FOUND, fileName, "文件"));
+                HttpHeaders jsonHeaders = new HttpHeaders();
+                jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+                return new ResponseEntity<>(JacksonUtil.to(notFound).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        jsonHeaders, HttpStatus.NOT_FOUND);
+            }
 
-            response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
-            return new ResponseEntity<>(FileUtil.readBytes(filePath), downloadHeader, HttpStatus.OK);
+            HttpHeaders downloadHeader = FileUploadUtils.getDownloadHeader(FileNameUtil.getName(cleanName));
+            if (response != null) {
+                response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
+            }
+            byte[] bytes = FileUtil.readBytes(targetPath.toFile());
+            log.info("[文件下载] 下载成功, fileName={}, bytes={}", cleanName, bytes.length);
+            return new ResponseEntity<>(bytes, downloadHeader, HttpStatus.OK);
         } catch (Exception e) {
-            log.error("下载文件失败", e);
-            return null;
+            log.error("[文件下载] 下载文件失败, fileName={}", fileName, e);
+            ResponseDTO<Object> errorDto = ResponseDTO.fail(
+                    new ApiException(ErrorCode.Internal.INTERNAL_ERROR, "文件读取失败"));
+            HttpHeaders jsonHeaders = new HttpHeaders();
+            jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+            return new ResponseEntity<>(JacksonUtil.to(errorDto).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    jsonHeaders, HttpStatus.INTERNAL_SERVER_ERROR);
         }
     }
 

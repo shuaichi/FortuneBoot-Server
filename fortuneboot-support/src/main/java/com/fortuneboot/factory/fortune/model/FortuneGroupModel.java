@@ -45,7 +45,8 @@ public class FortuneGroupModel extends FortuneGroupEntity {
         if (Objects.isNull(command)) {
             return;
         }
-        this.loadAddCommand(command);
+        // enable 与 defaultBookId 由服务层显式校验后再决定是否变更，防止未传时被置空或绕过默认分组不可停用约束
+        BeanUtil.copyProperties(command, this, "groupId", "enable", "defaultBookId");
     }
 
     public void checkDefaultBookDisable(FortuneBookModel bookModel) {

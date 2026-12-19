@@ -92,13 +92,14 @@ public class SysProfileRest extends BaseController {
      */
     @Operation(summary = "修改个人头像")
     @AccessLog(title = "用户头像", businessType = BusinessTypeEnum.MODIFY)
+    @RateLimit(key = "upload_avatar:", time = 300, maxCount = 10, limitType = LimitType.SYSTEM_USER)
     @PostMapping("/avatar")
     public ResponseDTO<UploadFileDTO> avatar(@RequestParam("avatarfile") MultipartFile file) {
         if (file.isEmpty()) {
             throw new ApiException(ErrorCode.Business.USER_UPLOAD_FILE_FAILED);
         }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
-        String avatarUrl = FileUploadUtils.uploadImage(UploadSubDir.AVATAR_PATH, file);
+        String avatarUrl = FileUploadUtils.uploadAvatar(UploadSubDir.AVATAR_PATH, file);
 
         userApplicationService.updateUserAvatar(new UpdateUserAvatarCommand(loginUser.getUserId(), avatarUrl));
         return ResponseDTO.ok(new UploadFileDTO(avatarUrl));

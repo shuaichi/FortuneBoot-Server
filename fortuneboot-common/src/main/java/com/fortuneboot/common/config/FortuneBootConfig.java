@@ -8,9 +8,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.util.Base64;
+import org.springframework.beans.factory.annotation.Value;
 
 /**
  * 读取项目相关配置
@@ -23,20 +21,32 @@ import java.util.Base64;
 @Data
 public class FortuneBootConfig {
 
+    @Value("${db.sqlite.path:./data/fortuneboot.db}")
+    private String sqliteDbPath;
+
+    @Value("${fortuneboot.secret-file:}")
+    private String secretFile;
+
+    @Value("${fortuneboot.secret-persist-enabled:true}")
+    private boolean secretPersistEnabled = true;
+
     @PostConstruct
     public void initEphemeralRsaKeysIfAbsent() {
         if ((rsaPrivateKey == null || rsaPrivateKey.isBlank()) || (rsaPublicKey == null || rsaPublicKey.isBlank())) {
-            try {
-                KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-                generator.initialize(2048);
-                KeyPair pair = generator.generateKeyPair();
-                rsaPrivateKey = Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded());
-                rsaPublicKey = Base64.getEncoder().encodeToString(pair.getPublic().getEncoded());
-                log.warn("未配置 RSA_PRIVATE_KEY / RSA_PUBLIC_KEY，已生成本次启动专用的临时 2048 位 RSA 密钥对（生产环境请通过环境变量配置固定密钥）");
-            } catch (Exception e) {
-                throw new IllegalStateException("初始化临时 RSA 密钥对失败", e);
+            LocalSecretBootstrap.SecretBundle bundle =
+                    LocalSecretBootstrap.resolveOrGenerate(secretFile, sqliteDbPath, secretPersistEnabled);
+            rsaPrivateKey = bundle.rsaPrivateKey();
+            rsaPublicKey = bundle.rsaPublicKey();
+            if (bundle.persisted()) {
+                log.info("未显式注入 RSA_PRIVATE_KEY / RSA_PUBLIC_KEY，已加载数据目录持久化的实例专属 RSA 密钥对");
+            } else {
+                log.warn("未配置 RSA_PRIVATE_KEY / RSA_PUBLIC_KEY，已生成本次启动专用的临时 2048 位 RSA 密钥对");
             }
         }
+    }
+
+    public static void restoreRawFileBaseDir(String rawFileBaseDir) {
+        FortuneBootConfig.fileBaseDir = rawFileBaseDir;
     }
 
     /**

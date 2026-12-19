@@ -57,6 +57,16 @@ public class FinanceOrderAccessGuard {
         return book;
     }
 
+    public void checkBookUsable(FortuneBookEntity book) {
+        if (Boolean.TRUE.equals(book.getRecycleBin())) {
+            throw new ApiException(ErrorCode.Business.BOOK_PLEASE_MOVE_OUT_RECYCLE_BIN_FIRST);
+        }
+        if (Boolean.FALSE.equals(book.getEnable())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION,
+                    "账本已停用，无法执行该操作：" + book.getBookName());
+        }
+    }
+
     public FortuneFinanceOrderEntity loadOrder(Long bookId, Long orderId) {
         FortuneFinanceOrderEntity order = financeOrderRepo.getById(orderId);
         if (order == null || Boolean.TRUE.equals(order.getDeleted())) {
@@ -84,7 +94,8 @@ public class FinanceOrderAccessGuard {
         }
         FortunePayeeEntity payee = fortunePayeeRepo.getById(counterpartyId);
         if (payee == null || !Objects.equals(payee.getBookId(), bookId)
-                || !Boolean.TRUE.equals(payee.getEnable())) {
+                || !Boolean.TRUE.equals(payee.getEnable())
+                || Boolean.TRUE.equals(payee.getRecycleBin())) {
             throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "交易对象不存在或不可用");
         }
         return payee.getPayeeName();
@@ -187,7 +198,7 @@ public class FinanceOrderAccessGuard {
             throw new ApiException(ErrorCode.Business.ORDER_CURRENCY_MISMATCH);
         }
         if (requireUsable) {
-            if (!Boolean.TRUE.equals(account.getEnable())) {
+            if (!Boolean.TRUE.equals(account.getEnable()) || Boolean.TRUE.equals(account.getRecycleBin())) {
                 throw new ApiException(ErrorCode.Business.BILL_ACCOUNT_DISABLE, account.getAccountName());
             }
             if (directionAmount.compareTo(BigDecimal.ZERO) > 0 && !Boolean.TRUE.equals(account.getCanIncome())) {
@@ -242,33 +253,58 @@ public class FinanceOrderAccessGuard {
         if (Objects.nonNull(command.getPayeeId())) {
             FortunePayeeEntity payee = fortunePayeeRepo.getById(command.getPayeeId());
             if (payee == null || !Objects.equals(payee.getBookId(), command.getBookId())
-                    || !Boolean.TRUE.equals(payee.getEnable())) {
+                    || !Boolean.TRUE.equals(payee.getEnable())
+                    || Boolean.TRUE.equals(payee.getRecycleBin())) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "交易对象不存在或不可用");
             }
         }
         List<CategoryAmountDTO> categories = command.getCategoryAmountPair();
         if (CollectionUtils.isNotEmpty(categories)) {
-            List<Long> categoryIds = categories.stream().map(CategoryAmountDTO::getCategoryId).toList();
-            var categoryList = fortuneCategoryRepo.listByIds(categoryIds);
-            if (categoryList.size() != categoryIds.size() || categoryList.stream().anyMatch(category ->
+            List<Long> distinctCategoryIds = categories.stream()
+                    .map(CategoryAmountDTO::getCategoryId)
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (distinctCategoryIds.isEmpty()) {
+                throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "分类不存在或不可用");
+            }
+            var categoryList = fortuneCategoryRepo.listByIds(distinctCategoryIds);
+            if (categoryList.size() != distinctCategoryIds.size() || categoryList.stream().anyMatch(category ->
                     !Objects.equals(category.getBookId(), command.getBookId())
-                            || !Boolean.TRUE.equals(category.getEnable()))) {
+                            || !Boolean.TRUE.equals(category.getEnable())
+                            || Boolean.TRUE.equals(category.getRecycleBin()))) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "分类不存在或不可用");
             }
         }
         if (CollectionUtils.isNotEmpty(command.getTagIdList())) {
-            var tagList = fortuneTagRepo.listByIds(command.getTagIdList());
-            if (tagList.size() != command.getTagIdList().size() || tagList.stream().anyMatch(tag ->
+            List<Long> distinctTagIds = command.getTagIdList().stream()
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (distinctTagIds.isEmpty()) {
+                throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "标签不存在或不可用");
+            }
+            var tagList = fortuneTagRepo.listByIds(distinctTagIds);
+            if (tagList.size() != distinctTagIds.size() || tagList.stream().anyMatch(tag ->
                     !Objects.equals(tag.getBookId(), command.getBookId())
-                            || !Boolean.TRUE.equals(tag.getEnable()))) {
+                            || !Boolean.TRUE.equals(tag.getEnable())
+                            || Boolean.TRUE.equals(tag.getRecycleBin()))) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "标签不存在或不可用");
             }
         }
         if (CollectionUtils.isNotEmpty(command.getMemberIdList())) {
-            var memberList = fortuneMemberRepo.listByIds(command.getMemberIdList());
-            if (memberList.size() != command.getMemberIdList().size() || memberList.stream().anyMatch(member ->
+            List<Long> distinctMemberIds = command.getMemberIdList().stream()
+                    .filter(Objects::nonNull)
+                    .distinct()
+                    .toList();
+            if (distinctMemberIds.isEmpty()) {
+                throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "成员不存在或不可用");
+            }
+            var memberList = fortuneMemberRepo.listByIds(distinctMemberIds);
+            if (memberList.size() != distinctMemberIds.size() || memberList.stream().anyMatch(member ->
                     !Objects.equals(member.getBookId(), command.getBookId())
-                            || !Boolean.TRUE.equals(member.getEnable()))) {
+                            || !Boolean.TRUE.equals(member.getEnable())
+                            || Boolean.TRUE.equals(member.getRecycleBin()))) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "成员不存在或不可用");
             }
         }

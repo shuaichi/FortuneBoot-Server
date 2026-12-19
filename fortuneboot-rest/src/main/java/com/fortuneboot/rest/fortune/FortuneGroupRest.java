@@ -5,6 +5,8 @@ import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.BusinessTypeEnum;
 import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
 import com.fortuneboot.customize.accessLog.AccessLog;
+import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit;
+import com.fortuneboot.infrastructure.annotations.ratelimit.RateLimit.LimitType;
 import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
 import com.fortuneboot.domain.bo.fortune.tenplate.BookTemplateBo;
 import com.fortuneboot.domain.bo.fortune.tenplate.CurrencyTemplateBo;
@@ -148,6 +150,7 @@ public class FortuneGroupRest {
     @Operation(summary = "邀请用户")
     @PostMapping("/inviteUser")
     @AccessLog(title = "好记-分组管理-邀请用户", businessType = BusinessTypeEnum.GRANT)
+    @RateLimit(key = "group_invite:", time = 60, maxCount = 15, limitType = LimitType.SYSTEM_USER)
     @PreAuthorize("@fortune.groupOwnerPermission(#inviteCommand.getGroupId())")
     public ResponseDTO<Void> inviteUser(@RequestBody @Valid FortuneUserGroupRelationInviteCommand inviteCommand) {
         fortuneUserGroupRelationService.inviteUser(inviteCommand);

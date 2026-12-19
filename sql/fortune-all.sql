@@ -252,10 +252,11 @@ create table if not exists fortune_currency
 
 create table if not exists fortune_file
 (
-    file_id       bigint auto_increment comment '主键'
+    file_id         bigint auto_increment comment '主键'
     primary key,
-    bill_id       bigint               not null comment '账单流水ID',
-    content_type  varchar(128)         null comment '内容类型',
+    bill_id         bigint               null comment '账单流水ID',
+    goods_keeper_id bigint               null comment '归物ID',
+    content_type    varchar(128)         null comment '内容类型',
     file_data     longblob             null comment '文件数据',
     size          bigint               null comment '文件大小',
     original_name varchar(255)         null comment '原始名称',
@@ -269,6 +270,9 @@ create table if not exists fortune_file
 
 create index idx_fortune_file_bill
     on fortune_file (bill_id);
+
+create index idx_fortune_file_goods_keeper
+    on fortune_file (goods_keeper_id);
 
 create index idx_fortune_file_deleted
     on fortune_file (deleted);
@@ -313,7 +317,7 @@ create table if not exists fortune_goods_keeper
     status          tinyint    default 1 not null comment '状态',
     retired_date    date                 null comment '退役日期',
     sold_price      decimal(20, 4)       null comment '出二手价格',
-    remark          varchar(255)         null comment '备注',
+    remark          varchar(512)         null comment '备注',
     creator_id      bigint               null comment '创建者ID',
     updater_id      bigint               null comment '更新者ID',
     update_time     datetime             null comment '更新时间',
@@ -905,7 +909,7 @@ create table if not exists sys_login_token
 ) comment '登录令牌持久化表';
 
 -- ----------------------------
--- 以下增量表与字段已同步至 V1.8.2（对应 V1.6.0 fortune_bill_extra 及 V1.7.2 ~ V1.8.2 迁移）
+-- 以下增量表与字段已同步至 V1.8.1（对应 V1.6.0 fortune_bill_extra 及 V1.7.2 ~ V1.8.1 迁移）
 -- ----------------------------
 CREATE TABLE IF NOT EXISTS `fortune_bill_extra`
 (
@@ -990,3 +994,24 @@ CREATE TABLE IF NOT EXISTS `fortune_finance_order_audit`
     `creator_id`  bigint      NULL COMMENT '操作者ID',
     `create_time` datetime    NULL COMMENT '创建时间'
 ) COMMENT '单据操作审计表';
+
+
+CREATE TABLE IF NOT EXISTS `fortune_bill_extra_category_repair_audit`
+(
+    `repair_id`               bigint(20)  NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `migration_version`       varchar(32) NOT NULL COMMENT 'Flyway 修复版本',
+    `extra_id`                bigint(20)  NOT NULL COMMENT '附加项ID',
+    `bill_id`                 bigint(20)  NOT NULL COMMENT '账单ID',
+    `bill_type`               tinyint(4)  NOT NULL COMMENT '账单类型',
+    `previous_category_id`    bigint(20)           DEFAULT NULL COMMENT '修复前分类ID',
+    `active_relation_count`   int(11)     NOT NULL COMMENT '有效分类关系行数',
+    `distinct_category_count` int(11)     NOT NULL COMMENT '有效不同分类数',
+    `candidate_category_id`   bigint(20)           DEFAULT NULL COMMENT '修复候选分类ID',
+    `decision`                varchar(64) NOT NULL COMMENT '修复决策',
+    `executed_by`             varchar(64) NOT NULL COMMENT '执行者',
+    `snapshot_time`           datetime    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '快照时间',
+    PRIMARY KEY (`repair_id`),
+    UNIQUE KEY `uk_version_extra` (`migration_version`, `extra_id`),
+    KEY `idx_extra` (`extra_id`),
+    KEY `idx_decision` (`decision`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账单附加项分类修复审计表';

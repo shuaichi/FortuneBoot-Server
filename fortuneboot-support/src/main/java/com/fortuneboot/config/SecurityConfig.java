@@ -93,12 +93,15 @@ public class SecurityConfig {
     @Bean
     public LogoutSuccessHandler logOutSuccessHandler() {
         return (request, response, authentication) -> {
-            SystemLoginUser loginUser = tokenService.getLoginUser(request, response, false);
+            SystemLoginUser loginUser = null;
+            try {
+                loginUser = tokenService.getLoginUser(request, response, false);
+            } catch (Exception ignored) {
+                // 令牌已过期、失效或格式异常时按幂等退出处理，确保前端总能正常登出清理本地状态
+            }
             if (Objects.nonNull(loginUser)) {
                 String userName = loginUser.getUsername();
-                // 删除用户缓存记录
                 cacheService.removeLoginUser(loginUser.getCachedKey());
-                // 记录用户退出日志
                 ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(
                         userName, LoginStatusEnum.LOGOUT, LoginStatusEnum.LOGOUT.getDescription()));
             }
@@ -141,6 +144,14 @@ public class SecurityConfig {
                 .sessionManagement(management -> management.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 过滤请求
                 .authorizeHttpRequests(request -> request
+                        // Druid 监控台（含 html/js/css/json 子路径）必须优先拦截，仅允许超级管理员访问，防止被下方静态资源通配符绕过
+                        .requestMatchers("/druid/**").access((authentication, context) -> {
+                            var auth = authentication.get();
+                            boolean isAdmin = auth != null && auth.isAuthenticated()
+                                    && auth.getPrincipal() instanceof SystemLoginUser loginUser
+                                    && loginUser.isAdmin();
+                            return new AuthorizationDecision(isAdmin);
+                        })
                         // 对于登录login 注册register 验证码captchaImage 以及公共Api的请求允许匿名访问
                         // 注意： 当携带token请求以下这几个接口时 会返回403的错误
                         .requestMatchers("/login", "/*/checkRepeat", "/getAllowRegisterRoles", "/register",
@@ -153,19 +164,10 @@ public class SecurityConfig {
                         // 完全公开的接口，不管是否有token都可以访问
                         .requestMatchers("/getApiVersion").permitAll()
                         .requestMatchers("/getIcp").permitAll()
-                        // Druid 监控台仅允许超级管理员访问
-                        .requestMatchers("/druid/**").access((authentication, context) -> {
-                            var auth = authentication.get();
-                            boolean isAdmin = auth != null && auth.isAuthenticated()
-                                    && auth.getPrincipal() instanceof SystemLoginUser loginUser
-                                    && loginUser.isAdmin();
-                            return new AuthorizationDecision(isAdmin);
-                        })
                         // 除上面外的所有请求全部需要鉴权认证
                         .anyRequest().authenticated())
-                // 禁用 X-Frame-Options 响应头。下面是具体解释：
-                // X-Frame-Options 是一个 HTTP 响应头，用于防止网页被嵌入到其他网页的 <frame>、<iframe> 或 <object> 标签中，从而可以减少点击劫持攻击的风险
-                .headers(header -> header.frameOptions(HeadersConfigurer.FrameOptionsConfig::disable));
+                // 设置 X-Frame-Options 为 SAMEORIGIN，兼容同源内嵌预览的同时防御跨站点击劫持（Clickjacking）
+                .headers(header -> header.frameOptions(HeadersConfigurer.FrameOptionsConfig::sameOrigin));
         httpSecurity.logout(logout -> logout.logoutUrl("/logout").logoutSuccessHandler(logOutSuccessHandler()));
         // 添加JWT filter   需要一开始就通过token识别出登录用户 并放到上下文中   所以jwtFilter需要放前面
         httpSecurity.addFilterBefore(jwtTokenFilter, UsernamePasswordAuthenticationFilter.class);

@@ -3,13 +3,25 @@
 <mapper namespace="com.fortuneboot.dao.fortune.FortuneFileMapper">
     <delete id="phyDeleteByIds">
         DELETE FROM fortune_file
-        WHERE file_id IN
-        <foreach collection="ids" item="id" open="(" separator="," close=")">
-            #{id}
-        </foreach>
+        WHERE
+        <choose>
+            <when test="ids != null and !ids.isEmpty()">
+                file_id IN
+                <foreach collection="ids" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </when>
+            <otherwise>
+                1 = 0
+            </otherwise>
+        </choose>
     </delete>
     <delete id="phyDeleteByBillId">
         DELETE FROM fortune_file
         WHERE bill_id = #{billId}
+    </delete>
+    <delete id="phyDeleteByGoodsKeeperId">
+        DELETE FROM fortune_file
+        WHERE goods_keeper_id = #{goodsKeeperId}
     </delete>
 </mapper>

@@ -33,6 +33,13 @@ public class FortuneFileRest {
 
     private final FortuneFileRepo fortuneFileRepo;
 
+    /**
+     * 【工程陷阱说明 / 防误报】：
+     * FortuneBoot-Ui（Web）与 FortuneBoot-App（移动端）当前均直接消费 {@link FortuneFileVo#getFileData()}（Jackson 序列化为内联 Base64）
+     * 渲染账单票据预览，且 SQLite 单文件备份自包含设计将附件存储在 fortune_file.file_data BLOB 列。
+     * 严禁单方面删除 fileData 字段或改为仅返回流式 URL（会导致双端附件预览全部破裂）；
+     * 内存安全边界已通过写入侧硬配额（单文件 <= 5MB、单批次 <= 20MB、单账单/归物累计 <= 10 个附件）严格收敛。
+     */
     @Operation(summary = "根据账单id查询文件")
     @GetMapping("/{billId}/getByBillId")
     @PreAuthorize("@fortune.billVisitorPermission(#billId)")

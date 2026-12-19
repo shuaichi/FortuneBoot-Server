@@ -3,31 +3,37 @@ package com.fortuneboot.infrastructure.handler;
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
 
-import java.sql.*;
-import java.text.SimpleDateFormat;
+import java.sql.CallableStatement;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.Date;
 
 /**
- * SQLite 日期类型处理器
+ * SQLite 日期类型处理器。
  * <p>
- * SQLite 没有原生 DATETIME 类型，默认的 DateTypeHandler 会通过 setTimestamp/getTimestamp
- * 导致日期被存储为 epoch 毫秒数，读取时又无法解析。
- * <p>
- * 本处理器统一使用 'yyyy-MM-dd HH:mm:ss' 字符串格式进行读写，确保 SQLite 兼容。
+ * 使用不可变且线程安全的 {@link DateTimeFormatter} 替代实例级 {@code ThreadLocal<SimpleDateFormat>}，
+ * 彻底消除连接池/线程池复用下的 ThreadLocal 驻留泄漏风险，并统一使用 'yyyy-MM-dd HH:mm:ss' 字符串格式读写。
  *
  * @author fortuneboot
  */
 public class SqliteDateTypeHandler extends BaseTypeHandler<Date> {
 
-    private static final String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
-
-    private final ThreadLocal<SimpleDateFormat> formatter =
-            ThreadLocal.withInitial(() -> new SimpleDateFormat(DATE_FORMAT));
+    private static final DateTimeFormatter DATETIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter DATE_ONLY_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     @Override
     public void setNonNullParameter(PreparedStatement ps, int i, Date parameter, JdbcType jdbcType)
             throws SQLException {
-        ps.setString(i, formatter.get().format(parameter));
+        LocalDateTime ldt = LocalDateTime.ofInstant(parameter.toInstant(), ZoneId.systemDefault());
+        ps.setString(i, DATETIME_FORMATTER.format(ldt));
     }
 
     @Override
@@ -46,19 +52,26 @@ public class SqliteDateTypeHandler extends BaseTypeHandler<Date> {
     }
 
     private Date parseDate(String value) {
-        if (value == null || value.isEmpty()) {
+        if (value == null || value.isBlank()) {
             return null;
         }
+        String trimmed = value.trim();
         try {
-            // 先尝试作为日期字符串解析
-            return formatter.get().parse(value);
-        } catch (Exception e) {
-            try {
-                // 兼容已有的 epoch 毫秒数
-                return new Date(Long.parseLong(value));
-            } catch (NumberFormatException ex) {
-                return null;
-            }
+            LocalDateTime ldt = LocalDateTime.parse(trimmed, DATETIME_FORMATTER);
+            return Date.from(ldt.atZone(ZoneId.systemDefault()).toInstant());
+        } catch (Exception ignored) {
+            // 继续尝试纯日期或历史 epoch 毫秒
+        }
+        try {
+            LocalDate ld = LocalDate.parse(trimmed, DATE_ONLY_FORMATTER);
+            return Date.from(ld.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        } catch (Exception ignored) {
+            // 继续尝试历史 epoch 毫秒
+        }
+        try {
+            return Date.from(Instant.ofEpochMilli(Long.parseLong(trimmed)));
+        } catch (NumberFormatException ex) {
+            return null;
         }
     }
 }

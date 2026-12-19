@@ -50,11 +50,10 @@ public class TransferBillStrategy extends AbstractBillStrategy {
 
         // 转出账户扣款 = 原转出金额 + from侧手续费 - from侧优惠
         BigDecimal fromDeduct = this.calcFromDeductAmount(context);
-        fromAccount.addBalanceAtomic(fromDeduct.negate());
-
         // 转入账户入账 = 原转入金额(convertedAmount) - to侧手续费 + to侧优惠
         BigDecimal toCredit = this.calcToCreditAmount(context);
-        toAccount.addBalanceAtomic(toCredit);
+        // 统一按 accountId 升序执行原子余额更新，彻底杜绝并发反向转账（A->B 与 B->A）触发 InnoDB 行锁死锁
+        applyOrderedBalanceUpdates(fromAccount, fromDeduct.negate(), toAccount, toCredit);
     }
 
     @Override
@@ -65,12 +64,23 @@ public class TransferBillStrategy extends AbstractBillStrategy {
             return;
         }
 
-        // 回滚必须与 confirmBalance 保持对称
+        // 回滚必须与 confirmBalance 保持对称，且同样遵循 accountId 升序加锁
         BigDecimal fromDeduct = this.calcFromDeductAmount(context);
-        fromAccount.addBalanceAtomic(fromDeduct);
-
         BigDecimal toCredit = this.calcToCreditAmount(context);
-        toAccount.addBalanceAtomic(toCredit.negate());
+        applyOrderedBalanceUpdates(fromAccount, fromDeduct, toAccount, toCredit.negate());
+    }
+
+    private void applyOrderedBalanceUpdates(FortuneAccountModel firstCandidate, BigDecimal firstDelta,
+                                            FortuneAccountModel secondCandidate, BigDecimal secondDelta) {
+        Long id1 = firstCandidate.getAccountId();
+        Long id2 = secondCandidate.getAccountId();
+        if (id1 != null && id2 != null && id1.compareTo(id2) > 0) {
+            secondCandidate.addBalanceAtomic(secondDelta);
+            firstCandidate.addBalanceAtomic(firstDelta);
+        } else {
+            firstCandidate.addBalanceAtomic(firstDelta);
+            secondCandidate.addBalanceAtomic(secondDelta);
+        }
     }
 
     /**

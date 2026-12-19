@@ -29,6 +29,7 @@ public abstract class AbstractQuery<T> {
 
     private static final String ASC = "ascending";
     private static final String DESC = "descending";
+    private static final int MAX_COLUMN_LENGTH = 128;
 
     /**
      * 生成query conditions
@@ -49,8 +50,8 @@ public abstract class AbstractQuery<T> {
         if (queryWrapper == null || StrUtil.isEmpty(orderColumn)) {
             return;
         }
-        // 白名单校验，仅允许字母、数字和下划线，以防SQL注入
-        if (!orderColumn.matches("^[a-zA-Z0-9_]+$")) {
+        // 白名单校验，仅允许字母、数字和下划线，以防SQL注入与ReDoS
+        if (!isSafeIdentifier(orderColumn, false)) {
             throw new IllegalArgumentException("非法的排序参数");
         }
 
@@ -65,7 +66,7 @@ public abstract class AbstractQuery<T> {
         if (queryWrapper != null
             && StrUtil.isNotEmpty(this.timeRangeColumn)
             && (beginTime != null || endTime != null)) {
-            if (!this.timeRangeColumn.matches("^([a-zA-Z0-9_]+\\.)?[a-zA-Z0-9_]+$")) {
+            if (!isSafeIdentifier(this.timeRangeColumn, true)) {
                 throw new IllegalArgumentException("非法的时间筛选参数");
             }
             String column;
@@ -81,6 +82,25 @@ public abstract class AbstractQuery<T> {
                 .ge(beginTime != null, column, DatePickUtil.getBeginOfTheDay(beginTime))
                 .le(endTime != null, column, DatePickUtil.getEndOfTheDay(endTime));
         }
+    }
+
+    private static boolean isSafeIdentifier(String value, boolean allowSingleDot) {
+        if (value == null || value.isEmpty() || value.length() > MAX_COLUMN_LENGTH) {
+            return false;
+        }
+        int dotIndex = -1;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_') {
+                continue;
+            }
+            if (allowSingleDot && c == '.' && dotIndex < 0 && i > 0 && i < value.length() - 1) {
+                dotIndex = i;
+                continue;
+            }
+            return false;
+        }
+        return true;
     }
 
     /**

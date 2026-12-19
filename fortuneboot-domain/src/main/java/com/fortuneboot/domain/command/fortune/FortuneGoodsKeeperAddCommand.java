@@ -38,6 +38,8 @@ public class FortuneGoodsKeeperAddCommand {
     /**
      * 分类id
      */
+    @NotNull(message = "分类不能为空")
+    @Positive(message = "分类id必须为正整数")
     private Long categoryId;
 
     /**
@@ -99,7 +101,8 @@ public class FortuneGoodsKeeperAddCommand {
     private String remark;
 
     /**
-     * 附件
+     * 附件（通过 multipart files 部分单独注入，忽略 JSON 序列化防止操作日志切面序列化流报错）
      */
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private List<MultipartFile> fileList;
 }

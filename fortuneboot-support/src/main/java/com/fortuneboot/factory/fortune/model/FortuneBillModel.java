@@ -43,6 +43,9 @@ public class FortuneBillModel extends FortuneBillEntity {
             if (Objects.isNull(this.getConfirm())) {
                 this.setConfirm(Boolean.FALSE);
             }
+            if (Objects.isNull(this.getInclude())) {
+                this.setInclude(Boolean.TRUE);
+            }
         }
     }
 
@@ -66,27 +69,33 @@ public class FortuneBillModel extends FortuneBillEntity {
     }
 
     public void checkPayeeEnable(FortunePayeeModel payee) {
-        if (!payee.getEnable()){
-            throw new ApiException(ErrorCode.Business.BILL_PAYEE_DISABLE,payee.getPayeeName());
+        if (Boolean.FALSE.equals(payee.getEnable()) || Boolean.TRUE.equals(payee.getRecycleBin())) {
+            throw new ApiException(ErrorCode.Business.BILL_PAYEE_DISABLE, payee.getPayeeName());
         }
     }
 
     public void checkTagListEnable(List<FortuneTagModel> fortuneTagModels) {
-        List<String> disables = fortuneTagModels.stream().filter(model -> !model.getEnable()).map(FortuneTagModel::getTagName).toList();
+        List<String> disables = fortuneTagModels.stream()
+                .filter(model -> Boolean.FALSE.equals(model.getEnable()) || Boolean.TRUE.equals(model.getRecycleBin()))
+                .map(FortuneTagModel::getTagName)
+                .toList();
         if (CollectionUtils.isNotEmpty(disables)) {
             throw new ApiException(ErrorCode.Business.BILL_TAG_DISABLE, disables.toString());
         }
     }
 
     public void checkCategoryListEnable(List<FortuneCategoryModel> fortuneCategoryModels) {
-        List<String> disables = fortuneCategoryModels.stream().filter(model -> !model.getEnable()).map(FortuneCategoryModel::getCategoryName).toList();
+        List<String> disables = fortuneCategoryModels.stream()
+                .filter(model -> Boolean.FALSE.equals(model.getEnable()) || Boolean.TRUE.equals(model.getRecycleBin()))
+                .map(FortuneCategoryModel::getCategoryName)
+                .toList();
         if (CollectionUtils.isNotEmpty(disables)) {
             throw new ApiException(ErrorCode.Business.BILL_CATEGORY_DISABLE, disables.toString());
         }
     }
 
     public void checkAccountEnable(FortuneAccountModel account) {
-        if (!account.getEnable()){
+        if (Boolean.FALSE.equals(account.getEnable()) || Boolean.TRUE.equals(account.getRecycleBin())) {
             throw new ApiException(ErrorCode.Business.BILL_ACCOUNT_DISABLE, account.getAccountName());
         }
     }
@@ -104,9 +113,12 @@ public class FortuneBillModel extends FortuneBillEntity {
     }
 
     public void checkMemberListEnable(List<FortuneMemberModel> memberModels) {
-        List<String> disables = memberModels.stream().filter(model -> !model.getEnable()).map(FortuneMemberModel::getMemberName).toList();
+        List<String> disables = memberModels.stream()
+                .filter(model -> Boolean.FALSE.equals(model.getEnable()) || Boolean.TRUE.equals(model.getRecycleBin()))
+                .map(FortuneMemberModel::getMemberName)
+                .toList();
         if (CollectionUtils.isNotEmpty(disables)) {
-            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "包含已停用成员：" + disables);
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "包含已停用或已在回收站的成员：" + disables);
         }
     }
 }

@@ -11,8 +11,8 @@ import lombok.AllArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * 交易对象
@@ -36,12 +36,27 @@ public class FortunePayeeRepoImpl extends ServiceImpl<FortunePayeeMapper, Fortun
 
     @Override
     public List<FortunePayeeEntity> getEnablePayeeList(Long bookId, Integer billType) {
+        boolean requireExpense = false;
+        boolean requireIncome = false;
+        if (billType != null) {
+            BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
+            if (billTypeEnum == null) {
+                return Collections.emptyList();
+            }
+            switch (billTypeEnum) {
+                case EXPENSE, LOSS, ADVANCE, LOAN_OUT, LOAN_REPAY -> requireExpense = true;
+                case INCOME, PROFIT, REIMBURSE, LOAN_RECOVER, LOAN_IN -> requireIncome = true;
+                default -> {
+                    return Collections.emptyList();
+                }
+            }
+        }
         LambdaQueryWrapper<FortunePayeeEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortunePayeeEntity.class);
         queryWrapper.eq(FortunePayeeEntity::getBookId, bookId)
-                .eq(Objects.equals(billType,BillTypeEnum.EXPENSE.getValue()),FortunePayeeEntity::getCanExpense, Boolean.TRUE)
-                .eq(Objects.equals(billType,BillTypeEnum.INCOME.getValue()),FortunePayeeEntity::getCanIncome, Boolean.TRUE)
-                .eq(FortunePayeeEntity::getEnable,Boolean.TRUE)
-                .eq(FortunePayeeEntity::getRecycleBin,Boolean.FALSE)
+                .eq(requireExpense, FortunePayeeEntity::getCanExpense, Boolean.TRUE)
+                .eq(requireIncome, FortunePayeeEntity::getCanIncome, Boolean.TRUE)
+                .eq(FortunePayeeEntity::getEnable, Boolean.TRUE)
+                .eq(FortunePayeeEntity::getRecycleBin, Boolean.FALSE)
                 .orderByAsc(FortunePayeeEntity::getSort);
         return this.list(queryWrapper);
     }

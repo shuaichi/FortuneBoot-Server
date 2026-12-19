@@ -66,13 +66,11 @@ public class FortuneBillExtraRepoImpl extends ServiceImpl<FortuneBillExtraMapper
         if (CollectionUtils.isEmpty(billIds)) {
             return;
         }
-        LambdaQueryWrapper<FortuneBillExtraEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillExtraEntity.class);
-        wrapper.in(FortuneBillExtraEntity::getBillId, billIds);
-        List<FortuneBillExtraEntity> list = this.list(wrapper);
-        if (CollectionUtils.isEmpty(list)) {
-            return;
+        for (int start = 0; start < billIds.size(); start += 500) {
+            List<Long> chunk = billIds.subList(start, Math.min(start + 500, billIds.size()));
+            LambdaQueryWrapper<FortuneBillExtraEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillExtraEntity.class);
+            wrapper.in(FortuneBillExtraEntity::getBillId, chunk);
+            this.remove(wrapper);
         }
-        List<Long> ids = list.stream().map(FortuneBillExtraEntity::getExtraId).toList();
-        fortuneBillExtraMapper.deleteByIds(ids);
     }
 }

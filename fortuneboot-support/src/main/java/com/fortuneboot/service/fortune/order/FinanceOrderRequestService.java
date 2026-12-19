@@ -17,6 +17,7 @@ import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderRequestEntity;
 import com.fortuneboot.domain.vo.fortune.order.FinanceOrderMutationVo;
 import com.fortuneboot.repository.fortune.FortuneFinanceOrderRequestRepo;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ import java.util.function.Supplier;
  * @author work.chi.zhang@gmail.com
  * @date 2026/10/9
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FinanceOrderRequestService {
@@ -113,8 +115,12 @@ public class FinanceOrderRequestService {
 
     private FinanceOrderMutationVo replay(FortuneFinanceOrderRequestEntity receipt, String requestHash) {
         if (!Objects.equals(receipt.getRequestHash(), requestHash)) {
+            log.warn("[单据幂等] 请求ID重放哈希冲突, bookId={}, requestId={}, operation={}",
+                    receipt.getBookId(), receipt.getRequestId(), receipt.getOperation());
             throw new ApiException(ErrorCode.Business.ORDER_REQUEST_CONFLICT);
         }
+        log.info("[单据幂等] 命中幂等回执并直接回放, bookId={}, requestId={}, operation={}",
+                receipt.getBookId(), receipt.getRequestId(), receipt.getOperation());
         return readResponse(receipt.getResponseJson(), true);
     }
 

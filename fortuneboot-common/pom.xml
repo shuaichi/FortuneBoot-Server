@@ -60,11 +60,7 @@
             <artifactId>commons-io</artifactId>
         </dependency>
 
-        <!-- 文件上传工具类 -->
-        <dependency>
-            <groupId>commons-fileupload</groupId>
-            <artifactId>commons-fileupload</artifactId>
-        </dependency>
+        <!-- commons-fileupload 1.x 已移除：Spring Boot 4 统一使用内置 StandardServletMultipartResolver -->
 
         <!-- excel工具 -->
         <dependency>
@@ -84,13 +80,7 @@
             <artifactId>jjwt</artifactId>
         </dependency>
 
-        <!-- Jaxb -->
-        <dependency>
-            <groupId>javax.xml.bind</groupId>
-            <artifactId>jaxb-api</artifactId>
-            <!-- TODO:版本 -->
-            <version>2.4.0-b180830.0359</version>
-        </dependency>
+        <!-- javax.xml.bind:jaxb-api 已移除：Jakarta EE 11 / JDK 25 下无任何引用 -->
 
         <!-- pool 对象池 -->
         <dependency>
@@ -98,11 +88,7 @@
             <artifactId>commons-pool2</artifactId>
         </dependency>
 
-        <!-- 解析客户端操作系统、浏览器等 -->
-        <dependency>
-            <groupId>eu.bitwalker</groupId>
-            <artifactId>UserAgentUtils</artifactId>
-        </dependency>
+        <!-- eu.bitwalker:UserAgentUtils (EOL) 已替换为 Hutool UserAgentUtil -->
 
         <!-- servlet包 -->
         <dependency>
@@ -125,10 +111,7 @@
             <artifactId>ip2region</artifactId>
         </dependency>
 
-        <dependency>
-            <groupId>org.mockito</groupId>
-            <artifactId>mockito-all</artifactId>
-        </dependency>
+        <!-- org.mockito:mockito-all 1.10.19 已移除：避免污染生产运行期 classpath 并与 Spring Boot 4 内置 Mockito 5 冲突 -->
 
 
         <dependency>

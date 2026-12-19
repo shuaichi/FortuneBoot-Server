@@ -53,12 +53,14 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 /**
  * @author valarchie
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserApplicationService {
@@ -152,8 +154,11 @@ public class UserApplicationService {
         userModel.updateById();
         userModel.deleteById();
 
-        CacheCenter.userCache.delete(loginUser.getUserId());
+        if (CacheCenter.userCache != null) {
+            CacheCenter.userCache.delete(loginUser.getUserId());
+        }
         cacheService.removeLoginUserByUserId(loginUser.getUserId());
+        log.info("[用户管理] 用户自助注销完成并已清理个人数据与会话, userId={}", loginUser.getUserId());
     }
 
     private void cleanupUserGroups(Long userId) {
@@ -167,6 +172,8 @@ public class UserApplicationService {
 
             if (soleMember) {
                 // 仅本人使用的分组 直接删除分组及其账本、账户、单据等关联数据
+                log.info("[用户管理] 清理用户独有分组及级联账本/账户/单据, userId={}, groupId={}",
+                        userId, relation.getGroupId());
                 fortuneGroupService.removeForAccountDeletion(relation.getGroupId());
                 continue;
             }
@@ -183,10 +190,13 @@ public class UserApplicationService {
                         .ifPresent(member -> {
                             member.setRoleType(RoleTypeEnum.OWNER.getValue());
                             fortuneUserGroupRelationRepo.updateById(member);
+                            log.info("[用户管理] 共享分组唯一管理员退出，已自动移交 OWNER 权限, groupId={}, fromUserId={}, toUserId={}",
+                                    relation.getGroupId(), userId, member.getUserId());
                         });
             }
 
             fortuneUserGroupRelationRepo.removeById(relation.getUserGroupRelationId());
+            log.info("[用户管理] 已移除用户在共享分组中的成员关系, userId={}, groupId={}", userId, relation.getGroupId());
         }
     }
 
@@ -301,6 +311,8 @@ public class UserApplicationService {
                 model.getNickname()
         );
         eventPublisher.publishEvent(registeredEvent);
+        log.info("[用户管理] 新增/注册用户成功, userId={}, username={}, roleId={}, source={}",
+                model.getUserId(), model.getUsername(), model.getRoleId(), model.getSource());
     }
 
     public void updateUser(UpdateUserCommand command) {
@@ -325,9 +337,13 @@ public class UserApplicationService {
         model.checkModifyFieldRelatedEntityExist();
         model.updateById();
 
-        CacheCenter.userCache.delete(model.getUserId());
+        if (CacheCenter.userCache != null) {
+            CacheCenter.userCache.delete(model.getUserId());
+        }
         // 角色/权限变更，强制使该用户的登录会话失效，权限立即生效
         cacheService.removeLoginUserByUserId(model.getUserId());
+        log.info("[用户管理] 修改用户资料及角色成功并已刷新会话, userId={}, roleId={}, status={}",
+                model.getUserId(), model.getRoleId(), model.getStatus());
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -339,9 +355,13 @@ public class UserApplicationService {
             // 同步清理用户的分组关联，避免共享分组无主或残留默认分组阻止删除
             this.cleanupUserGroups(id);
             userModel.deleteById();
-            CacheCenter.userCache.delete(id);
+            if (CacheCenter.userCache != null) {
+                CacheCenter.userCache.delete(id);
+            }
             // 用户被删除，同步清除其登录会话
             cacheService.removeLoginUserByUserId(id);
+            log.info("[用户管理] 管理员删除用户成功, operatorUserId={}, deletedUserId={}",
+                    loginUser != null ? loginUser.getUserId() : null, id);
         }
     }
 
@@ -388,11 +408,17 @@ public class UserApplicationService {
 
     public void updateUserAvatar(UpdateUserAvatarCommand command) {
         UserModel userModel = userModelFactory.loadById(command.getUserId());
+        String previousAvatar = userModel.getAvatar();
 
         userModel.setAvatar(command.getAvatar());
         userModel.updateById();
 
         CacheCenter.userCache.delete(userModel.getUserId());
+        if (!Objects.equals(previousAvatar, command.getAvatar())) {
+            com.fortuneboot.common.utils.file.FileUploadUtils.deleteUploadedFileSafely(
+                    com.fortuneboot.common.constant.Constants.UploadSubDir.AVATAR_PATH,
+                    previousAvatar);
+        }
     }
 
     public List<RoleDTO> getAllowRegisterRoles() {

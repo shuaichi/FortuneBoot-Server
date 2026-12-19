@@ -7,7 +7,6 @@ import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.enums.fortune.CategoryTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
-import com.fortuneboot.common.utils.tree.AbstractTreeNode;
 import com.fortuneboot.domain.command.fortune.FortuneCategoryAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneCategoryModifyCommand;
 import com.fortuneboot.domain.entity.fortune.FortuneCategoryEntity;
@@ -16,13 +15,17 @@ import com.fortuneboot.domain.vo.fortune.FortuneCategoryVo;
 import com.fortuneboot.factory.fortune.factory.FortuneCategoryFactory;
 import com.fortuneboot.factory.fortune.model.FortuneCategoryModel;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fortuneboot.domain.entity.fortune.FortuneBillExtraEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.repository.fortune.FortuneBillExtraRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
-import lombok.RequiredArgsConstructor;
+import com.fortuneboot.repository.fortune.FortuneGoodsKeeperRepo;
+import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillReferenceGuard;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,7 +38,6 @@ import java.util.stream.Collectors;
  **/
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class FortuneCategoryService {
 
     private final FortuneCategoryRepo fortuneCategoryRepo;
@@ -45,54 +47,74 @@ public class FortuneCategoryService {
     private final FortuneCategoryRelationRepo fortuneCategoryRelationRepository;
 
     private final FortuneBillExtraRepo fortuneBillExtraRepo;
+
+    private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
+
+    private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
+
+    public FortuneCategoryService(FortuneCategoryRepo fortuneCategoryRepo,
+                                  FortuneCategoryFactory fortuneCategoryFactory,
+                                  FortuneCategoryRelationRepo fortuneCategoryRelationRepository,
+                                  FortuneBillExtraRepo fortuneBillExtraRepo) {
+        this(fortuneCategoryRepo, fortuneCategoryFactory, fortuneCategoryRelationRepository,
+                fortuneBillExtraRepo, null, null);
+    }
+
+    @Autowired
+    public FortuneCategoryService(FortuneCategoryRepo fortuneCategoryRepo,
+                                  FortuneCategoryFactory fortuneCategoryFactory,
+                                  FortuneCategoryRelationRepo fortuneCategoryRelationRepository,
+                                  FortuneBillExtraRepo fortuneBillExtraRepo,
+                                  FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo,
+                                  FortuneRecurringBillReferenceGuard recurringBillReferenceGuard) {
+        this.fortuneCategoryRepo = fortuneCategoryRepo;
+        this.fortuneCategoryFactory = fortuneCategoryFactory;
+        this.fortuneCategoryRelationRepository = fortuneCategoryRelationRepository;
+        this.fortuneBillExtraRepo = fortuneBillExtraRepo;
+        this.fortuneGoodsKeeperRepo = fortuneGoodsKeeperRepo;
+        this.recurringBillReferenceGuard = recurringBillReferenceGuard;
+    }
+
     public PageDTO<FortuneCategoryVo> getPage(FortuneCategoryQuery query) {
+        if (Boolean.TRUE.equals(query.getRecycleBin())) {
+            return this.getRecycleBinPage(query);
+        }
         // 根据是否条件查询选择不同处理逻辑
         if (!query.conditionQuery()) {
-            // 无查询条件时直接获取根节点
-            // 优化点：复用分页参数，避免重复创建
             IPage<FortuneCategoryEntity> page = fortuneCategoryRepo.page(
                     query.toPage(),
                     query.addQueryCondition()
-                            .eq(FortuneCategoryEntity::getParentId, -1L)  // 根节点条件
+                            .eq(FortuneCategoryEntity::getParentId, -1L)
             );
 
-            // 转换实体为VO对象
             List<FortuneCategoryVo> records = page.getRecords()
                     .stream()
                     .map(FortuneCategoryVo::new)
                     .collect(Collectors.toList());
 
-            // 递归填充子节点
-            this.fillChildrenWithCache(records);
+            this.fillChildrenWithCache(records, false);
 
             return new PageDTO<>(records, page.getTotal());
         } else {
-            // 有查询条件时需要关联查找完整树结构
-            // 获取所有符合条件的节点（包括非根节点）
             List<FortuneCategoryEntity> list = fortuneCategoryRepo.list(
                     query.addQueryCondition(Boolean.TRUE)
             );
 
-            // 收集所有命中节点及其沿途祖先节点，避免三级节点命中但二级父节点未命中时建树丢节点
             Map<Long, FortuneCategoryEntity> allNodesById = new LinkedHashMap<>();
             list.forEach(item -> allNodesById.put(item.getCategoryId(), item));
 
-            // 递归查找所有关联的根节点ID（优化点：批量查询代替逐级递归）
             Set<Long> rootIdSet = this.findRootIdsEfficiently(list, allNodesById);
 
-            // 无匹配节点时直接返回空结果，避免 MyBatis-Plus 生成非法的 category_id IN () 条件
             if (CollectionUtils.isEmpty(rootIdSet)) {
                 return PageDTO.empty();
             }
 
-            // 根据根节点ID进行分页查询
             Page<FortuneCategoryEntity> result = fortuneCategoryRepo.page(
                     query.toPage(),
                     query.addQueryCondition()
                             .in(FortuneCategoryEntity::getCategoryId, rootIdSet)
             );
 
-            // 构建树形结构（包含命中节点与路径上的中间父节点）
             List<FortuneCategoryVo> forest = this.buildForestWithCache(
                     result.getRecords(),
                     new ArrayList<>(allNodesById.values())
@@ -102,17 +124,11 @@ public class FortuneCategoryService {
         }
     }
 
-    /**
-     * 高效查找根节点ID集合（优化递归为迭代）
-     * @param children 初始子节点列表
-     * @return 关联的根节点ID集合
-     */
     private Set<Long> findRootIdsEfficiently(List<FortuneCategoryEntity> children,
                                              Map<Long, FortuneCategoryEntity> allNodesById) {
         Set<Long> rootIds = new HashSet<>();
         Set<Long> pendingParentIds = new HashSet<>();
 
-        // 初始处理：直接筛选根节点并收集待处理的父ID
         children.forEach(entity -> {
             if (entity.getParentId() == -1L) {
                 rootIds.add(entity.getCategoryId());
@@ -121,14 +137,12 @@ public class FortuneCategoryService {
             }
         });
 
-        // 迭代处理父节点直到没有新的父ID（增加 visited 防环保护）
         Set<Long> visitedParentIds = new HashSet<>();
         while (!pendingParentIds.isEmpty()) {
             pendingParentIds.removeIf(id -> !visitedParentIds.add(id));
             if (pendingParentIds.isEmpty()) {
                 break;
             }
-            // 批量查询父节点
             List<FortuneCategoryEntity> parents = fortuneCategoryRepo.getByIds(
                     new ArrayList<>(pendingParentIds)
             );
@@ -147,29 +161,72 @@ public class FortuneCategoryService {
         return rootIds;
     }
 
-    /**
-     * 带缓存的树结构构建（减少数据库查询次数）
-     * @param rootEntities 根节点实体列表
-     * @param allEntities 所有相关实体（包含子节点）
-     * @return 构建完成的树结构VO列表
-     */
-    private List<FortuneCategoryVo> buildForestWithCache(List<FortuneCategoryEntity> rootEntities, List<FortuneCategoryEntity> allEntities) {
-        // 创建缓存映射：父ID -> 子节点列表
-        Map<Long, List<FortuneCategoryEntity>> childrenCache = allEntities.stream()
-                .collect(Collectors.groupingBy(FortuneCategoryEntity::getParentId));
+    private PageDTO<FortuneCategoryVo> getRecycleBinPage(FortuneCategoryQuery query) {
+        List<FortuneCategoryEntity> allRecycled = fortuneCategoryRepo.list(query.addQueryCondition(Boolean.FALSE));
+        if (CollectionUtils.isEmpty(allRecycled)) {
+            return PageDTO.empty();
+        }
+        Map<Long, FortuneCategoryEntity> recycledById = allRecycled.stream()
+                .collect(Collectors.toMap(FortuneCategoryEntity::getCategoryId, e -> e, (a, b) -> a, LinkedHashMap::new));
 
-        // 转换根节点为VO
+        Map<Long, FortuneCategoryEntity> visibleNodesById;
+        Set<Long> topRecycledRootIds;
+        if (Boolean.TRUE.equals(query.conditionQuery())) {
+            List<FortuneCategoryEntity> matched = fortuneCategoryRepo.list(query.addQueryCondition(Boolean.TRUE));
+            if (CollectionUtils.isEmpty(matched)) {
+                return PageDTO.empty();
+            }
+            visibleNodesById = new LinkedHashMap<>();
+            topRecycledRootIds = new LinkedHashSet<>();
+            for (FortuneCategoryEntity item : matched) {
+                visibleNodesById.put(item.getCategoryId(), item);
+                FortuneCategoryEntity cursor = item;
+                Set<Long> visited = new HashSet<>();
+                while (cursor.getParentId() != null
+                        && cursor.getParentId() != -1L
+                        && recycledById.containsKey(cursor.getParentId())
+                        && visited.add(cursor.getCategoryId())) {
+                    FortuneCategoryEntity parent = recycledById.get(cursor.getParentId());
+                    visibleNodesById.putIfAbsent(parent.getCategoryId(), parent);
+                    cursor = parent;
+                }
+                topRecycledRootIds.add(cursor.getCategoryId());
+            }
+        } else {
+            visibleNodesById = recycledById;
+            topRecycledRootIds = allRecycled.stream()
+                    .filter(e -> e.getParentId() == null
+                            || e.getParentId() == -1L
+                            || !recycledById.containsKey(e.getParentId()))
+                    .map(FortuneCategoryEntity::getCategoryId)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+        }
+
+        if (CollectionUtils.isEmpty(topRecycledRootIds)) {
+            return PageDTO.empty();
+        }
+
+        IPage<FortuneCategoryEntity> rootPage = fortuneCategoryRepo.page(
+                query.toPage(),
+                query.addQueryCondition(Boolean.FALSE)
+                        .in(FortuneCategoryEntity::getCategoryId, topRecycledRootIds)
+        );
+        List<FortuneCategoryVo> forest = this.buildForestWithCache(
+                rootPage.getRecords(),
+                new ArrayList<>(visibleNodesById.values())
+        );
+        return new PageDTO<>(forest, rootPage.getTotal());
+    }
+
+    private List<FortuneCategoryVo> buildForestWithCache(List<FortuneCategoryEntity> rootEntities, List<FortuneCategoryEntity> allEntities) {
+        Map<Long, List<FortuneCategoryEntity>> childrenCache = allEntities.stream()
+                .collect(Collectors.groupingBy(e -> Objects.requireNonNullElse(e.getParentId(), -1L)));
+
         return rootEntities.stream()
                 .map(root -> buildTree(new FortuneCategoryVo(root), childrenCache))
                 .collect(Collectors.toList());
     }
 
-    /**
-     * 递归构建树结构（使用缓存数据）
-     * @param nodeVo 当前节点VO
-     * @param childrenCache 子节点缓存
-     * @return 构建完成的节点VO
-     */
     private FortuneCategoryVo buildTree(FortuneCategoryVo nodeVo, Map<Long, List<FortuneCategoryEntity>> childrenCache) {
         List<FortuneCategoryEntity> childrenEntities = childrenCache.getOrDefault(
                 nodeVo.getCategoryId(),
@@ -179,61 +236,41 @@ public class FortuneCategoryService {
         childrenEntities.forEach(childEntity -> {
             FortuneCategoryVo childVo = new FortuneCategoryVo(childEntity);
             nodeVo.addChild(childVo);
-            buildTree(childVo, childrenCache);  // 递归构建子树
+            buildTree(childVo, childrenCache);
         });
 
         return nodeVo;
     }
 
-    /**
-     * 带缓存的子节点填充（单次数据库查询）
-     * @param parentVos 父节点VO列表
-     */
-    private void fillChildrenWithCache(List<FortuneCategoryVo> parentVos) {
+    private void fillChildrenWithCache(List<FortuneCategoryVo> parentVos, boolean recycleBin) {
         if (CollectionUtils.isEmpty(parentVos)) {
             return;
         }
-        // 收集所有需要查询的父ID（包括所有层级的）
-        Set<Long> allParentIds = new HashSet<>();
-        Queue<AbstractTreeNode> queue = new LinkedList<>(parentVos);
-
-        while (!queue.isEmpty()) {
-            AbstractTreeNode current = queue.poll();
-            allParentIds.add(current.getId());
-            if (!CollectionUtils.isEmpty(current.getChildren())) {
-                queue.addAll(current.getChildren());
-            }
+        List<Long> parentIds = parentVos.stream()
+                .map(FortuneCategoryVo::getCategoryId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (parentIds.isEmpty()) {
+            return;
         }
-        // 单次批量查询所有子节点
-        Map<Long, List<FortuneCategoryEntity>> childrenMap = fortuneCategoryRepo.getByParentIds(new ArrayList<>(allParentIds));
-
-        // 递归填充子节点（使用内存数据）
-        this.fillChildrenFromCache(parentVos, childrenMap);
-    }
-
-    /**
-     * 从缓存映射填充子节点
-     * @param parentVos 当前层父节点VO列表
-     * @param childrenMap 子节点缓存映射
-     */
-    private void fillChildrenFromCache(List<FortuneCategoryVo> parentVos, Map<Long, List<FortuneCategoryEntity>> childrenMap) {
+        Map<Long, List<FortuneCategoryEntity>> childrenMap = fortuneCategoryRepo.getByParentIds(parentIds);
+        List<FortuneCategoryVo> nextLevel = new ArrayList<>();
         for (FortuneCategoryVo parentVo : parentVos) {
             List<FortuneCategoryEntity> childrenEntities = childrenMap.getOrDefault(
                     parentVo.getCategoryId(),
                     Collections.emptyList()
             );
-
             List<FortuneCategoryVo> childrenVos = childrenEntities.stream()
-                    // 按账本隔离并过滤回收站条目，防止跨账本树注入
                     .filter(e -> Objects.equals(e.getBookId(), parentVo.getBookId()))
-                    .filter(e -> !Boolean.TRUE.equals(e.getRecycleBin()))
+                    .filter(e -> Objects.equals(Boolean.TRUE.equals(e.getRecycleBin()), recycleBin))
                     .map(FortuneCategoryVo::new)
-                    .collect(Collectors.toList());
-
+                    .toList();
             childrenVos.forEach(parentVo::addChild);
-            // 递归填充子树
-            this.fillChildrenFromCache(childrenVos, childrenMap);
-            this.fillChildrenWithCache(childrenVos);
+            nextLevel.addAll(childrenVos);
+        }
+        if (!nextLevel.isEmpty()) {
+            this.fillChildrenWithCache(nextLevel, recycleBin);
         }
     }
 
@@ -246,6 +283,9 @@ public class FortuneCategoryService {
     }
 
     public List<FortuneCategoryEntity> getEnableCategoryList(Long bookId, Integer billType) {
+        if (billType != null && BillTypeEnum.getByValue(billType) == null) {
+            return Collections.emptyList();
+        }
         BillTypeEnum billTypeEnum = BillTypeEnum.getByValue(billType);
         if (billTypeEnum != null && billTypeEnum.isLoanType()) {
             return Collections.emptyList();
@@ -258,7 +298,9 @@ public class FortuneCategoryService {
                 return fortuneCategoryRepo.getEnableCategoryList(bookId, categoryTypeEnum.getValue());
             }
             case null -> {
-                return fortuneCategoryRepo.getEnableCategoryList(bookId, null);
+                return billType == null
+                        ? fortuneCategoryRepo.getEnableCategoryList(bookId, null)
+                        : Collections.emptyList();
             }
             default -> {
                 return Collections.emptyList();
@@ -266,11 +308,40 @@ public class FortuneCategoryService {
         }
     }
 
+    private void validateCategoryTypeValue(Integer categoryType) {
+        if (CategoryTypeEnum.getByValue(categoryType) == null) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "无效的分类类型: " + categoryType);
+        }
+    }
+
+    private void ensureCategoryNotReferenced(Long bookId, Long categoryId) {
+        Boolean used = fortuneCategoryRelationRepository.existByCategoryId(categoryId);
+        boolean usedInExtra = fortuneBillExtraRepo.exists(
+                new LambdaQueryWrapper<FortuneBillExtraEntity>()
+                        .eq(FortuneBillExtraEntity::getCategoryId, categoryId)
+        );
+        boolean usedInGoodsKeeper = Objects.nonNull(fortuneGoodsKeeperRepo) && fortuneGoodsKeeperRepo.exists(
+                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>()
+                        .eq(FortuneGoodsKeeperEntity::getCategoryId, categoryId)
+        );
+        if (Boolean.TRUE.equals(used) || usedInExtra || usedInGoodsKeeper) {
+            throw new ApiException(ErrorCode.Business.CATEGORY_ALREADY_USED);
+        }
+        if (Objects.nonNull(recurringBillReferenceGuard)) {
+            recurringBillReferenceGuard.ensureCategoryNotReferenced(bookId, categoryId);
+        }
+    }
+
     public FortuneCategoryModel add(FortuneCategoryAddCommand addCommand) {
+        this.validateCategoryTypeValue(addCommand.getCategoryType());
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.create();
         fortuneCategoryModel.loadAddCommand(addCommand);
         fortuneCategoryModel.checkHeight();
         fortuneCategoryModel.insert();
+        log.info("[分类管理] 新增分类成功, bookId={}, categoryId={}, categoryName={}, parentId={}, type={}",
+                fortuneCategoryModel.getBookId(), fortuneCategoryModel.getCategoryId(),
+                fortuneCategoryModel.getCategoryName(), fortuneCategoryModel.getParentId(),
+                fortuneCategoryModel.getCategoryType());
         return fortuneCategoryModel;
     }
 
@@ -278,29 +349,73 @@ public class FortuneCategoryService {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(modifyCommand.getCategoryId());
         fortuneCategoryModel.checkBookId(modifyCommand.getBookId());
         fortuneCategoryModel.checkParentId(modifyCommand.getParentId());
+        if (Objects.nonNull(modifyCommand.getCategoryType())) {
+            this.validateCategoryTypeValue(modifyCommand.getCategoryType());
+            if (!Objects.equals(fortuneCategoryModel.getCategoryType(), modifyCommand.getCategoryType())) {
+                if (fortuneCategoryModel.getParentId() != null && fortuneCategoryModel.getParentId() != -1L) {
+                    throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                            "子分类不支持修改收支类型，需与父级分类保持一致");
+                }
+                List<FortuneCategoryEntity> children = fortuneCategoryRepo.getByParentId(fortuneCategoryModel.getCategoryId());
+                boolean hasSameBookChild = CollectionUtils.isNotEmpty(children)
+                        && children.stream().anyMatch(c -> Objects.equals(c.getBookId(), fortuneCategoryModel.getBookId()));
+                if (hasSameBookChild) {
+                    throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                            "存在子分类的父级分类不支持修改收支类型");
+                }
+                this.ensureCategoryNotReferenced(fortuneCategoryModel.getBookId(), fortuneCategoryModel.getCategoryId());
+            }
+        }
         fortuneCategoryModel.loadModifyCommand(modifyCommand);
         fortuneCategoryModel.updateById();
+        if (Objects.isNull(fortuneCategoryModel.getIcon())
+                || Objects.isNull(fortuneCategoryModel.getSort())
+                || Objects.isNull(fortuneCategoryModel.getRemark())) {
+            fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
+                    .eq(FortuneCategoryEntity::getCategoryId, fortuneCategoryModel.getCategoryId())
+                    .set(Objects.isNull(fortuneCategoryModel.getIcon()), FortuneCategoryEntity::getIcon, null)
+                    .set(Objects.isNull(fortuneCategoryModel.getSort()), FortuneCategoryEntity::getSort, null)
+                    .set(Objects.isNull(fortuneCategoryModel.getRemark()), FortuneCategoryEntity::getRemark, ""));
+        }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void moveToRecycleBin(Long bookId, Long categoryId) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
-        fortuneCategoryModel.setRecycleBin(Boolean.TRUE);
-        fortuneCategoryModel.updateById();
+        List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, categoryId);
+        fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
+                .eq(FortuneCategoryEntity::getBookId, bookId)
+                .in(FortuneCategoryEntity::getCategoryId, cascadeIds)
+                .set(FortuneCategoryEntity::getRecycleBin, Boolean.TRUE));
+        log.info("[分类管理] 分类移入回收站（含子孙级联）, bookId={}, rootCategoryId={}, cascadedIds={}",
+                bookId, categoryId, cascadeIds);
+    }
+
+    private List<Long> collectSameBookSubtreeIds(Long bookId, Long rootCategoryId) {
+        Set<Long> visited = new LinkedHashSet<>();
+        visited.add(rootCategoryId);
+        List<Long> frontier = List.of(rootCategoryId);
+        while (!frontier.isEmpty()) {
+            Map<Long, List<FortuneCategoryEntity>> childrenMap = fortuneCategoryRepo.getByParentIds(frontier);
+            List<Long> nextFrontier = new ArrayList<>();
+            for (List<FortuneCategoryEntity> children : childrenMap.values()) {
+                for (FortuneCategoryEntity child : children) {
+                    if (Objects.equals(child.getBookId(), bookId) && visited.add(child.getCategoryId())) {
+                        nextFrontier.add(child.getCategoryId());
+                    }
+                }
+            }
+            frontier = nextFrontier;
+        }
+        return new ArrayList<>(visited);
     }
 
     @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long categoryId) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
-        Boolean used = fortuneCategoryRelationRepository.existByCategoryId(categoryId);
-        boolean usedInExtra = fortuneBillExtraRepo.exists(
-                new LambdaQueryWrapper<FortuneBillExtraEntity>()
-                        .eq(FortuneBillExtraEntity::getCategoryId, categoryId)
-        );
-        if (Boolean.TRUE.equals(used) || usedInExtra) {
-            throw new ApiException(ErrorCode.Business.CATEGORY_ALREADY_USED);
-        }
+        this.ensureCategoryNotReferenced(bookId, categoryId);
         fortuneCategoryModel.deleteById();
         List<FortuneCategoryEntity> children = fortuneCategoryRepo.getByParentId(categoryId);
         for (FortuneCategoryEntity child : children) {
@@ -316,19 +431,29 @@ public class FortuneCategoryService {
         fortuneCategoryModel.checkParentInRecycleBin();
         fortuneCategoryModel.setRecycleBin(Boolean.FALSE);
         fortuneCategoryModel.updateById();
+        log.info("[分类管理] 分类移出回收站, bookId={}, categoryId={}", bookId, categoryId);
     }
 
     public void enable(Long bookId, Long categoryId) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
+        fortuneCategoryModel.checkParentInRecycleBin();
+        fortuneCategoryModel.checkParentDisabled();
         fortuneCategoryModel.setEnable(Boolean.TRUE);
         fortuneCategoryModel.updateById();
+        log.info("[分类管理] 启用分类, bookId={}, categoryId={}", bookId, categoryId);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void disable(Long bookId, Long categoryId) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
-        fortuneCategoryModel.setEnable(Boolean.FALSE);
-        fortuneCategoryModel.updateById();
+        List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, categoryId);
+        fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
+                .eq(FortuneCategoryEntity::getBookId, bookId)
+                .in(FortuneCategoryEntity::getCategoryId, cascadeIds)
+                .set(FortuneCategoryEntity::getEnable, Boolean.FALSE));
+        log.info("[分类管理] 停用分类（含子孙级联）, bookId={}, rootCategoryId={}, cascadedIds={}",
+                bookId, categoryId, cascadeIds);
     }
 }

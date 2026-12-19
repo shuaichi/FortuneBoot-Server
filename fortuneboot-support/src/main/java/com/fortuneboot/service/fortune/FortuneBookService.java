@@ -33,6 +33,7 @@ import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.function.Function;
@@ -77,10 +78,13 @@ public class FortuneBookService {
     private final FortuneAccountRepo fortuneAccountRepo;
 
     private final FinanceOrderReferenceGuard financeOrderReferenceGuard;
+    private final TransactionTemplate transactionTemplate;
 
     private final FortuneMemberRepo fortuneMemberRepo;
 
     private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
+
+    private final FortuneFileRepo fortuneFileRepo;
 
     private final FortuneRecurringBillService fortuneRecurringBillService;
 
@@ -133,6 +137,8 @@ public class FortuneBookService {
 
     @Transactional(rollbackFor = Exception.class)
     public FortuneBookModel add(FortuneBookAddCommand bookAddCommand) {
+        bookAddCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(bookAddCommand.getDefaultCurrency(), applicationScopeBo));
         this.validateDefaultAccountsBelongToGroup(
                 bookAddCommand.getGroupId(),
                 bookAddCommand.getDefaultExpenseAccountId(),
@@ -148,6 +154,9 @@ public class FortuneBookService {
         // 校验是否使用模板
         if (Objects.isNull(bookAddCommand.getBookTemplate())) {
             fortuneBookModel.insert();
+            log.info("[账本管理] 新增空白账本成功, groupId={}, bookId={}, bookName={}, currency={}",
+                    fortuneBookModel.getGroupId(), fortuneBookModel.getBookId(),
+                    fortuneBookModel.getBookName(), fortuneBookModel.getDefaultCurrency());
             return fortuneBookModel;
         }
         // 获取模板并提前处理备注
@@ -162,6 +171,13 @@ public class FortuneBookService {
             processTagTemplates(fortuneBookModel, bookTemplateBo.getTagList());
             processCategoryTemplates(fortuneBookModel, bookTemplateBo.getCategoryList());
             processPayeeTemplates(fortuneBookModel, bookTemplateBo.getPayeeList());
+            log.info("[账本管理] 基于模板新增账本成功, groupId={}, bookId={}, bookName={}, templateId={}, currency={}",
+                    fortuneBookModel.getGroupId(), fortuneBookModel.getBookId(),
+                    fortuneBookModel.getBookName(), bookAddCommand.getBookTemplate(),
+                    fortuneBookModel.getDefaultCurrency());
+        } else {
+            log.warn("[账本管理] 未匹配到指定账本模板，仅创建基础账本, groupId={}, bookId={}, requestedTemplateId={}",
+                    fortuneBookModel.getGroupId(), fortuneBookModel.getBookId(), bookAddCommand.getBookTemplate());
         }
 
         return fortuneBookModel;
@@ -248,11 +264,14 @@ public class FortuneBookService {
 
     @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneBookModifyCommand bookModifyCommand) {
+        bookModifyCommand.setDefaultCurrency(
+                FortuneCurrencyValidator.normalizeAndValidate(bookModifyCommand.getDefaultCurrency(), applicationScopeBo));
+        // 事务首条 SQL 先锁分组，避免 MySQL REPEATABLE READ 提前生成旧 ReadView 导致漏判并发新增账单/单据
+        financeOrderReferenceGuard.lockGroupScope(bookModifyCommand.getGroupId());
         FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookModifyCommand.getBookId());
         fortuneBookModel.checkGroupId(bookModifyCommand.getGroupId());
-        financeOrderReferenceGuard.lockGroupScope(fortuneBookModel.getGroupId());
         if (StringUtils.isNotBlank(bookModifyCommand.getDefaultCurrency())
-                && !StringUtils.equals(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
+                && !StringUtils.equalsIgnoreCase(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
             financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookModifyCommand.getBookId());
             boolean hasBills = fortuneBillRepo.exists(new LambdaQueryWrapper<FortuneBillEntity>()
                     .eq(FortuneBillEntity::getBookId, bookModifyCommand.getBookId()));
@@ -270,24 +289,61 @@ public class FortuneBookService {
         fortuneBookModel.loadModifyCommand(bookModifyCommand);
         fortuneBookModel.checkNotInRecycleBin();
         fortuneBookModel.updateById();
+        if (Objects.isNull(fortuneBookModel.getDefaultExpenseAccountId())
+                || Objects.isNull(fortuneBookModel.getDefaultIncomeAccountId())
+                || Objects.isNull(fortuneBookModel.getDefaultTransferOutAccountId())
+                || Objects.isNull(fortuneBookModel.getDefaultTransferInAccountId())
+                || Objects.isNull(fortuneBookModel.getSort())
+                || Objects.isNull(fortuneBookModel.getRemark())) {
+            fortuneBookRepo.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<FortuneBookEntity>()
+                    .eq(FortuneBookEntity::getBookId, fortuneBookModel.getBookId())
+                    .set(Objects.isNull(fortuneBookModel.getDefaultExpenseAccountId()), FortuneBookEntity::getDefaultExpenseAccountId, null)
+                    .set(Objects.isNull(fortuneBookModel.getDefaultIncomeAccountId()), FortuneBookEntity::getDefaultIncomeAccountId, null)
+                    .set(Objects.isNull(fortuneBookModel.getDefaultTransferOutAccountId()), FortuneBookEntity::getDefaultTransferOutAccountId, null)
+                    .set(Objects.isNull(fortuneBookModel.getDefaultTransferInAccountId()), FortuneBookEntity::getDefaultTransferInAccountId, null)
+                    .set(Objects.isNull(fortuneBookModel.getSort()), FortuneBookEntity::getSort, null)
+                    .set(Objects.isNull(fortuneBookModel.getRemark()), FortuneBookEntity::getRemark, ""));
+        }
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId) {
-        FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
-        fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
-        financeOrderReferenceGuard.lockGroupScope(fortuneBookModel.getGroupId());
-        financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookId);
-        // 先删除并回滚账单余额（需在删除账本前完成，以便回滚上下文加载账本）
-        fortuneBillService.removeByBookId(bookId);
-        fortuneBookModel.deleteById();
-        fortuneTagRepo.removeByBookId(bookId);
-        fortuneCategoryRepo.removeByBookId(bookId);
-        fortunePayeeRepo.removeByBookId(bookId);
-        fortuneMemberRepo.removeByBookId(bookId);
-        fortuneGoodsKeeperRepo.remove(
-                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>().eq(FortuneGoodsKeeperEntity::getBookId, bookId));
-        fortuneRecurringBillService.removeByBookIds(List.of(bookId));
+        // 【工程陷阱说明 / 防误报】：事务外预读 groupId，进入写事务后首条 SQL 即执行 lockGroupScope，避免 MySQL RR 陈旧快照读
+        Long preGroupId = fortuneBookFactory.loadById(bookId).getGroupId();
+        transactionTemplate.executeWithoutResult(status -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+            fortuneBookModel.checkGroupId(preGroupId);
+            fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
+            financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookId);
+            // 先删除并回滚账单余额（需在删除账本前完成，以便回滚上下文加载账本）
+            fortuneBillService.removeByBookId(bookId);
+            fortuneBookModel.deleteById();
+            fortuneTagRepo.removeByBookId(bookId);
+            fortuneCategoryRepo.removeByBookId(bookId);
+            fortunePayeeRepo.removeByBookId(bookId);
+            fortuneMemberRepo.removeByBookId(bookId);
+            removeGoodsKeepersAndAttachmentsByBookIds(List.of(bookId));
+            fortuneRecurringBillService.removeByBookIds(List.of(bookId));
+            log.info("[账本管理] 账本及关联档案已完整删除, groupId={}, bookId={}", fortuneBookModel.getGroupId(), bookId);
+        });
+    }
+
+    private void removeGoodsKeepersAndAttachmentsByBookIds(List<Long> bookIds) {
+        if (CollectionUtils.isEmpty(bookIds)) {
+            return;
+        }
+        List<FortuneGoodsKeeperEntity> keepers = fortuneGoodsKeeperRepo.list(
+                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>()
+                        .select(FortuneGoodsKeeperEntity::getGoodsKeeperId)
+                        .in(FortuneGoodsKeeperEntity::getBookId, bookIds));
+        if (CollectionUtils.isNotEmpty(keepers)) {
+            List<Long> keeperIds = keepers.stream()
+                    .map(FortuneGoodsKeeperEntity::getGoodsKeeperId)
+                    .filter(Objects::nonNull)
+                    .toList();
+            fortuneFileRepo.removeByGoodsKeeperIds(keeperIds);
+            fortuneGoodsKeeperRepo.removeBatchByIds(keeperIds);
+        }
     }
 
     public void moveToRecycleBin(Long bookId) {
@@ -340,16 +396,22 @@ public class FortuneBookService {
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
         if (checkOrderHistory) {
             financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+            // 常规按分组清理账本时，需在删除账本前逐账本回滚已确认流水对分组账户余额的影响（与 remove(bookId) 对齐）
+            for (Long bookId : bookIds) {
+                fortuneBillService.removeByBookId(bookId);
+            }
+        } else {
+            fortuneBillService.removeByBookIds(bookIds);
         }
-        fortuneBillService.removeByBookIds(bookIds);
         fortuneBookRepo.removeBatchByIds(bookIds);
         fortuneTagRepo.removeByBookIds(bookIds);
         fortuneCategoryRepo.removeByBookIds(bookIds);
         fortunePayeeRepo.removeByBookIds(bookIds);
         fortuneMemberRepo.removeByBookIds(bookIds);
-        fortuneGoodsKeeperRepo.remove(
-                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>().in(FortuneGoodsKeeperEntity::getBookId, bookIds));
+        removeGoodsKeepersAndAttachmentsByBookIds(bookIds);
         fortuneRecurringBillService.removeByBookIds(bookIds);
+        log.info("[账本管理] 按分组批量清理账本及关联档案完成, groupId={}, checkOrderHistory={}, bookIds={}",
+                groupId, checkOrderHistory, bookIds);
     }
 
     public FortuneBookEntity getBookById(Long bookId) {

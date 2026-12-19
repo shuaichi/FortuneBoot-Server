@@ -4,11 +4,9 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fortuneboot.common.enums.fortune.GoodsKeeperStatusEnum;
 import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Positive;
 import lombok.Data;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.BeanUtils;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -30,7 +28,7 @@ public class FortuneGoodsKeeperVo {
         if (Objects.nonNull(entity)) {
             BeanUtils.copyProperties(entity, this);
         }
-        this.useByTimes = Boolean.TRUE.equals(this.useByTimes);
+        this.useByTimes = entity != null && Boolean.TRUE.equals(entity.getUseByTimes());
         this.holdingTime = this.calculateHoldingTime();
         this.dailyAverageCost = this.calculateDailyAverageCost();
         this.useByTimesDesc = Boolean.TRUE.equals(this.useByTimes) ? "是" : "否";
@@ -52,11 +50,11 @@ public class FortuneGoodsKeeperVo {
      * 计算平均使用成本
      */
     private BigDecimal calculateDailyAverageCost() {
-        BigDecimal price = Optional.ofNullable(this.getPrice()).orElse(BigDecimal.ZERO);
+        BigDecimal currentPrice = Optional.ofNullable(this.price).orElse(BigDecimal.ZERO);
         BigDecimal soldDeduction = Objects.equals(this.status, GoodsKeeperStatusEnum.SOLD.getValue())
-                ? Optional.ofNullable(this.getSoldPrice()).orElse(BigDecimal.ZERO)
+                ? Optional.ofNullable(this.soldPrice).orElse(BigDecimal.ZERO)
                 : BigDecimal.ZERO;
-        BigDecimal netPrice = price.subtract(soldDeduction);
+        BigDecimal netPrice = currentPrice.subtract(soldDeduction);
         BigDecimal between;
         if (Boolean.TRUE.equals(this.useByTimes)) {
             between = this.usageNum == null ? BigDecimal.ZERO : BigDecimal.valueOf(this.usageNum);
@@ -191,9 +189,14 @@ public class FortuneGoodsKeeperVo {
     private String remark;
 
     /**
-     * 附件
+     * 是否存在附件
      */
-    private List<MultipartFile> fileList;
+    private Boolean hasFile;
+
+    /**
+     * 附件列表（按需填充，可 JSON 序列化）
+     */
+    private List<FortuneFileVo> fileList;
 
     /**
      * 日均成本

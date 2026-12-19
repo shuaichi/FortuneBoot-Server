@@ -39,6 +39,9 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
     @Select("select * from fortune_bill where book_id = #{bookId} order by bill_id")
     List<FortuneBillEntity> listByBookIdIncludeDeleted(@Param("bookId") Long bookId);
 
+    @Select("select * from fortune_bill where book_id = #{bookId} and deleted = 0 and order_id is not null order by bill_id")
+    List<FortuneBillEntity> listActiveOrderBillsByBookId(@Param("bookId") Long bookId);
+
     @Select("""
             select count(*) from fortune_bill
             where account_id = #{accountId} or to_account_id = #{accountId}
@@ -51,10 +54,18 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
     @Select("""
             <script>
             select distinct order_id from fortune_bill
-            where order_id in
-            <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
-                #{orderId}
-            </foreach>
+            where
+            <choose>
+              <when test="orderIds != null and !orderIds.isEmpty()">
+                order_id in
+                <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">
+                    #{orderId}
+                </foreach>
+              </when>
+              <otherwise>
+                1 = 0
+              </otherwise>
+            </choose>
             </script>
             """)
     List<Long> listOrderIdsWithAnyBillIncludeDeleted(@Param("orderIds") Collection<Long> orderIds);
@@ -79,8 +90,8 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
             FROM (
                 SELECT\s
                     bill.bill_id,
-                    MAX(CASE WHEN bill.bill_type = 1 THEN COALESCE(bill.converted_amount, bill.amount) ELSE 0 END) AS expense,
-                    MAX(CASE WHEN bill.bill_type = 2 THEN COALESCE(bill.converted_amount, bill.amount) ELSE 0 END) AS income
+                    MAX(CASE WHEN bill.bill_type = 1 THEN COALESCE(bill.book_converted_amount, COALESCE(bill.converted_amount, bill.amount)) ELSE 0 END) AS expense,
+                    MAX(CASE WHEN bill.bill_type = 2 THEN COALESCE(bill.book_converted_amount, COALESCE(bill.converted_amount, bill.amount)) ELSE 0 END) AS income
                 FROM fortune_bill AS bill
                 LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id AND fcr.deleted = 0
                 LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id AND ftr.deleted = 0

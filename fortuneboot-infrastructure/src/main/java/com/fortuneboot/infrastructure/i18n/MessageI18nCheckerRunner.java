@@ -19,8 +19,8 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class MessageI18nCheckerRunner implements ApplicationRunner {
 
-    @Value("fortuneboot.checkI18nKey")
-    private String checkI18nKey;
+    @Value("${fortuneboot.checkI18nKey:false}")
+    private boolean checkI18nKey;
 
     public static Object[] allErrorCodes = ArrayUtil.addAll(
         ErrorCode.Internal.values(),
@@ -31,7 +31,8 @@ public class MessageI18nCheckerRunner implements ApplicationRunner {
 
     @Override
     public void run(ApplicationArguments args) {
-        if (Convert.toBool(checkI18nKey)) {
+        if (checkI18nKey) {
+            log.info("[启动自检] 开始执行国际化错误码 key 完整性检查");
             checkEveryMessage();
         }
     }

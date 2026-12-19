@@ -76,14 +76,12 @@ public class FortuneTagRelationRepositionImpl extends ServiceImpl<FortuneTagRela
         if (CollectionUtils.isEmpty(billIds)) {
             return;
         }
-        LambdaQueryWrapper<FortuneTagRelationEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneTagRelationEntity.class);
-        queryWrapper.in(FortuneTagRelationEntity::getBillId, billIds);
-        List<FortuneTagRelationEntity> list = this.list(queryWrapper);
-        if (CollectionUtils.isEmpty(list)) {
-            return;
+        for (int start = 0; start < billIds.size(); start += 500) {
+            List<Long> chunk = billIds.subList(start, Math.min(start + 500, billIds.size()));
+            LambdaQueryWrapper<FortuneTagRelationEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneTagRelationEntity.class);
+            queryWrapper.in(FortuneTagRelationEntity::getBillId, chunk);
+            this.remove(queryWrapper);
         }
-        List<Long> ids = list.stream().map(FortuneTagRelationEntity::getTagRelationId).toList();
-        fortuneTagRelationMapper.deleteByIds(ids);
     }
 
     @Override

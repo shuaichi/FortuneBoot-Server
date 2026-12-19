@@ -10,6 +10,7 @@ import com.fortuneboot.service.fortune.order.reconciliation.FinanceOrderReconcil
 import com.fortuneboot.service.fortune.order.reconciliation.FinanceOrderReconciliationScanner;
 import com.fortuneboot.service.fortune.order.reconciliation.FinanceOrderSafeBackfillService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -23,6 +24,7 @@ import java.util.List;
  * @author work.chi.zhang@gmail.com
  * @date 2026/10/9
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FinanceOrderReconciliationService {
@@ -39,16 +41,24 @@ public class FinanceOrderReconciliationService {
 
     public List<FinanceOrderReconciliationVo> backfillSafe(Long bookId) {
         FinanceOrderReconciliationScan scan = scanner.scan(bookId);
+        int backfilledCount = 0;
+        int failedCount = 0;
         for (FinanceOrderReconciliationOrderScan orderScan : scan.orders()) {
             if (!orderScan.isSafe()) {
                 continue;
             }
             try {
-                transactionTemplate.executeWithoutResult(status -> safeBackfillService.backfill(orderScan));
+                // 事务外预解析 groupId，确保进入 transactionTemplate 后首条 SQL 为 lockGroup
+                Long preGroupId = safeBackfillService.resolveGroupIdBeforeTransaction(orderScan);
+                transactionTemplate.executeWithoutResult(status -> safeBackfillService.backfill(orderScan, preGroupId));
+                backfilledCount++;
             } catch (RuntimeException exception) {
+                failedCount++;
                 orderScan.markBackfillFailed(exception.getMessage());
             }
         }
+        log.info("[单据对账] 安全回填执行完毕, bookId={}, totalOrders={}, backfilledCount={}, failedCount={}",
+                bookId, scan.orders().size(), backfilledCount, failedCount);
         return buildReports(scan);
     }
 

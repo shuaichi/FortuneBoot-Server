@@ -48,4 +48,14 @@ public interface FortuneFileRepo extends IService<FortuneFileEntity> {
 
     /** P2-2：批量按 billId 取文件实体（一次 in 查询），避免逐行 getByBillId。 */
     java.util.Map<Long, List<FortuneFileEntity>> getByBillIdList(Collection<Long> billIds);
+
+    List<FortuneFileEntity> getByGoodsKeeperId(Long goodsKeeperId);
+
+    void removeByGoodsKeeperId(Long goodsKeeperId);
+
+    void removeByGoodsKeeperIds(Collection<Long> goodsKeeperIds);
+
+    void phyRemoveByGoodsKeeperId(Long goodsKeeperId);
+
+    Set<Long> findGoodsKeeperIdsWithFiles(Collection<Long> goodsKeeperIds);
 }

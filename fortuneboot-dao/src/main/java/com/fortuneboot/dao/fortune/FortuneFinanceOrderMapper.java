@@ -59,10 +59,18 @@ public interface FortuneFinanceOrderMapper extends BaseMapper<FortuneFinanceOrde
             <script>
             select count(*) from fortune_bill b
             where b.book_id = #{bookId} and b.deleted = 0 and b.order_id is not null
-              and b.bill_type in
-              <foreach collection="billTypes" item="billType" open="(" separator="," close=")">
-                  #{billType}
-              </foreach>
+              and
+              <choose>
+                <when test="billTypes != null and !billTypes.isEmpty()">
+                  b.bill_type in
+                  <foreach collection="billTypes" item="billType" open="(" separator="," close=")">
+                      #{billType}
+                  </foreach>
+                </when>
+                <otherwise>
+                  1 = 0
+                </otherwise>
+              </choose>
               and not exists (select 1 from fortune_finance_order o where o.order_id = b.order_id and o.deleted = 0)
             </script>
             """)
@@ -83,13 +91,24 @@ public interface FortuneFinanceOrderMapper extends BaseMapper<FortuneFinanceOrde
     @Select("select * from fortune_finance_order where book_id = #{bookId} order by order_id")
     List<FortuneFinanceOrderEntity> listByBookIdIncludeDeleted(@Param("bookId") Long bookId);
 
+    @Select("select * from fortune_finance_order where book_id = #{bookId} and deleted = 0 order by order_id")
+    List<FortuneFinanceOrderEntity> listActiveByBookId(@Param("bookId") Long bookId);
+
     @Select("""
             <script>
             select count(*) from fortune_finance_order
-            where book_id in
-            <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
-                #{bookId}
-            </foreach>
+            where
+            <choose>
+              <when test="bookIds != null and !bookIds.isEmpty()">
+                book_id in
+                <foreach collection="bookIds" item="bookId" open="(" separator="," close=")">
+                    #{bookId}
+                </foreach>
+              </when>
+              <otherwise>
+                1 = 0
+              </otherwise>
+            </choose>
             </script>
             """)
     int countByBookIdsIncludeDeleted(@Param("bookIds") Collection<Long> bookIds);

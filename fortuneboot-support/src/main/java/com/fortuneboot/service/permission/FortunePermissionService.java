@@ -5,6 +5,7 @@ import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
 import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneUserGroupRelationEntity;
 import com.fortuneboot.infrastructure.user.AuthenticationUtils;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
@@ -33,6 +34,8 @@ public class FortunePermissionService {
     private final FortuneBillRepo fortuneBillRepo;
 
     private final FortuneAccountRepo fortuneAccountRepo;
+
+    private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
 
     /**
      * 验证是否是登录用户
@@ -148,5 +151,13 @@ public class FortunePermissionService {
             return Boolean.FALSE;
         }
         return this.groupVisitorPermission(account.getGroupId());
+    }
+
+    public Boolean goodsKeeperVisitorPermission(@NotNull(message = "物品不能为空") @Positive(message = "物品ID必须是正数") Long keeperId) {
+        FortuneGoodsKeeperEntity keeper = fortuneGoodsKeeperRepo.getById(keeperId);
+        if (ObjectUtil.isEmpty(keeper)) {
+            return Boolean.FALSE;
+        }
+        return this.bookVisitorPermission(keeper.getBookId());
     }
 }

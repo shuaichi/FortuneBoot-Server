@@ -53,8 +53,10 @@ springdoc:
       enabled: true
   group-configs:
     - group: '公共API'
-      packages-to-scan: com.fortuneboot.admin.controller.common
+      packages-to-scan: com.fortuneboot.rest.common
     - group: '内置系统API'
-      packages-to-scan: com.fortuneboot.admin.controller.system
+      packages-to-scan: com.fortuneboot.rest.system
+    - group: '好记核心API'
+      packages-to-scan: com.fortuneboot.rest.fortune
 
 

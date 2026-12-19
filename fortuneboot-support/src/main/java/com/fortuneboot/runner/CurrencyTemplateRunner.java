@@ -2,6 +2,8 @@ package com.fortuneboot.runner;
 
 import com.fortuneboot.service.fortune.FortuneCurrencyService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
@@ -12,18 +14,25 @@ import org.springframework.stereotype.Component;
  * @Author work.chi.zhang@gmail.com
  * @Date 2024/6/17 00:35
  **/
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class CurrencyTemplateRunner implements ApplicationRunner {
 
     private final FortuneCurrencyService fortuneCurrencyService;
+
+    @Value("${fortuneboot.currency.auto-refresh-enabled:true}")
+    private boolean autoRefreshEnabled = true;
+
     @Override
     public void run(ApplicationArguments args) {
-        // 初始化货币
         fortuneCurrencyService.loadCurrencyTemplate();
-        // 初始化调度
-        fortuneCurrencyService.scheduleDailyTask();
-        // 启动后异步刷新一次汇率，避免外网抖动阻塞应用启动
-        fortuneCurrencyService.refreshCurrencyAsync();
+        if (autoRefreshEnabled) {
+            fortuneCurrencyService.scheduleDailyTask();
+            fortuneCurrencyService.refreshCurrencyAsync();
+            log.info("[启动初始化] 货币汇率定时调度与首次异步刷新已启用");
+        } else {
+            log.info("[启动初始化] 已按配置关闭货币汇率外网自动刷新（auto-refresh-enabled=false）");
+        }
     }
 }

@@ -66,8 +66,19 @@
                     <forkCount>1</forkCount>
                     <reuseForks>false</reuseForks>
                     <includes>
-                        <include>**/service/fortune/importer/*Test.java</include>
-                        <include>**/service/fortune/exporter/*Test.java</include>
+                        <include>**/lifecycle/*Test.java</include>
+                        <include>**/audit/*Test.java</include>
+                        <include>**/infrastructure/config/FlywayConfigurationTest.java</include>
+                        <include>**/service/fortune/**/*Test.java</include>
+                        <include>**/strategy/bill/**/*Test.java</include>
+                        <include>**/system/config/model/*Test.java</include>
+                        <include>**/system/menu/model/*Test.java</include>
+                        <include>**/system/notice/model/*Test.java</include>
+                        <include>**/system/role/model/*Test.java</include>
+                        <include>**/system/user/UserApplicationServiceTest.java</include>
+                        <include>**/system/user/model/*Test.java</include>
+                        <include>**/system/repository/*Test.java</include>
+                        <!-- 存单测试显式列出（也被上面 service/fortune/** 覆盖，保留以明确口径） -->
                         <include>**/service/fortune/deposit/*Test.java</include>
                     </includes>
                 </configuration>
