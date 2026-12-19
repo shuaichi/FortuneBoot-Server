@@ -4,6 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.page.PageDTO;
+import com.fortuneboot.common.constant.DepositConstants;
+import com.fortuneboot.common.enums.fortune.DepositInstallmentStatusEnum;
+import com.fortuneboot.common.enums.fortune.DepositStatusEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
@@ -773,6 +776,30 @@ public class FortuneBillService {
         }
     }
 
+    /**
+     * 账单页删除入口校验：存单派生单里，建单转账/提前支取/收益冲回不允许删除（33016）；
+     * 已提前支取的存单整单不可再删派生单（33002）。期次利息单/本金单/额外利息单允许删，
+     * 删除后的状态回退由 removeNonOrderBill 的统一钩子完成。
+     * 仅由账单页 Rest 调用；存单作废/支取内部撤销不经过此处，避免误伤。
+     */
+    public void assertDepositBillDeletable(Long billId) {
+        FortuneBillEntity bill = fortuneBillRepo.getById(billId);
+        if (bill == null || bill.getDepositId() == null) {
+            return; // 非存单派生单，走普通删除
+        }
+        String title = String.valueOf(bill.getTitle());
+        boolean locked = title.startsWith(DepositConstants.BILL_TITLE_CREATE_PREFIX)
+                || title.startsWith(DepositConstants.BILL_TITLE_EARLY_WITHDRAW_PREFIX)
+                || title.startsWith(DepositConstants.BILL_TITLE_REVERSE_PREFIX);
+        if (locked) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_NOT_DELETABLE);
+        }
+        var dep = depositRepo.getById(bill.getDepositId());
+        if (dep != null && DepositStatusEnum.EARLY_WITHDRAWN.getValue().equals(dep.getStatus())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_STATUS_INVALID, bill.getDepositId());
+        }
+    }
+
     public void remove(Long bookId, Long billId) {
         FortuneBillModel preCheck = fortuneBillFactory.loadById(billId);
         preCheck.checkBookId(bookId);
@@ -808,6 +835,85 @@ public class FortuneBillService {
         }
         // 删除账单附件
         fortuneFileRepo.removeByBillId(billId);
+        // 存单派生流水删除后的状态回退（与账单页/存单详情共用同一入口）
+        revertDerivedBillOnRemoved(fortuneBillModel);
+    }
+
+    /**
+     * 存单派生流水被删除后的状态回退（同事务）。
+     * <p>
+     * 幂等：字段已被清空或状态已回滚时再次调用无副作用。
+     * 只处理"期次利息单 / 末期本金单 / 额外利息单"；建单转账、提前支取、收益冲回、
+     * 调整流水不在此回退（作废/支取内部撤销会走到这里，不能误伤）。
+     * 账单页对不可删派生单的 33016 拦截在 Rest 入口完成。
+     */
+    private void revertDerivedBillOnRemoved(FortuneBillEntity bill) {
+        if (bill == null || bill.getDepositId() == null || bill.getBillId() == null) {
+            return;
+        }
+        Long billId = bill.getBillId();
+        Long depositId = bill.getDepositId();
+
+        // 1) 期次利息单：按 interest_bill_id 反查
+        var interestRows = depositInstallmentRepo.listByBillId(billId);
+        if (!interestRows.isEmpty()) {
+            var row = interestRows.get(0);
+            revertInstallmentConfirm(row);
+            // 末期带本金的存单：利息单删掉即视为整期撤销，存单回 ACTIVE
+            if (row.getPrincipalBillId() != null && isMatured(depositId)) {
+                revertDepositToActive(depositId);
+            }
+            return;
+        }
+
+        // 2) 末期本金转账单：按 principal_bill_id 反查
+        var principalRows = depositInstallmentRepo.listPrincipalByBillId(billId);
+        if (!principalRows.isEmpty()) {
+            var row = principalRows.get(0);
+            revertInstallmentConfirm(row);
+            if (isMatured(depositId)) {
+                revertDepositToActive(depositId);
+            }
+            return;
+        }
+
+        // 3) 额外利息单：按 extra.bill_id 反查，删掉 extra 行
+        var extra = depositExtraRepo.getByBillId(billId);
+        if (extra != null) {
+            depositExtraRepo.removeById(extra.getExtraId());
+        }
+    }
+
+    /** 期次 CONFIRMED → PENDING，清空派生流水 id 与确认时间（用 wrapper 显式写 null，updateById 会忽略 null）。 */
+    private void revertInstallmentConfirm(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity row) {
+        if (row == null || !DepositInstallmentStatusEnum.CONFIRMED.getValue().equals(row.getStatus())) {
+            return;
+        }
+        LambdaUpdateWrapper<com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity> uw =
+                new LambdaUpdateWrapper<>();
+        uw.eq(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getInstallmentId,
+                        row.getInstallmentId())
+                .eq(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getStatus,
+                        DepositInstallmentStatusEnum.CONFIRMED.getValue())
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getStatus,
+                        DepositInstallmentStatusEnum.PENDING.getValue())
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getConfirmDate, null)
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getInterestBillId, null)
+                .set(com.fortuneboot.domain.entity.fortune.deposit.FortuneDepositInstallmentEntity::getPrincipalBillId, null);
+        depositInstallmentRepo.update(uw);
+    }
+
+    private boolean isMatured(Long depositId) {
+        var dep = depositRepo.getById(depositId);
+        return dep != null && DepositStatusEnum.MATURED.getValue().equals(dep.getStatus());
+    }
+
+    private void revertDepositToActive(Long depositId) {
+        var dep = depositRepo.getById(depositId);
+        if (dep != null && DepositStatusEnum.MATURED.getValue().equals(dep.getStatus())) {
+            dep.setStatus(DepositStatusEnum.ACTIVE.getValue());
+            depositRepo.updateById(dep);
+        }
     }
 
     /**

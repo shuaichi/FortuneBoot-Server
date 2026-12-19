@@ -2647,3 +2647,28 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
   - 三字段各加 `@JsonFormat(shape = STRING, pattern = "yyyy-MM-dd HH:mm:ss")`，输出由 ISO 带 `T` 改为空格格式。`installments[].bill.tradeTime`（v1.0.6 已修）不动。
 - 机读导出 `exportMachine` 的 `installments[].tradeTime` 由 `LocalDateTime.toString()`（带 T、秒为 0 时省秒）改为共用 `dateTime()` 函数（`yyyy-MM-dd HH:mm:ss`，null 仍 null）。人读 Excel 导出不动。
 - 全项目非存单老字段（如 `UserDTO.createTime`、`FortuneRecurringBillRuleVo`、`FortuneBillDownloadVo` 等 30+ 处）的 ISO 带 `T` 为二开前既有行为，本轮不越界改动；如需统一另开单。
+
+---
+
+## v1.0.8 存单派生流水删除与回退（2026-12-19）
+
+### 新增接口
+| 功能 | 方法 | 路径 | 入参 | 出参 | 权限 |
+|---|---|---|---|---|---|
+| 删除期次确认 | POST | `/fortune/deposit/removeInstallmentConfirm` | `{bookId, depositId, installmentId}` | `FortuneDepositDetailVo` | bookActor |
+| 删除额外利息 | POST | `/fortune/deposit/removeExtraInterest` | `{bookId, depositId, extraId}` | `FortuneDepositDetailVo` | bookActor |
+
+- 删除某期已确认的派生流水：同事务删利息单 +（末期）本金转账单（走账单删除同一套余额回退/附件/分类/标签/成员清理），期次 `CONFIRMED→PENDING` 并清空 `interest_bill_id/principal_bill_id/confirm_date`；末期带本金时存单 `MATURED→ACTIVE`。删除后该期**可重新确认**（重复确认未删除时仍 33004）。
+- 删除额外利息：删派生账单 + `fortune_deposit_extra` 行，累计已收自动重算。
+- 账单页删除派生单（`DELETE /fortune/bill/{bookId}/{billId}/remove`）走同一回退入口：利息单/本金单/额外利息单删除后自动回退；建单转账/提前支取/收益冲回单 **33016 拒绝**（账单页入口校验，存单作废/支取内部撤销不受影响）。
+- 全删完（无已确认期次、无额外利息）自然回到档1，`POST /fortune/deposit/modify` 全字段可改（沿用现有档位判定，未加新标记）。
+
+### 新增错误码
+| code | 常量 | 说明 |
+|---|---|---|
+| 33016 | DEPOSIT_BILL_NOT_DELETABLE | 该存单派生流水不允许删除（建单转账/提前支取/收益冲回） |
+| 33017 | DEPOSIT_INSTALLMENT_NOT_CONFIRMED | 该期次未确认到账，不能删除 |
+| 33018 | DEPOSIT_EXTRA_NOT_FOUND | 找不到指定额外利息 |
+
+### 前端
+付息计划/额外利息表：【修改】改【删除】（danger，仅已确认行显示）、二次确认后调删除接口刷新；点整行打开账单编辑弹窗，行内按钮 `.stop`；待收行金额保持纯文本。

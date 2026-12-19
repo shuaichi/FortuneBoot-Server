@@ -10,6 +10,8 @@ import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositAddCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositConfirmCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositEarlyWithdrawCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositExtraCommand;
+import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositRemoveInstallmentCommand;
+import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositRemoveExtraCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositVoidCommand;
 import com.fortuneboot.domain.command.fortune.deposit.DepositPreviewScheduleCommand;
 import com.fortuneboot.domain.query.fortune.deposit.FortuneDepositQuery;
@@ -92,6 +94,24 @@ public class FortuneDepositRest {
     @PreAuthorize("@fortune.bookActorPermission(#command.getBookId())")
     public ResponseDTO<FortuneDepositConfirmVo> confirmInstallment(@Valid @RequestBody FortuneDepositConfirmCommand command) {
         return ResponseDTO.ok(depositService.confirmInstallment(command));
+    }
+
+    @Operation(summary = "删除某期已确认的派生流水（期次回到待收）")
+    @PostMapping("/removeInstallmentConfirm")
+    @AccessLog(title = "好记-存单", businessType = BusinessTypeEnum.DELETE)
+    @PreAuthorize("@fortune.bookActorPermission(#command.getBookId())")
+    public ResponseDTO<FortuneDepositDetailVo> removeInstallmentConfirm(
+            @Valid @RequestBody FortuneDepositRemoveInstallmentCommand command) {
+        return ResponseDTO.ok(depositService.removeInstallmentConfirm(command));
+    }
+
+    @Operation(summary = "删除一笔额外利息")
+    @PostMapping("/removeExtraInterest")
+    @AccessLog(title = "好记-存单", businessType = BusinessTypeEnum.DELETE)
+    @PreAuthorize("@fortune.bookActorPermission(#command.getBookId())")
+    public ResponseDTO<FortuneDepositDetailVo> removeExtraInterest(
+            @Valid @RequestBody FortuneDepositRemoveExtraCommand command) {
+        return ResponseDTO.ok(depositService.removeExtraInterest(command));
     }
 
     @Operation(summary = "加额外利息")

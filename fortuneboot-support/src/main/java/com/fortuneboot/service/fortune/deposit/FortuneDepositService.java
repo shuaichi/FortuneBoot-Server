@@ -17,6 +17,8 @@ import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositAddCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositConfirmCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositExtraCommand;
 import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositEarlyWithdrawCommand;
+import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositRemoveInstallmentCommand;
+import com.fortuneboot.domain.command.fortune.deposit.FortuneDepositRemoveExtraCommand;
 import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.domain.dto.fortune.deposit.EarlyWithdrawCalculation;
 import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
@@ -645,6 +647,73 @@ public class FortuneDepositService {
             }
         }
         return vo;
+    }
+
+    // =====================================================================
+    // 删除派生流水回退（v1.0.8）
+    // =====================================================================
+
+    /**
+     * 删除某期已确认的派生流水：利息单 + （末期）本金转账单一并删除，期次回到待收、可重新确认。
+     * 账回滚/期次回退/存单 MATURED→ACTIVE 由 billService.remove 的统一回退钩子在同事务完成。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public FortuneDepositDetailVo removeInstallmentConfirm(FortuneDepositRemoveInstallmentCommand command) {
+        FortuneDepositEntity deposit = loadDeposit(command.getBookId(), command.getDepositId());
+        if (DepositStatusEnum.EARLY_WITHDRAWN.getValue().equals(deposit.getStatus())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_STATUS_INVALID, deposit.getDepositId());
+        }
+        FortuneDepositInstallmentEntity row = installmentRepo.getById(command.getInstallmentId());
+        if (row == null || !command.getDepositId().equals(row.getDepositId())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_INSTALLMENT_NOT_FOUND, command.getInstallmentId());
+        }
+        if (!DepositInstallmentStatusEnum.CONFIRMED.getValue().equals(row.getStatus())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_INSTALLMENT_NOT_CONFIRMED, command.getInstallmentId());
+        }
+        // 回退前先读出两张派生账单 id（回退会清空期次上的引用）
+        Long interestBillId = row.getInterestBillId();
+        Long principalBillId = row.getPrincipalBillId();
+        // 删利息单（钩子回退期次 + 存单状态）；再删末期本金单（钩子幂等，不会二次回退）
+        if (interestBillId != null && fortuneBillRepo.getById(interestBillId) != null) {
+            billService.remove(command.getBookId(), interestBillId);
+        }
+        if (principalBillId != null && fortuneBillRepo.getById(principalBillId) != null) {
+            billService.remove(command.getBookId(), principalBillId);
+        }
+        // 兜底：若账单已不存在（历史脏数据）导致钩子未触发，仍保证期次与存单状态回到可确认态
+        FortuneDepositInstallmentEntity fresh = installmentRepo.getById(command.getInstallmentId());
+        if (fresh != null && DepositInstallmentStatusEnum.CONFIRMED.getValue().equals(fresh.getStatus())) {
+            fresh.setStatus(DepositInstallmentStatusEnum.PENDING.getValue());
+            fresh.setConfirmDate(null);
+            fresh.setInterestBillId(null);
+            fresh.setPrincipalBillId(null);
+            installmentRepo.updateById(fresh);
+            if (DepositStatusEnum.MATURED.getValue().equals(deposit.getStatus())) {
+                deposit.setStatus(DepositStatusEnum.ACTIVE.getValue());
+                depositRepo.updateById(deposit);
+            }
+        }
+        return detail(command.getBookId(), command.getDepositId());
+    }
+
+    /** 删除一笔额外利息：派生账单（含余额回退）+ extra 行一并删除。 */
+    @Transactional(rollbackFor = Exception.class)
+    public FortuneDepositDetailVo removeExtraInterest(FortuneDepositRemoveExtraCommand command) {
+        FortuneDepositEntity deposit = loadDeposit(command.getBookId(), command.getDepositId());
+        if (DepositStatusEnum.EARLY_WITHDRAWN.getValue().equals(deposit.getStatus())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_STATUS_INVALID, deposit.getDepositId());
+        }
+        FortuneDepositExtraEntity extra = extraRepo.getById(command.getExtraId());
+        if (extra == null || !command.getDepositId().equals(extra.getDepositId())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_EXTRA_NOT_FOUND, command.getExtraId());
+        }
+        Long billId = extra.getBillId();
+        if (billId != null && fortuneBillRepo.getById(billId) != null) {
+            billService.remove(command.getBookId(), billId); // 钩子删 extra 行
+        } else {
+            extraRepo.removeById(extra.getExtraId()); // 兜底：账单已不存在时直接删行
+        }
+        return detail(command.getBookId(), command.getDepositId());
     }
 
     // =====================================================================

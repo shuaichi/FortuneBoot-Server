@@ -413,6 +413,12 @@ public enum ErrorCode implements ErrorCodeInterface {
         DEPOSIT_CONFIRM_TOO_EARLY(33013, "第 {} 期付息日还有 {} 天，付息日前 {} 天才可确认", "Business.DEPOSIT_CONFIRM_TOO_EARLY"),
 
         DEPOSIT_PARAMS_LOCKED(33015, "已产生利息流水的存单只可改名称与备注", "Business.DEPOSIT_PARAMS_LOCKED"),
+
+        DEPOSIT_BILL_NOT_DELETABLE(33016, "该存单派生流水不允许删除", "Business.DEPOSIT_BILL_NOT_DELETABLE"),
+
+        DEPOSIT_INSTALLMENT_NOT_CONFIRMED(33017, "该期次未确认到账，不能删除", "Business.DEPOSIT_INSTALLMENT_NOT_CONFIRMED"),
+
+        DEPOSIT_EXTRA_NOT_FOUND(33018, "找不到ID为 {} 的额外利息", "Business.DEPOSIT_EXTRA_NOT_FOUND"),
         ;
 
         private final int code;
