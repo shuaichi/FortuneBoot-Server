@@ -2635,3 +2635,15 @@ id、orderId、billId、action、creatorId、createTime、beforeJson、afterJson
 - **时间格式统一（输入/输出对齐）**：`FortuneBillVo.tradeTime`（以及所有账单/存单详情里 `bill.tradeTime` 的输出）加 `@JsonFormat(shape = STRING, pattern = "yyyy-MM-dd HH:mm:ss")`，与输入 `FortuneBillAddCommand.tradeTime` 一致。此前输出 ISO 带 `T`（`2026-12-18T00:00:00`），前端账单编辑弹窗 `Object.assign(formData, row)` 回填后「只改金额、不动时间直接保存」会把带 T 字符串回传，后端 `FortuneBillModifyCommand` 按空格格式反序列化失败 → 500；现已修复。影响面含普通账单列表编辑弹窗（同样用行数据回填）。
 - 前端加固：`bill-form.vue` 编辑回填时 `formData.tradeTime = dayjs(props.row.tradeTime).format("YYYY-MM-DD HH:mm:ss")`，防御任何来源的怪格式。
 - 未改动 QG-1 计划/实际口径、P1-2 备注回显、P2-1 编辑按钮仅 ACTIVE、P2-2 批量装配。
+
+---
+
+## v1.0.7 存单时间规则补齐（2026-12-19）
+
+- 落实「本项目所有开发的时间输入输出保持一致」规则（任务清单 §6 第 8 条），补齐 v1.0.6 漏掉的存单详情 3 个时间字段：
+  - `FortuneDepositDetailVo.InstallmentVo.confirmDate`
+  - `FortuneDepositDetailVo.InstallmentVo.tradeTime`
+  - `FortuneDepositDetailVo.ExtraVo.receivedDate`
+  - 三字段各加 `@JsonFormat(shape = STRING, pattern = "yyyy-MM-dd HH:mm:ss")`，输出由 ISO 带 `T` 改为空格格式。`installments[].bill.tradeTime`（v1.0.6 已修）不动。
+- 机读导出 `exportMachine` 的 `installments[].tradeTime` 由 `LocalDateTime.toString()`（带 T、秒为 0 时省秒）改为共用 `dateTime()` 函数（`yyyy-MM-dd HH:mm:ss`，null 仍 null）。人读 Excel 导出不动。
+- 全项目非存单老字段（如 `UserDTO.createTime`、`FortuneRecurringBillRuleVo`、`FortuneBillDownloadVo` 等 30+ 处）的 ISO 带 `T` 为二开前既有行为，本轮不越界改动；如需统一另开单。

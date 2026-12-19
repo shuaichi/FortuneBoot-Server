@@ -1,5 +1,6 @@
 package com.fortuneboot.domain.vo.fortune.deposit;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -62,11 +63,13 @@ public class FortuneDepositDetailVo {
         private BigDecimal principalAmount;
         private Integer status;
         private String statusDesc;
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
         private LocalDateTime confirmDate;
         private Long interestBillId;
         private Long principalBillId;
         /** 派生流水到账账户名 / 交易时间 / 备注 / 附件名列表。 */
         private String accountName;
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
         private LocalDateTime tradeTime;
         private String remark;
         private List<String> fileNames;
@@ -80,6 +83,7 @@ public class FortuneDepositDetailVo {
         /** 派生收入流水金额（实际到账）。 */
         private BigDecimal amount;
         private Long billId;
+        @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss")
         private LocalDateTime receivedDate;
         private Long accountId;
         private String accountName;

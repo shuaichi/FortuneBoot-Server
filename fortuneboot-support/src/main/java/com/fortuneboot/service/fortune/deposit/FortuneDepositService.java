@@ -58,6 +58,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -436,7 +437,7 @@ public class FortuneDepositService {
                                 .status(i.getStatus())
                                 .statusName(i.getStatusDesc())
                                 .accountName(i.getAccountName())
-                                .tradeTime(i.getTradeTime() == null ? null : i.getTradeTime().toString())
+                                .tradeTime(dateTime(i.getTradeTime()))
                                 .remark(i.getRemark())
                                 .fileNames(i.getFileNames())
                                 .build())
@@ -450,6 +451,14 @@ public class FortuneDepositService {
 
     private static String iso(LocalDate d) {
         return d == null ? null : d.toString();
+    }
+
+    /** 机读导出的时间统一为接口同格式 yyyy-MM-dd HH:mm:ss（禁止 toString 带 T/省秒）。 */
+    private static final DateTimeFormatter EXPORT_DATETIME_FMT =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
+    private static String dateTime(LocalDateTime t) {
+        return t == null ? null : t.format(EXPORT_DATETIME_FMT);
     }
 
     private FortuneDepositListVo toListVo(FortuneDepositEntity d) {

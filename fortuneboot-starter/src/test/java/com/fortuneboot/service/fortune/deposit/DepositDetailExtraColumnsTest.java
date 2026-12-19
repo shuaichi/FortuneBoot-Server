@@ -3,6 +3,7 @@ package com.fortuneboot.service.fortune.deposit;
 import com.fortuneboot.common.enums.fortune.DepositInterestTypeEnum;
 import com.fortuneboot.common.enums.fortune.DepositPayFrequencyEnum;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -20,6 +21,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -169,5 +171,52 @@ class DepositDetailExtraColumnsTest extends DepositIntegrationTestBase {
         billService.modify(cmd);
         assertThat(jdbc.queryForObject("select count(*) from fortune_bill where bill_id=?", Integer.class, bill.getBillId()))
                 .isEqualTo(1);
+    }
+
+    private static final String DT_PATTERN = "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$";
+
+    @Test
+    @DisplayName("P1-2：详情 confirmDate/tradeTime/receivedDate 输出空格格式、非零秒原样、不含 T")
+    void detailTimeFieldsNoT() throws Exception {
+        FortuneDepositDetailVo vo = createXue();
+        Long firstId = installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId();
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?", firstId);
+        FortuneDepositConfirmCommand c = new FortuneDepositConfirmCommand();
+        c.setBookId(901L); c.setDepositId(vo.getDepositId()); c.setInstallmentId(firstId);
+        c.setConfirmDate(LocalDateTime.of(2026, 12, 18, 11, 22, 33));
+        service.confirmInstallment(c);
+        FortuneDepositExtraCommand ec = new FortuneDepositExtraCommand();
+        ec.setBookId(901L); ec.setDepositId(vo.getDepositId()); ec.setAmount(new BigDecimal("1700"));
+        ec.setReceivedDate(LocalDateTime.of(2026, 12, 18, 15, 30, 12));
+        service.addExtraInterest(ec);
+
+        FortuneDepositDetailVo detail = service.detail(901L, vo.getDepositId());
+        JsonNode root = objectMapper.readTree(objectMapper.writeValueAsString(detail));
+        JsonNode inst = root.get("installments").get(0);
+        JsonNode extra = root.get("extras").get(0);
+        String confirmDate = inst.get("confirmDate").asText();
+        String tradeTime = inst.get("tradeTime").asText();
+        String receivedDate = extra.get("receivedDate").asText();
+        assertThat(confirmDate).matches(DT_PATTERN).isEqualTo("2026-12-18 11:22:33").doesNotContain("T");
+        assertThat(tradeTime).matches(DT_PATTERN).isEqualTo("2026-12-18 11:22:33").doesNotContain("T");
+        assertThat(receivedDate).matches(DT_PATTERN).isEqualTo("2026-12-18 15:30:12").doesNotContain("T");
+    }
+
+    @Test
+    @DisplayName("P2-1：机读导出 tradeTime 非 null 时为空格格式、不含 T、非零秒原样")
+    void machineExportTradeTimeNoT() throws Exception {
+        FortuneDepositDetailVo vo = createXue();
+        Long firstId = installmentRepo.listByDepositId(vo.getDepositId()).get(0).getInstallmentId();
+        jdbc.update("update fortune_deposit_installment set due_date='2026-12-10' where installment_id=?", firstId);
+        FortuneDepositConfirmCommand c = new FortuneDepositConfirmCommand();
+        c.setBookId(901L); c.setDepositId(vo.getDepositId()); c.setInstallmentId(firstId);
+        c.setConfirmDate(LocalDateTime.of(2026, 12, 18, 11, 22, 33));
+        service.confirmInstallment(c);
+
+        FortuneDepositDetailVo detail = service.detail(901L, vo.getDepositId());
+        var rows = service.toMachineExport(List.of(detail));
+        JsonNode root = objectMapper.readTree(objectMapper.writeValueAsString(rows));
+        String tradeTime = root.get(0).get("installments").get(0).get("tradeTime").asText();
+        assertThat(tradeTime).matches(DT_PATTERN).isEqualTo("2026-12-18 11:22:33").doesNotContain("T");
     }
 }
