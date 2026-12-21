@@ -168,31 +168,45 @@ public class UserApplicationService {
 
     private void cleanupUserGroups(Long userId) {
         List<FortuneUserGroupRelationEntity> relations = fortuneUserGroupRelationRepo.getByUserId(userId);
+        if (relations == null || relations.isEmpty()) {
+            return;
+        }
+        // 多分组清理必须严格按 groupId 去重升序加排他锁，彻底消除共享多分组用户并发注销时的 InnoDB 行锁环路死锁
+        List<Long> sortedGroupIds = relations.stream()
+                .map(FortuneUserGroupRelationEntity::getGroupId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .toList();
 
-        for (FortuneUserGroupRelationEntity relation : relations) {
+        for (Long groupId : sortedGroupIds) {
             // 先按分组获取排他行锁再重读最新成员列表，防止共享分组最后两名成员并发注销时产生无主幽灵分组及残留定时任务
-            if (financeOrderReferenceGuard != null && relation.getGroupId() != null) {
-                financeOrderReferenceGuard.lockGroupScope(relation.getGroupId());
+            if (financeOrderReferenceGuard != null) {
+                financeOrderReferenceGuard.lockGroupScope(groupId);
             }
-            List<FortuneUserGroupRelationEntity> members = fortuneUserGroupRelationRepo.getByGroupId(relation.getGroupId());
-            if (members == null || members.isEmpty()
-                    || members.stream().noneMatch(member -> Objects.equals(userId, member.getUserId()))) {
+            List<FortuneUserGroupRelationEntity> members = fortuneUserGroupRelationRepo.getByGroupId(groupId);
+            if (members == null || members.isEmpty()) {
+                continue;
+            }
+            FortuneUserGroupRelationEntity currentMember = members.stream()
+                    .filter(member -> Objects.equals(userId, member.getUserId()))
+                    .findFirst()
+                    .orElse(null);
+            if (currentMember == null) {
                 continue;
             }
 
-            boolean soleMember = members.size() == 1
-                    && Objects.equals(userId, members.get(0).getUserId());
-
+            boolean soleMember = members.size() == 1;
             if (soleMember) {
                 // 仅本人使用的分组 直接删除分组及其账本、账户、单据等关联数据
                 log.info("[用户管理] 清理用户独有分组及级联账本/账户/单据, userId={}, groupId={}",
-                        userId, relation.getGroupId());
-                fortuneGroupService.removeForAccountDeletion(relation.getGroupId());
+                        userId, groupId);
+                fortuneGroupService.removeForAccountDeletion(groupId);
                 continue;
             }
 
-            // 共享分组保留给其他成员；仅当本人是 OWNER 且分组内无其他 OWNER 时才将 OWNER 移交给其他成员
-            boolean isOwnerLeaving = Objects.equals(RoleTypeEnum.OWNER.getValue(), relation.getRoleType());
+            // 必须基于加锁后重读的 currentMember.getRoleType() 判断（防止原 OWNER 并发退出刚将本人晋升为唯一 OWNER 后，旧快照漏判导致分组零 OWNER）
+            boolean isOwnerLeaving = Objects.equals(RoleTypeEnum.OWNER.getValue(), currentMember.getRoleType());
             boolean hasOtherOwner = members.stream()
                     .anyMatch(member -> !Objects.equals(userId, member.getUserId())
                             && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
@@ -204,12 +218,12 @@ public class UserApplicationService {
                             member.setRoleType(RoleTypeEnum.OWNER.getValue());
                             fortuneUserGroupRelationRepo.updateById(member);
                             log.info("[用户管理] 共享分组唯一管理员退出，已自动移交 OWNER 权限, groupId={}, fromUserId={}, toUserId={}",
-                                    relation.getGroupId(), userId, member.getUserId());
+                                    groupId, userId, member.getUserId());
                         });
             }
 
-            fortuneUserGroupRelationRepo.removeById(relation.getUserGroupRelationId());
-            log.info("[用户管理] 已移除用户在共享分组中的成员关系, userId={}, groupId={}", userId, relation.getGroupId());
+            fortuneUserGroupRelationRepo.removeById(currentMember.getUserGroupRelationId());
+            log.info("[用户管理] 已移除用户在共享分组中的成员关系, userId={}, groupId={}", userId, groupId);
         }
     }
 

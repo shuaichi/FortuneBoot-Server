@@ -225,8 +225,9 @@ public class FortuneCurrencyService {
             // 返回新列表避免修改原始集合
             return new ArrayList<>(currencies);
         }
+        String trimmedTarget = target.trim();
         return currencies.stream()
-                .filter(currency -> currency.getCurrencyName().contains(target))
+                .filter(currency -> StringUtils.containsIgnoreCase(currency.getCurrencyName(), trimmedTarget))
                 .toList();
     }
 

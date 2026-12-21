@@ -868,6 +868,7 @@ public class FortuneBillService {
                 continue;
             }
             if (Boolean.TRUE.equals(latest.getConfirm())
+                    && !Boolean.TRUE.equals(latest.getRecycleBin())
                     && Objects.nonNull(latest.getAccountId())
                     && Objects.nonNull(latest.getAmount())) {
                 this.refundBalance(new FortuneBillModel(latest, fortuneBillRepo));

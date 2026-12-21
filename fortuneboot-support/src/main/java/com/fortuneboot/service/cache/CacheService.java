@@ -2,6 +2,8 @@ package com.fortuneboot.service.cache;
 
 import cn.hutool.extra.spring.SpringUtil;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.domain.entity.system.SysLoginTokenEntity;
 import com.fortuneboot.domain.entity.system.SysRoleEntity;
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -87,15 +90,11 @@ public class CacheService {
     }
 
     /**
-     * 保存登录用户到数据库和缓存
+     * 保存登录用户到数据库和缓存（严格先落库持久化、后写内存缓存，杜绝产生 sys_login_token 失联且无法按 userId 踢下线的幽灵会话）
      */
     public void saveLoginUser(String tokenKey, SystemLoginUser loginUser) {
-        // 1. 写入内存缓存
-        loginUserCache.set(tokenKey, loginUser);
-
-        // 2. 持久化到数据库
         try {
-            // 先尝试删除旧记录
+            // 1. 先持久化到数据库，确保会话始终受 sys_login_token 索引管控
             loginTokenRepo.removeByTokenKey(tokenKey);
 
             SysLoginTokenEntity entity = new SysLoginTokenEntity();
@@ -108,24 +107,32 @@ public class CacheService {
             entity.setCreateTime(LocalDateTime.now());
             loginTokenRepo.save(entity);
         } catch (Exception e) {
+            if (loginUserCache != null) {
+                loginUserCache.delete(tokenKey);
+            }
             log.error("持久化登录令牌失败, tokenKey: {}", tokenKey, e);
+            throw new ApiException(e, ErrorCode.Internal.DB_INTERNAL_ERROR);
         }
+
+        // 2. 数据库落库成功后再写入内存缓存
+        loginUserCache.set(tokenKey, loginUser);
     }
 
     /**
-     * 原地刷新登录用户会话（仅当 DB 记录仍存在时更新，防止已失效会话被并发续期复活）
+     * 原地刷新登录用户会话（结合失效代数校验，防止并发登出/禁用/改密在 DB 更新后被慢线程重新写回内存复活）
      */
     public void refreshLoginUser(String tokenKey, SystemLoginUser loginUser) {
         if (tokenKey == null || loginUser == null) {
             return;
         }
         try {
+            long epochBefore = loginUserCache.currentEpoch(tokenKey);
             boolean updated = loginTokenRepo.update(null, new LambdaUpdateWrapper<SysLoginTokenEntity>()
                     .eq(SysLoginTokenEntity::getTokenKey, tokenKey)
                     .set(SysLoginTokenEntity::getLoginUserJson, JacksonUtil.to(loginUser))
                     .set(SysLoginTokenEntity::getExpireTime, LocalDateTime.now().plusDays(30)));
             if (updated) {
-                loginUserCache.set(tokenKey, loginUser);
+                loginUserCache.setIfEpochUnchanged(tokenKey, loginUser, epochBefore);
             } else {
                 loginUserCache.delete(tokenKey);
             }
@@ -135,46 +142,57 @@ public class CacheService {
     }
 
     /**
-     * 删除登录用户缓存和数据库记录
+     * 删除登录用户数据库记录和缓存（先删 DB 后驱逐内存，配合 delete 内的 afterCommit 钩子封堵并发回源复活）
      */
     public void removeLoginUser(String tokenKey) {
-        loginUserCache.delete(tokenKey);
         try {
             loginTokenRepo.removeByTokenKey(tokenKey);
         } catch (Exception e) {
             log.error("删除登录令牌失败, tokenKey: {}", tokenKey, e);
+        } finally {
+            if (loginUserCache != null) {
+                loginUserCache.delete(tokenKey);
+            }
         }
     }
 
     /**
-     * 根据 userId 删除该用户所有登录会话（内存缓存 + DB），使权限变更立即生效
+     * 根据 userId 删除该用户所有登录会话（先删 DB 再驱逐内存缓存 + 事务提交后二次失效），使权限变更立即生效
      */
     public void removeLoginUserByUserId(Long userId) {
         if (userId == null) {
             return;
         }
+        List<String> tokenKeys = Collections.emptyList();
         try {
-            List<String> tokenKeys = loginTokenRepo.listTokenKeysByUserId(userId);
-            tokenKeys.forEach(loginUserCache::delete);
+            tokenKeys = loginTokenRepo.listTokenKeysByUserId(userId);
             loginTokenRepo.removeByUserId(userId);
         } catch (Exception e) {
             log.error("删除用户登录令牌失败, userId: {}", userId, e);
+        } finally {
+            if (loginUserCache != null && tokenKeys != null) {
+                tokenKeys.forEach(loginUserCache::delete);
+            }
         }
     }
 
     /**
-     * 根据 userIds 批量删除登录会话（内存缓存 + DB），使权限变更立即生效
+     * 根据 userIds 批量删除登录会话（先删 DB 再驱逐内存缓存 + 事务提交后二次失效），使权限变更立即生效
      */
     public void removeLoginUsersByUserIds(List<Long> userIds) {
         if (userIds == null || userIds.isEmpty()) {
             return;
         }
+        List<String> tokenKeys = Collections.emptyList();
         try {
-            List<String> tokenKeys = loginTokenRepo.listTokenKeysByUserIds(userIds);
-            tokenKeys.forEach(loginUserCache::delete);
+            tokenKeys = loginTokenRepo.listTokenKeysByUserIds(userIds);
             loginTokenRepo.removeByUserIds(userIds);
         } catch (Exception e) {
             log.error("批量删除用户登录令牌失败, userIds: {}", userIds, e);
+        } finally {
+            if (loginUserCache != null && tokenKeys != null) {
+                tokenKeys.forEach(loginUserCache::delete);
+            }
         }
     }
 }

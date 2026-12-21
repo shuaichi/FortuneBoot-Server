@@ -360,9 +360,23 @@ public class FortuneBookService {
     }
 
     public void putBack(Long bookId) {
-        FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
-        fortuneBookModel.setRecycleBin(Boolean.FALSE);
-        fortuneBookModel.updateById();
+        Long preGroupId = fortuneBookFactory.loadById(bookId).getGroupId();
+        Runnable action = () -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+            fortuneBookModel.checkGroupId(preGroupId);
+            boolean wasInRecycleBin = Boolean.TRUE.equals(fortuneBookModel.getRecycleBin());
+            fortuneBookModel.setRecycleBin(Boolean.FALSE);
+            fortuneBookModel.updateById();
+            if (wasInRecycleBin && fortuneRecurringBillService != null) {
+                fortuneRecurringBillService.advanceRecoveryBaselineByBookIds(List.of(bookId));
+            }
+        };
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
     }
 
     public List<FortuneBookEntity> getByGroupId(Long groupId) {
@@ -370,9 +384,36 @@ public class FortuneBookService {
     }
 
     public void enable(Long bookId) {
-        FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
-        fortuneBookModel.setEnable(Boolean.TRUE);
-        fortuneBookModel.updateById();
+        Long preGroupId = fortuneBookFactory.loadById(bookId).getGroupId();
+        Runnable action = () -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+            fortuneBookModel.checkGroupId(preGroupId);
+            boolean wasDisabled = !Boolean.TRUE.equals(fortuneBookModel.getEnable());
+            fortuneBookModel.setEnable(Boolean.TRUE);
+            fortuneBookModel.updateById();
+            if (wasDisabled && fortuneRecurringBillService != null) {
+                fortuneRecurringBillService.advanceRecoveryBaselineByBookIds(List.of(bookId));
+            }
+        };
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
+    }
+
+    public void advanceRecurringRecoveryBaselineByGroupId(Long groupId) {
+        if (groupId == null || fortuneRecurringBillService == null) {
+            return;
+        }
+        List<Long> bookIds = getByGroupId(groupId).stream()
+                .map(FortuneBookEntity::getBookId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (!bookIds.isEmpty()) {
+            fortuneRecurringBillService.advanceRecoveryBaselineByBookIds(bookIds);
+        }
     }
 
     public void disable(Long bookId) {

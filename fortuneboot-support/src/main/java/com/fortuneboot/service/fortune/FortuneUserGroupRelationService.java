@@ -25,6 +25,8 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -131,10 +133,50 @@ public class FortuneUserGroupRelationService {
         }
         Long targetUserId = relationModel.getUserId();
         synchronized (lockForUser(targetUserId)) {
+            FortuneUserGroupRelationEntity preCheck = fortuneUserGroupRelationRepo.getById(id);
+            if (Objects.isNull(preCheck)) {
+                return;
+            }
+            // 全局无环锁序：userLock -> groupLock（多分组严格按 groupId 升序在写事务首条 SQL 统一加行锁），
+            // 既防止双 OWNER 并发互踢绕过锁外 @PreAuthorize 产生无主/零成员幽灵分组，又消除默认分组回退候选锁逆序死锁
+            Set<Long> sortedGroupsToLock = new TreeSet<>();
+            if (preCheck.getGroupId() != null) {
+                sortedGroupsToLock.add(preCheck.getGroupId());
+            }
+            if (Boolean.TRUE.equals(preCheck.getDefaultGroup())) {
+                fortuneUserGroupRelationRepo.getByUserId(targetUserId).stream()
+                        .map(FortuneUserGroupRelationEntity::getGroupId)
+                        .filter(Objects::nonNull)
+                        .forEach(sortedGroupsToLock::add);
+            }
+
             transactionTemplate.executeWithoutResult(status -> {
+                for (Long gid : sortedGroupsToLock) {
+                    if (Objects.equals(gid, preCheck.getGroupId())) {
+                        if (financeOrderReferenceGuard != null) {
+                            financeOrderReferenceGuard.lockGroupScope(gid);
+                        }
+                    } else {
+                        fortuneGroupRepo.lockGroup(gid);
+                    }
+                }
                 FortuneUserGroupRelationEntity latest = fortuneUserGroupRelationRepo.getById(id);
                 if (Objects.isNull(latest)) {
                     return;
+                }
+                List<FortuneUserGroupRelationEntity> groupMembers =
+                        fortuneUserGroupRelationRepo.getByGroupId(latest.getGroupId());
+                boolean operatorStillOwner = groupMembers.stream()
+                        .anyMatch(member -> Objects.equals(loginUser.getUserId(), member.getUserId())
+                                && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
+                if (!operatorStillOwner) {
+                    throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+                }
+                boolean hasRemainingOwner = groupMembers.stream()
+                        .anyMatch(member -> !Objects.equals(id, member.getUserGroupRelationId())
+                                && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
+                if (!hasRemainingOwner) {
+                    throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "分组至少需要保留一名管理员");
                 }
                 boolean wasDefault = Boolean.TRUE.equals(latest.getDefaultGroup());
                 fortuneUserGroupRelationRepo.removeById(id);
@@ -164,14 +206,13 @@ public class FortuneUserGroupRelationService {
                                         .map(FortuneGroupEntity::getGroupId)
                                         .filter(gid -> !orderedCandidates.contains(gid))
                                         .forEach(orderedCandidates::add);
-                                // 严格遵循 userLock -> groupLock 全局无环锁序，锁定候选回退分组并重验启用态，防止并发停用/删除该回退分组
                                 for (Long candidateGroupId : orderedCandidates) {
-                                    if (financeOrderReferenceGuard != null) {
+                                    if (!sortedGroupsToLock.contains(candidateGroupId) && financeOrderReferenceGuard != null) {
                                         financeOrderReferenceGuard.lockGroupScope(candidateGroupId);
-                                        FortuneGroupEntity latestCandidate = fortuneGroupRepo.getById(candidateGroupId);
-                                        if (latestCandidate == null || !Boolean.TRUE.equals(latestCandidate.getEnable())) {
-                                            continue;
-                                        }
+                                    }
+                                    FortuneGroupEntity latestCandidate = fortuneGroupRepo.getById(candidateGroupId);
+                                    if (latestCandidate == null || !Boolean.TRUE.equals(latestCandidate.getEnable())) {
+                                        continue;
                                     }
                                     fortuneUserGroupRelationRepo.switchDefaultGroupAtomic(targetUserId, candidateGroupId);
                                     log.info("[分组成员] 被移除成员原默认分组已自动回退切换, targetUserId={}, removedGroupId={}, fallbackGroupId={}",

@@ -36,10 +36,10 @@ import com.fortuneboot.repository.fortune.FortuneRecurringBillLogRepo;
 import com.fortuneboot.repository.fortune.FortuneRecurringBillRuleRepo;
 import com.fortuneboot.service.fortune.FortuneBillExtraCategoryValidator;
 import com.fortuneboot.service.fortune.FortuneCurrencyValidator;
-import lombok.AllArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
-import org.quartz.*;
+import org.quartz.CronExpression;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Async;
@@ -60,7 +60,7 @@ import java.util.Objects;
  **/
 @Slf4j
 @Service
-@AllArgsConstructor
+@RequiredArgsConstructor
 public class FortuneRecurringBillService {
 
     private final FortuneRecurringBillRuleFactory fortuneRecurringBillRuleFactory;
@@ -79,6 +79,12 @@ public class FortuneRecurringBillService {
     private final FortuneBillFactory fortuneBillFactory;
     private final ApplicationScopeBo applicationScopeBo;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.service.fortune.order.FinanceOrderScopeLock financeOrderScopeLock;
+
     public IPage<FortuneRecurringBillRuleEntity> getRulePage(FortuneRecurringBillRuleQuery query) {
         return fortuneRecurringBillRuleRepo.page(query.toPage(), query.addQueryCondition());
     }
@@ -91,121 +97,174 @@ public class FortuneRecurringBillService {
 
     private static final long MAX_RULES_PER_BOOK = 100L;
 
-    @Transactional(rollbackFor = Exception.class)
-    public void addNewRule(FortuneRecurringBillRuleAddCommand addCommand) {
-        validateBillRequest(addCommand.getBookId(), addCommand.getBillRequest());
-        long existingCount = fortuneRecurringBillRuleRepo.count(
-                new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
-                        .eq(FortuneRecurringBillRuleEntity::getBookId, addCommand.getBookId())
-        );
-        if (existingCount >= MAX_RULES_PER_BOOK) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
-                    "单个账本最多允许创建 " + MAX_RULES_PER_BOOK + " 条周期记账规则");
+    private Long resolveGroupIdOrNull(Long bookId) {
+        if (bookId == null || fortuneBookFactory == null) {
+            return null;
         }
-        FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.create();
-        rule.loadAddCommand(addCommand);
-        rule.validateDateRange();
-        rule.checkCronValid();
-        if (Boolean.TRUE.equals(rule.getEnable())) {
-            rule.ensureCanBeEnabled();
-            rule.setLastRecoveryCheck(LocalDateTime.now());
-        }
-        rule.insert();
-        if (Boolean.TRUE.equals(rule.getEnable())) {
-            scheduleService.scheduleJob(rule);
-        }
-        log.info("[周期记账] 新增周期规则成功, bookId={}, ruleId={}, ruleName={}, cron={}, enable={}",
-                rule.getBookId(), rule.getRuleId(), rule.getRuleName(), rule.getCronExpression(), rule.getEnable());
+        return fortuneBookFactory.loadById(bookId).getGroupId();
     }
 
-    @Transactional(rollbackFor = Exception.class)
-    public void modifyRule(FortuneRecurringBillRuleModifyCommand modifyCommand) {
-        validateBillRequest(modifyCommand.getBookId(), modifyCommand.getBillRequest());
-        FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(modifyCommand.getRuleId());
-        rule.checkBookId(modifyCommand.getBookId());
-        boolean wasEnabled = Boolean.TRUE.equals(rule.getEnable());
-        String previousCron = rule.getCronExpression();
-        java.time.LocalDate previousStartDate = rule.getStartDate();
-        rule.loadModifyCommand(modifyCommand);
-        rule.validateDateRange();
-        rule.checkCronValid();
-        if (Boolean.TRUE.equals(rule.getEnable())) {
-            rule.ensureCanBeEnabled();
-        }
-        boolean scheduleChanged = !Objects.equals(previousCron, rule.getCronExpression())
-                || !Objects.equals(previousStartDate, rule.getStartDate());
-        // 置空运行态字段防覆盖；当规则从“停用 -> 启用”切换，或在启用态下修改了 Cron 周期 / 开始日期时，
-        // 必须同步将 lastRecoveryCheck 推进至当前时刻，防止下次服务重启按新 Cron 回放历史区间造成误补账扣款
-        rule.setExecutedCount(null);
-        rule.setLastExecutedTime(null);
-        rule.setNextExecutionTime(null);
-        rule.setLastRecoveryCheck(Boolean.TRUE.equals(rule.getEnable()) && (!wasEnabled || scheduleChanged)
-                ? LocalDateTime.now() : null);
-        rule.updateById();
-        if (Objects.isNull(rule.getStartDate())
-                || Objects.isNull(rule.getEndDate())
-                || Objects.isNull(rule.getMaxExecutions())
-                || Objects.isNull(rule.getRecoveryStrategy())
-                || Objects.isNull(rule.getMaxRecoveryCount())
-                || Objects.isNull(rule.getRemark())) {
-            fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
-                    .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
-                    .set(Objects.isNull(rule.getStartDate()), FortuneRecurringBillRuleEntity::getStartDate, null)
-                    .set(Objects.isNull(rule.getEndDate()), FortuneRecurringBillRuleEntity::getEndDate, null)
-                    .set(Objects.isNull(rule.getMaxExecutions()), FortuneRecurringBillRuleEntity::getMaxExecutions, null)
-                    .set(Objects.isNull(rule.getRecoveryStrategy()), FortuneRecurringBillRuleEntity::getRecoveryStrategy, null)
-                    .set(Objects.isNull(rule.getMaxRecoveryCount()), FortuneRecurringBillRuleEntity::getMaxRecoveryCount, null)
-                    .set(Objects.isNull(rule.getRemark()), FortuneRecurringBillRuleEntity::getRemark, ""));
-        }
-        if (Boolean.TRUE.equals(rule.getEnable())) {
-            scheduleService.scheduleJob(rule);
+    /**
+     * 事务外预解析 groupId，进入写事务首条 SQL 先获取分组排他行锁，
+     * 消除 MySQL REPEATABLE READ 下与删除账户/分类（FortuneRecurringBillReferenceGuard）、百条配额上限及定时执行器的并发竞态
+     */
+    private void executeWithGroupLock(Long preGroupId, Runnable action) {
+        Runnable lockedAction = () -> {
+            if (financeOrderScopeLock != null && preGroupId != null) {
+                financeOrderScopeLock.lockGroup(preGroupId);
+            }
+            action.run();
+        };
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> lockedAction.run());
         } else {
-            scheduleService.deleteJob(rule.getRuleId());
+            lockedAction.run();
         }
-        log.info("[周期记账] 修改周期规则成功, bookId={}, ruleId={}, ruleName={}, cron={}, enable={}",
-                rule.getBookId(), rule.getRuleId(), rule.getRuleName(), rule.getCronExpression(), rule.getEnable());
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    public void addNewRule(FortuneRecurringBillRuleAddCommand addCommand) {
+        Long preGroupId = resolveGroupIdOrNull(addCommand.getBookId());
+        executeWithGroupLock(preGroupId, () -> {
+            validateBillRequest(addCommand.getBookId(), addCommand.getBillRequest(), preGroupId);
+            long existingCount = fortuneRecurringBillRuleRepo.count(
+                    new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
+                            .eq(FortuneRecurringBillRuleEntity::getBookId, addCommand.getBookId())
+            );
+            if (existingCount >= MAX_RULES_PER_BOOK) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                        "单个账本最多允许创建 " + MAX_RULES_PER_BOOK + " 条周期记账规则");
+            }
+            FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.create();
+            rule.loadAddCommand(addCommand);
+            rule.validateDateRange();
+            rule.checkCronValid();
+            if (Boolean.TRUE.equals(rule.getEnable())) {
+                rule.ensureCanBeEnabled();
+                rule.setLastRecoveryCheck(LocalDateTime.now());
+            }
+            rule.insert();
+            if (Boolean.TRUE.equals(rule.getEnable())) {
+                scheduleService.scheduleJob(rule);
+            }
+            log.info("[周期记账] 新增周期规则成功, bookId={}, ruleId={}, ruleName={}, cron={}, enable={}",
+                    rule.getBookId(), rule.getRuleId(), rule.getRuleName(), rule.getCronExpression(), rule.getEnable());
+        });
+    }
+
+    public void modifyRule(FortuneRecurringBillRuleModifyCommand modifyCommand) {
+        Long preGroupId = resolveGroupIdOrNull(modifyCommand.getBookId());
+        executeWithGroupLock(preGroupId, () -> {
+            validateBillRequest(modifyCommand.getBookId(), modifyCommand.getBillRequest(), preGroupId);
+            FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(modifyCommand.getRuleId());
+            rule.checkBookId(modifyCommand.getBookId());
+            boolean wasEnabled = Boolean.TRUE.equals(rule.getEnable());
+            String previousCron = rule.getCronExpression();
+            java.time.LocalDate previousStartDate = rule.getStartDate();
+            rule.loadModifyCommand(modifyCommand);
+            rule.validateDateRange();
+            rule.checkCronValid();
+            if (Boolean.TRUE.equals(rule.getEnable())) {
+                rule.ensureCanBeEnabled();
+            }
+            boolean scheduleChanged = !Objects.equals(previousCron, rule.getCronExpression())
+                    || !Objects.equals(previousStartDate, rule.getStartDate());
+            // 置空运行态字段防覆盖；当规则从“停用 -> 启用”切换，或在启用态下修改了 Cron 周期 / 开始日期时，
+            // 必须同步将 lastRecoveryCheck 推进至当前时刻，防止下次服务重启按新 Cron 回放历史区间造成误补账扣款
+            rule.setExecutedCount(null);
+            rule.setLastExecutedTime(null);
+            rule.setNextExecutionTime(null);
+            rule.setLastRecoveryCheck(Boolean.TRUE.equals(rule.getEnable()) && (!wasEnabled || scheduleChanged)
+                    ? LocalDateTime.now() : null);
+            rule.updateById();
+            if (Objects.isNull(rule.getStartDate())
+                    || Objects.isNull(rule.getEndDate())
+                    || Objects.isNull(rule.getMaxExecutions())
+                    || Objects.isNull(rule.getRecoveryStrategy())
+                    || Objects.isNull(rule.getMaxRecoveryCount())
+                    || Objects.isNull(rule.getRemark())) {
+                fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                        .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
+                        .set(Objects.isNull(rule.getStartDate()), FortuneRecurringBillRuleEntity::getStartDate, null)
+                        .set(Objects.isNull(rule.getEndDate()), FortuneRecurringBillRuleEntity::getEndDate, null)
+                        .set(Objects.isNull(rule.getMaxExecutions()), FortuneRecurringBillRuleEntity::getMaxExecutions, null)
+                        .set(Objects.isNull(rule.getRecoveryStrategy()), FortuneRecurringBillRuleEntity::getRecoveryStrategy, null)
+                        .set(Objects.isNull(rule.getMaxRecoveryCount()), FortuneRecurringBillRuleEntity::getMaxRecoveryCount, null)
+                        .set(Objects.isNull(rule.getRemark()), FortuneRecurringBillRuleEntity::getRemark, ""));
+            }
+            if (Boolean.TRUE.equals(rule.getEnable())) {
+                scheduleService.scheduleJob(rule);
+            } else {
+                scheduleService.deleteJob(rule.getRuleId());
+            }
+            log.info("[周期记账] 修改周期规则成功, bookId={}, ruleId={}, ruleName={}, cron={}, enable={}",
+                    rule.getBookId(), rule.getRuleId(), rule.getRuleName(), rule.getCronExpression(), rule.getEnable());
+        });
+    }
+
     public void removeRule(Long bookId, Long ruleId) {
-        FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
-        rule.checkBookId(bookId);
-        rule.deleteById();
-        scheduleService.deleteJob(ruleId);
-        log.info("[周期记账] 删除周期规则成功, bookId={}, ruleId={}", bookId, ruleId);
+        Long preGroupId = resolveGroupIdOrNull(bookId);
+        executeWithGroupLock(preGroupId, () -> {
+            FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
+            rule.checkBookId(bookId);
+            rule.deleteById();
+            scheduleService.deleteJob(ruleId);
+            log.info("[周期记账] 删除周期规则成功, bookId={}, ruleId={}", bookId, ruleId);
+        });
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void enableRule(Long bookId, Long ruleId) {
-        FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
-        rule.checkBookId(bookId);
-        fortuneBookFactory.loadById(bookId).checkUsable();
-        rule.ensureCanBeEnabled();
-        boolean wasEnabled = Boolean.TRUE.equals(rule.getEnable());
-        LocalDateTime now = LocalDateTime.now();
-        rule.setEnable(Boolean.TRUE);
-        if (!wasEnabled) {
-            rule.setLastRecoveryCheck(now);
-        }
-        // 从停用状态重新启用时同步推进 lastRecoveryCheck，避免后续服务重启把停用期周期追溯补生账单
-        fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
-                .eq(FortuneRecurringBillRuleEntity::getRuleId, ruleId)
-                .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE)
-                .set(!wasEnabled, FortuneRecurringBillRuleEntity::getLastRecoveryCheck, now));
-        scheduleService.scheduleJob(rule);
-        log.info("[周期记账] 启用周期规则成功, bookId={}, ruleId={}, wasEnabled={}", bookId, ruleId, wasEnabled);
+        Long preGroupId = resolveGroupIdOrNull(bookId);
+        executeWithGroupLock(preGroupId, () -> {
+            FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
+            rule.checkBookId(bookId);
+            FortuneBookModel bookModel = fortuneBookFactory.loadById(bookId);
+            if (preGroupId != null) {
+                bookModel.checkGroupId(preGroupId);
+            }
+            bookModel.checkUsable();
+            rule.ensureCanBeEnabled();
+            boolean wasEnabled = Boolean.TRUE.equals(rule.getEnable());
+            LocalDateTime now = LocalDateTime.now();
+            rule.setEnable(Boolean.TRUE);
+            if (!wasEnabled) {
+                rule.setLastRecoveryCheck(now);
+            }
+            // 从停用状态重新启用时同步推进 lastRecoveryCheck，避免后续服务重启把停用期周期追溯补生账单
+            fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                    .eq(FortuneRecurringBillRuleEntity::getRuleId, ruleId)
+                    .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE)
+                    .set(!wasEnabled, FortuneRecurringBillRuleEntity::getLastRecoveryCheck, now));
+            scheduleService.scheduleJob(rule);
+            log.info("[周期记账] 启用周期规则成功, bookId={}, ruleId={}, wasEnabled={}", bookId, ruleId, wasEnabled);
+        });
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void disableRule(Long bookId, Long ruleId) {
-        FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
-        rule.checkBookId(bookId);
-        rule.setEnable(Boolean.FALSE);
+        Long preGroupId = resolveGroupIdOrNull(bookId);
+        executeWithGroupLock(preGroupId, () -> {
+            FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
+            rule.checkBookId(bookId);
+            rule.setEnable(Boolean.FALSE);
+            fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                    .eq(FortuneRecurringBillRuleEntity::getRuleId, ruleId)
+                    .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.FALSE));
+            scheduleService.deleteJob(ruleId);
+            log.info("[周期记账] 停用周期规则成功, bookId={}, ruleId={}", bookId, ruleId);
+        });
+    }
+
+    /**
+     * 当所属分组或账本从停用/回收站状态重新恢复可用时，同步将下属已启用周期规则的补偿水位线推进至当前时刻，
+     * 防止后续服务重启把分组/账本停用窗口期内的历史账期一次性追溯扣款。
+     */
+    public void advanceRecoveryBaselineByBookIds(List<Long> bookIds) {
+        if (CollectionUtils.isEmpty(bookIds)) {
+            return;
+        }
         fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
-                .eq(FortuneRecurringBillRuleEntity::getRuleId, ruleId)
-                .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.FALSE));
-        scheduleService.deleteJob(ruleId);
-        log.info("[周期记账] 停用周期规则成功, bookId={}, ruleId={}", bookId, ruleId);
+                .in(FortuneRecurringBillRuleEntity::getBookId, bookIds)
+                .eq(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE)
+                .set(FortuneRecurringBillRuleEntity::getLastRecoveryCheck, LocalDateTime.now()));
     }
 
     /**
@@ -270,13 +329,16 @@ public class FortuneRecurringBillService {
         fortuneRecurringBillRuleRepo.removeBatchByIds(ruleIds);
     }
 
-    private void validateBillRequest(Long ruleBookId, FortuneBillAddCommand billRequest) {
+    private void validateBillRequest(Long ruleBookId, FortuneBillAddCommand billRequest, Long expectedGroupId) {
         if (Objects.isNull(billRequest)) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "周期记账账单请求参数不能为空");
         }
         validateBillRequestBookId(ruleBookId, billRequest);
 
         FortuneBookModel bookModel = fortuneBookFactory.loadById(ruleBookId);
+        if (expectedGroupId != null) {
+            bookModel.checkGroupId(expectedGroupId);
+        }
         bookModel.checkUsable();
 
         extraCategoryValidator.validate(billRequest);

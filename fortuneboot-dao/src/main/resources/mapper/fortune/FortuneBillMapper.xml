@@ -38,7 +38,7 @@
                 AND trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
             </when>
             <when test="billTrendsQuery.timeGranularity == 2">
-                AND trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 30 DAY)
+                AND trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 29 DAY)
                 AND trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
             </when>
             <when test="billTrendsQuery.timeGranularity == 3">
@@ -82,7 +82,7 @@
                 AND trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
             </when>
             <when test="billTrendsQuery.timeGranularity == 2">
-                AND trade_time >= date(#{billTrendsQuery.timePoint}, '-30 day')
+                AND trade_time >= date(#{billTrendsQuery.timePoint}, '-29 day')
                 AND trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
             </when>
             <when test="billTrendsQuery.timeGranularity == 3">

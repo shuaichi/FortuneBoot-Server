@@ -1,19 +1,19 @@
 package com.fortuneboot.service.fortune.recurringBill;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.customize.recurringBillLog.RecurringBillLog;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
+import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
 import com.fortuneboot.factory.fortune.factory.FortuneRecurringBillRuleFactory;
+import com.fortuneboot.factory.fortune.model.FortuneBookModel;
 import com.fortuneboot.factory.fortune.model.FortuneRecurringBillRuleModel;
 import com.fortuneboot.repository.fortune.FortuneRecurringBillRuleRepo;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
-import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
 import com.fortuneboot.service.fortune.FortuneBillService;
-import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Objects;
@@ -64,7 +64,7 @@ public class FortuneRecurringBillExecutor {
         if (ruleId == null || executionTime == null) {
             return null;
         }
-        // 事务外快速预检：避免在 startDate 之前每次定时触发都开启写事务或抛异常写入虚假 FAILURE 执行日志
+        // 事务外快速预检：避免在 startDate 之前或账本/分组停用期间每次定时触发都开启写事务并刷入虚假 FAILURE 执行日志
         FortuneRecurringBillRuleEntity preCheck = fortuneRecurringBillRuleRepo.getById(ruleId);
         if (preCheck == null || !Boolean.TRUE.equals(preCheck.getEnable())) {
             return null;
@@ -73,34 +73,51 @@ public class FortuneRecurringBillExecutor {
             log.info("规则尚未到开始日期({})，跳过本次调度触发，规则ID: {}", preCheck.getStartDate(), ruleId);
             return null;
         }
-        Long preGroupId = (fortuneBookFactory != null && preCheck.getBookId() != null)
-                ? fortuneBookFactory.loadById(preCheck.getBookId()).getGroupId()
-                : null;
-        if (transactionTemplate != null) {
-            return transactionTemplate.execute(status -> executeInTransaction(ruleId, executionTime, preGroupId));
+        Long preGroupId = null;
+        if (fortuneBookFactory != null && preCheck.getBookId() != null) {
+            FortuneBookModel preBook = fortuneBookFactory.loadById(preCheck.getBookId());
+            try {
+                preBook.checkUsable();
+            } catch (ApiException disabledEx) {
+                log.info("规则所属账本或分组当前处于停用/回收站状态，静默跳过本次调度触发，规则ID: {}, bookId: {}",
+                        ruleId, preCheck.getBookId());
+                return null;
+            }
+            preGroupId = preBook.getGroupId();
         }
-        return executeInTransaction(ruleId, executionTime, preGroupId);
+        Long resolvedGroupId = preGroupId;
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> executeInTransaction(ruleId, executionTime, resolvedGroupId));
+        }
+        return executeInTransaction(ruleId, executionTime, resolvedGroupId);
     }
 
     private Long executeInTransaction(Long ruleId, LocalDateTime executionTime, Long preGroupId) {
         if (financeOrderScopeLock != null && preGroupId != null) {
             financeOrderScopeLock.lockGroup(preGroupId);
         }
-        // 先原子占槽（按 executionTime 去重并锁定规则行），再开启 MVCC ReadView 读取最新规则
+        // 在持有 groupLock 后读取占槽前的原 lastExecutedTime，供日期/参数边界拦截回退时完整还原占槽现场
+        FortuneRecurringBillRuleEntity beforeSlot = fortuneRecurringBillRuleRepo.getById(ruleId);
+        if (beforeSlot == null || !Boolean.TRUE.equals(beforeSlot.getEnable())) {
+            return null;
+        }
+        LocalDateTime previousLastExecutedTime = beforeSlot.getLastExecutedTime();
+
+        // 原子占槽（按 executionTime 去重并锁定规则行），随后读取最新规则
         if (!fortuneRecurringBillRuleRepo.tryAcquireExecutionSlot(ruleId, executionTime)) {
             log.warn("规则未能获取执行名额（可能已禁用、已执行过该时间点或达到最大次数），规则ID: {}", ruleId);
             return null;
         }
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(ruleId);
 
-        // 检查执行条件（注意 executedCount 已被当前事务 +1，这里校验日期边界）
+        // 检查执行条件（回退时必须同步还原 executed_count 与 last_executed_time，防止虚假执行时间永久吃掉后续调期补偿周期）
         if (rule.checkOverEndDate(executionTime.toLocalDate())) {
             log.info("规则已超过结束日期，停止执行，规则ID: {}", rule.getRuleId());
-            // 回退本次占槽计数并持久化停用状态，避免抛出异常导致 enable=false 回滚而 Quartz 任务已被删除
             long rollbackCount = Math.max(0L, Objects.requireNonNullElse(rule.getExecutedCount(), 1L) - 1L);
             fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
                     .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
                     .set(FortuneRecurringBillRuleEntity::getExecutedCount, rollbackCount)
+                    .set(FortuneRecurringBillRuleEntity::getLastExecutedTime, previousLastExecutedTime)
                     .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.FALSE));
             scheduleService.deleteJob(rule.getRuleId());
             return null;
@@ -110,7 +127,8 @@ public class FortuneRecurringBillExecutor {
             long rollbackCount = Math.max(0L, Objects.requireNonNullElse(rule.getExecutedCount(), 1L) - 1L);
             fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
                     .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
-                    .set(FortuneRecurringBillRuleEntity::getExecutedCount, rollbackCount));
+                    .set(FortuneRecurringBillRuleEntity::getExecutedCount, rollbackCount)
+                    .set(FortuneRecurringBillRuleEntity::getLastExecutedTime, previousLastExecutedTime));
             return null;
         }
 
@@ -123,6 +141,7 @@ public class FortuneRecurringBillExecutor {
             fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
                     .eq(FortuneRecurringBillRuleEntity::getRuleId, rule.getRuleId())
                     .set(FortuneRecurringBillRuleEntity::getExecutedCount, rollbackCount)
+                    .set(FortuneRecurringBillRuleEntity::getLastExecutedTime, previousLastExecutedTime)
                     .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.FALSE));
             scheduleService.deleteJob(rule.getRuleId());
             return null;

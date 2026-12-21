@@ -142,9 +142,14 @@ public class FortuneAccountService {
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(modifyCommand.getAccountId());
         fortuneAccountModel.checkGroupId(modifyCommand.getGroupId());
         if (StringUtils.isNotBlank(modifyCommand.getCurrencyCode())
-                && !StringUtils.equalsIgnoreCase(fortuneAccountModel.getCurrencyCode(), modifyCommand.getCurrencyCode())
-                && Boolean.TRUE.equals(fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(modifyCommand.getAccountId()))) {
-            throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, fortuneAccountModel.getAccountName());
+                && !StringUtils.equalsIgnoreCase(fortuneAccountModel.getCurrencyCode(), modifyCommand.getCurrencyCode())) {
+            if (Boolean.TRUE.equals(fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(modifyCommand.getAccountId()))) {
+                throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, fortuneAccountModel.getAccountName());
+            }
+            if (Objects.nonNull(recurringBillReferenceGuard)) {
+                recurringBillReferenceGuard.ensureAccountNotReferenced(
+                        modifyCommand.getGroupId(), modifyCommand.getAccountId(), fortuneAccountModel.getAccountName());
+            }
         }
         fortuneAccountModel.loadModifyCommand(modifyCommand);
         fortuneAccountModel.checkAccountType();

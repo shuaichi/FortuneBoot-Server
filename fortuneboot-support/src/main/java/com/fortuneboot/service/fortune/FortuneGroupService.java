@@ -194,15 +194,21 @@ public class FortuneGroupService {
             }
             fortuneGroupModel.setDefaultBookId(groupModifyCommand.getDefaultBookId());
         }
+        boolean reEnabled = false;
         if (Objects.nonNull(groupModifyCommand.getEnable())
                 && !Objects.equals(groupModifyCommand.getEnable(), fortuneGroupModel.getEnable())) {
             if (Boolean.FALSE.equals(groupModifyCommand.getEnable())) {
                 this.checkDefault(groupModifyCommand.getGroupId());
+            } else {
+                reEnabled = true;
             }
             fortuneGroupModel.setEnable(groupModifyCommand.getEnable());
         }
         fortuneGroupModel.loadModifyCommand(groupModifyCommand);
         fortuneGroupModel.updateById();
+        if (reEnabled) {
+            fortuneBookService.advanceRecurringRecoveryBaselineByGroupId(fortuneGroupModel.getGroupId());
+        }
         if (Objects.isNull(fortuneGroupModel.getRemark())) {
             fortuneGroupRepo.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<FortuneGroupEntity>()
                     .eq(FortuneGroupEntity::getGroupId, fortuneGroupModel.getGroupId())
@@ -401,10 +407,16 @@ public class FortuneGroupService {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void enable(Long groupId) {
+        financeOrderReferenceGuard.lockGroupScope(groupId);
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupId);
+        boolean wasDisabled = !Boolean.TRUE.equals(fortuneGroupModel.getEnable());
         fortuneGroupModel.setEnable(Boolean.TRUE);
         fortuneGroupModel.updateById();
+        if (wasDisabled) {
+            fortuneBookService.advanceRecurringRecoveryBaselineByGroupId(groupId);
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)

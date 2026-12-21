@@ -82,9 +82,16 @@ public class FinanceOrderReconciliationScanner {
                 .flatMap(bill -> Stream.of(bill.getAccountId(), bill.getToAccountId()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        Map<Long, FortuneAccountEntity> accountMap = accountIds.isEmpty() ? Map.of()
-                : accountRepo.listByIds(accountIds).stream()
-                .collect(Collectors.toMap(FortuneAccountEntity::getAccountId, account -> account));
+        Map<Long, FortuneAccountEntity> accountMap = new java.util.LinkedHashMap<>();
+        if (!accountIds.isEmpty()) {
+            List<Long> accountIdList = new ArrayList<>(accountIds);
+            for (int start = 0; start < accountIdList.size(); start += 500) {
+                List<Long> chunk = accountIdList.subList(start, Math.min(start + 500, accountIdList.size()));
+                for (FortuneAccountEntity account : accountRepo.listByIds(chunk)) {
+                    accountMap.put(account.getAccountId(), account);
+                }
+            }
+        }
 
         List<FinanceOrderReconciliationOrderScan> orderScans = new ArrayList<>();
         for (FortuneFinanceOrderEntity order : orders) {

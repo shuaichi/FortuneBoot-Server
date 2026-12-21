@@ -48,7 +48,8 @@ public class FortuneUserGroupRelationRepoImpl extends ServiceImpl<FortuneUserGro
     @Override
     public List<FortuneUserGroupRelationEntity> getByUserId(Long userId) {
         LambdaQueryWrapper<FortuneUserGroupRelationEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneUserGroupRelationEntity.class);
-        queryWrapper.eq(FortuneUserGroupRelationEntity::getUserId, userId);
+        queryWrapper.eq(FortuneUserGroupRelationEntity::getUserId, userId)
+                .orderByAsc(FortuneUserGroupRelationEntity::getGroupId);
         return this.list(queryWrapper);
     }
 

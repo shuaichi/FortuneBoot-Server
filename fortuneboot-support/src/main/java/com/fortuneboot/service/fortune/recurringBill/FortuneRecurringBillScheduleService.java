@@ -2,12 +2,16 @@ package com.fortuneboot.service.fortune.recurringBill;
 
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
 import com.fortuneboot.factory.fortune.model.FortuneRecurringBillRuleModel;
 import com.fortuneboot.job.FortuneRecurringBillJob;
+import com.fortuneboot.repository.fortune.FortuneRecurringBillRuleRepo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.quartz.*;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.text.ParseException;
 import java.time.LocalDate;
@@ -15,12 +19,13 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Date;
 import java.util.Objects;
+import java.util.stream.IntStream;
 
 /**
- * 定时任务调度管理服务
+ * 周期记账调度服务
  *
  * @author zhangchi118
- * @date 2025/7/10 14:45
+ * @date 2025/7/10 15:20
  **/
 @Slf4j
 @Service
@@ -29,28 +34,82 @@ public class FortuneRecurringBillScheduleService {
 
     private static final String GROUP_NAME = "RecurringBillGroup";
     private static final String JOB_NAME_PREFIX = "RecurringBill_";
+    private static final int LOCK_STRIPES = 256;
 
     private final Scheduler scheduler;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private FortuneRecurringBillRuleRepo ruleRepo;
+
+    private final Object[] ruleScheduleLocks = IntStream.range(0, LOCK_STRIPES)
+            .mapToObj(i -> new Object())
+            .toArray();
+
+    private Object lockForRule(Long ruleId) {
+        return ruleScheduleLocks[Math.floorMod(Objects.hashCode(ruleId), LOCK_STRIPES)];
+    }
+
     /**
-     * 创建或更新定时任务（若处于活跃数据库事务中，延迟至 afterCommit 执行，防止 DB 回滚导致内存 RAMJobStore 脑裂）
+     * 创建或更新定时任务（若处于活跃数据库事务中，延迟至 afterCommit 按 ruleId 加锁并重读 DB 最新状态同步，防止并发提交乱序导致内存 RAMJobStore 脑裂）
      */
     public void scheduleJob(FortuneRecurringBillRuleModel rule) {
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            try {
-                                doScheduleJob(rule);
-                            } catch (Exception ex) {
-                                log.error("[周期记账] 事务提交后同步注册 Quartz 任务失败，规则ID: {}", rule.getRuleId(), ex);
-                            }
-                        }
-                    });
+        if (rule == null || rule.getRuleId() == null) {
             return;
         }
-        doScheduleJob(rule);
+        Long ruleId = rule.getRuleId();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new PostCommitScheduleSync(this, ruleId, rule, true));
+            return;
+        }
+        synchronized (lockForRule(ruleId)) {
+            doScheduleJob(rule);
+        }
+    }
+
+    private void syncFromDbAfterCommit(Long ruleId, FortuneRecurringBillRuleModel fallbackRule, boolean fallbackSchedule) {
+        synchronized (lockForRule(ruleId)) {
+            try {
+                if (ruleRepo != null) {
+                    FortuneRecurringBillRuleEntity latest = ruleRepo.getById(ruleId);
+                    if (latest == null || Boolean.TRUE.equals(latest.getDeleted()) || !Boolean.TRUE.equals(latest.getEnable())) {
+                        doDeleteJob(ruleId);
+                    } else {
+                        doScheduleJob(new FortuneRecurringBillRuleModel(latest, ruleRepo));
+                    }
+                    return;
+                }
+                if (fallbackSchedule && fallbackRule != null) {
+                    doScheduleJob(fallbackRule);
+                } else {
+                    doDeleteJob(ruleId);
+                }
+            } catch (Exception ex) {
+                log.error("[周期记账] 事务提交后同步 Quartz 任务状态失败，规则ID: {}", ruleId, ex);
+            }
+        }
+    }
+
+    private static final class PostCommitScheduleSync implements TransactionSynchronization {
+        private final FortuneRecurringBillScheduleService target;
+        private final Long ruleId;
+        private final FortuneRecurringBillRuleModel fallbackRule;
+        private final boolean fallbackSchedule;
+
+        private PostCommitScheduleSync(FortuneRecurringBillScheduleService target,
+                                       Long ruleId,
+                                       FortuneRecurringBillRuleModel fallbackRule,
+                                       boolean fallbackSchedule) {
+            this.target = target;
+            this.ruleId = ruleId;
+            this.fallbackRule = fallbackRule;
+            this.fallbackSchedule = fallbackSchedule;
+        }
+
+        @Override
+        public void afterCommit() {
+            target.syncFromDbAfterCommit(ruleId, fallbackRule, fallbackSchedule);
+        }
     }
 
     private void doScheduleJob(FortuneRecurringBillRuleModel rule) {
@@ -86,24 +145,20 @@ public class FortuneRecurringBillScheduleService {
     }
 
     /**
-     * 删除定时任务（若处于活跃数据库事务中，延迟至 afterCommit 执行，防止 DB 回滚导致内存 RAMJobStore 脑裂）
+     * 删除定时任务（若处于活跃数据库事务中，延迟至 afterCommit 按 ruleId 加锁并重读 DB 最新状态同步，防止并发提交乱序导致内存 RAMJobStore 脑裂）
      */
     public void deleteJob(Long ruleId) {
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override
-                        public void afterCommit() {
-                            try {
-                                doDeleteJob(ruleId);
-                            } catch (Exception ex) {
-                                log.error("[周期记账] 事务提交后同步移除 Quartz 任务失败，规则ID: {}", ruleId, ex);
-                            }
-                        }
-                    });
+        if (ruleId == null) {
             return;
         }
-        doDeleteJob(ruleId);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(
+                    new PostCommitScheduleSync(this, ruleId, null, false));
+            return;
+        }
+        synchronized (lockForRule(ruleId)) {
+            doDeleteJob(ruleId);
+        }
     }
 
     private void doDeleteJob(Long ruleId) {
