@@ -111,8 +111,9 @@ public class LoginService {
             ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, e.getMessage()));
             throw new ApiException(e, ErrorCode.Business.LOGIN_ERROR, e.getMessage());
         } catch (Exception e) {
-            ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, e.getMessage()));
-            throw new ApiException(e, Business.LOGIN_ERROR, e.getMessage());
+            log.warn("[认证服务] 登录凭据解密或认证处理异常, username={}", loginCommand.getUsername(), e);
+            ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, "登录凭据解析失败"));
+            throw new ApiException(e, Business.LOGIN_ERROR, "登录凭据无效或解析失败");
         }
         if (authentication == null || !(authentication.getPrincipal() instanceof SystemLoginUser loginUser)) {
             throw new ApiException(Business.LOGIN_ERROR, "认证主体无效");

@@ -102,14 +102,33 @@ public class FortuneRecurringBillRecoveryService {
                 }
             }
 
-            int maxCalculateLimit = 1000;
+            RecoveryStrategyEnum strategy = RecoveryStrategyEnum.getEnumByValue(rule.getRecoveryStrategy());
+            boolean slidingRecentWindow = Objects.equals(strategy, RecoveryStrategyEnum.RECENT_N_RECOVERY)
+                    && Objects.nonNull(rule.getMaxRecoveryCount())
+                    && rule.getMaxRecoveryCount() > 0;
+            int fullRecoveryCap = 1000;
+            long remainingLimit = Long.MAX_VALUE;
             if (rule.getMaxExecutions() != null && rule.getMaxExecutions() > 0) {
                 long executed = Objects.requireNonNullElse(rule.getExecutedCount(), 0L);
-                long remaining = Math.max(0L, rule.getMaxExecutions() - executed);
-                maxCalculateLimit = (int) Math.min(maxCalculateLimit, remaining);
+                remainingLimit = Math.max(0L, rule.getMaxExecutions() - executed);
+                fullRecoveryCap = (int) Math.min(fullRecoveryCap, remainingLimit);
             }
+            int recentWindowCap = slidingRecentWindow
+                    ? (int) Math.min(1000L, Math.min(rule.getMaxRecoveryCount(), remainingLimit))
+                    : 0;
+            if (slidingRecentWindow && recentWindowCap <= 0) {
+                return Collections.emptyList();
+            }
+            java.util.ArrayDeque<LocalDateTime> recentWindow = slidingRecentWindow
+                    ? new java.util.ArrayDeque<>(recentWindowCap)
+                    : null;
+            int maxIterations = slidingRecentWindow ? 100_000 : fullRecoveryCap;
+            int iterations = 0;
             LocalDateTime current = effectiveFrom;
-            while (current.isBefore(effectiveTo) && missed.size() < maxCalculateLimit) {
+            while (current.isBefore(effectiveTo) && iterations < maxIterations) {
+                if (!slidingRecentWindow && missed.size() >= fullRecoveryCap) {
+                    break;
+                }
                 Date nextTime = cronExpr.getNextValidTimeAfter(Date.from(current.atZone(ZoneId.systemDefault()).toInstant()));
                 if (Objects.isNull(nextTime)) {
                     break;
@@ -123,10 +142,21 @@ public class FortuneRecurringBillRecoveryService {
 
                 // 检查是否在有效期内
                 if (isInValidPeriod(rule, nextExecution)) {
-                    missed.add(nextExecution);
+                    if (slidingRecentWindow) {
+                        if (recentWindow.size() >= recentWindowCap) {
+                            recentWindow.pollFirst();
+                        }
+                        recentWindow.addLast(nextExecution);
+                    } else {
+                        missed.add(nextExecution);
+                    }
                 }
 
                 current = nextExecution;
+                iterations++;
+            }
+            if (slidingRecentWindow) {
+                return new ArrayList<>(recentWindow);
             }
         } catch (ParseException e) {
             log.error("解析Cron表达式失败: {}", rule.getCronExpression(), e);

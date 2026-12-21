@@ -100,12 +100,18 @@ public class FortuneGroupRest {
     @GetMapping("/getCurrencyTemplate")
     public ResponseDTO<List<SelectOptionsVo>> getCurrencyTemplate() {
         List<CurrencyTemplateBo> currencyTemplateBoList = applicationScopeBo.getCurrencyTemplateBoList();
-        List<SelectOptionsVo> result = currencyTemplateBoList.stream().map(item -> {
-            SelectOptionsVo selectOptionsVo = new SelectOptionsVo();
-            selectOptionsVo.setValue(item.getCurrencyId());
-            selectOptionsVo.setLabel(item.getCurrencyName());
-            return selectOptionsVo;
-        }).toList();
+        if (currencyTemplateBoList == null) {
+            return ResponseDTO.ok(List.of());
+        }
+        List<SelectOptionsVo> result = currencyTemplateBoList.stream()
+                .filter(Objects::nonNull)
+                .filter(item -> item.getRate() != null && item.getRate().compareTo(java.math.BigDecimal.ZERO) > 0)
+                .map(item -> {
+                    SelectOptionsVo selectOptionsVo = new SelectOptionsVo();
+                    selectOptionsVo.setValue(item.getCurrencyId());
+                    selectOptionsVo.setLabel(item.getCurrencyName());
+                    return selectOptionsVo;
+                }).toList();
         return ResponseDTO.ok(result);
     }
 

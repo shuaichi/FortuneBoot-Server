@@ -162,6 +162,10 @@ public class FortuneBillImportExcelExporter {
         if (CollectionUtils.isEmpty(list)) {
             return null;
         }
-        return list.stream().map(nameGetter).filter(StringUtils::isNotBlank).collect(Collectors.joining(ITEM_SEPARATOR));
+        return list.stream()
+                .filter(Objects::nonNull)
+                .map(nameGetter)
+                .filter(StringUtils::isNotBlank)
+                .collect(Collectors.joining(ITEM_SEPARATOR));
     }
 }

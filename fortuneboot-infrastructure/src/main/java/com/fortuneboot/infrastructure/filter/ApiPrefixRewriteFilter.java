@@ -58,14 +58,14 @@ public class ApiPrefixRewriteFilter implements Filter {
 
             // 禁止在 Spring Security 之前直接 forward 到 /druid，避免绕过安全过滤器链
 
-            chain.doFilter(new RewrittenRequest(httpRequest, contextPath + newPath), response);
+            chain.doFilter(new RewrittenRequest(httpRequest, contextPath + newPath, newPath), response);
             return;
         }
 
         // 精确匹配 apiPrefix 本身（不带尾部斜杠）
         if (path.equals(apiPrefix)) {
             log.debug("API prefix rewrite: {} -> /", path);
-            chain.doFilter(new RewrittenRequest(httpRequest, contextPath + "/"), response);
+            chain.doFilter(new RewrittenRequest(httpRequest, contextPath + "/", "/"), response);
             return;
         }
 
@@ -79,10 +79,12 @@ public class ApiPrefixRewriteFilter implements Filter {
     private static class RewrittenRequest extends HttpServletRequestWrapper {
 
         private final String newRequestURI;
+        private final String newServletPath;
 
-        public RewrittenRequest(HttpServletRequest request, String newRequestURI) {
+        public RewrittenRequest(HttpServletRequest request, String newRequestURI, String newServletPath) {
             super(request);
             this.newRequestURI = newRequestURI;
+            this.newServletPath = newServletPath;
         }
 
         @Override
@@ -102,7 +104,7 @@ public class ApiPrefixRewriteFilter implements Filter {
 
         @Override
         public String getServletPath() {
-            return newRequestURI;
+            return newServletPath;
         }
     }
 }

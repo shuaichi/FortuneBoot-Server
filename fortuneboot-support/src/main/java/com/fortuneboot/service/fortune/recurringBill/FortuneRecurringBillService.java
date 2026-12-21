@@ -124,18 +124,23 @@ public class FortuneRecurringBillService {
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(modifyCommand.getRuleId());
         rule.checkBookId(modifyCommand.getBookId());
         boolean wasEnabled = Boolean.TRUE.equals(rule.getEnable());
+        String previousCron = rule.getCronExpression();
+        java.time.LocalDate previousStartDate = rule.getStartDate();
         rule.loadModifyCommand(modifyCommand);
         rule.validateDateRange();
         rule.checkCronValid();
         if (Boolean.TRUE.equals(rule.getEnable())) {
             rule.ensureCanBeEnabled();
         }
-        // 置空运行态字段防覆盖；但当规则从“停用 -> 启用”切换时，必须将 lastRecoveryCheck 推进至当前启用时刻，
-        // 防止下次服务重启时 performRecovery 将主动停用窗口误判为宕机漏跑并追溯扣减账户余额
+        boolean scheduleChanged = !Objects.equals(previousCron, rule.getCronExpression())
+                || !Objects.equals(previousStartDate, rule.getStartDate());
+        // 置空运行态字段防覆盖；当规则从“停用 -> 启用”切换，或在启用态下修改了 Cron 周期 / 开始日期时，
+        // 必须同步将 lastRecoveryCheck 推进至当前时刻，防止下次服务重启按新 Cron 回放历史区间造成误补账扣款
         rule.setExecutedCount(null);
         rule.setLastExecutedTime(null);
         rule.setNextExecutionTime(null);
-        rule.setLastRecoveryCheck(!wasEnabled && Boolean.TRUE.equals(rule.getEnable()) ? LocalDateTime.now() : null);
+        rule.setLastRecoveryCheck(Boolean.TRUE.equals(rule.getEnable()) && (!wasEnabled || scheduleChanged)
+                ? LocalDateTime.now() : null);
         rule.updateById();
         if (Objects.isNull(rule.getStartDate())
                 || Objects.isNull(rule.getEndDate())

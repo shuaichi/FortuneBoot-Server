@@ -5,7 +5,7 @@
 	<modelVersion>4.0.0</modelVersion>
 
     <groupId>com.fortuneboot</groupId>
-    <artifactId>FortuneBoot-Server</artifactId>
+    <artifactId>fortuneboot-server</artifactId>
     <!--  放弃使用 revision字段 子module会安装失败-->
     <!--  https://stackoverflow.com/questions/52173260/how-to-resolve-parent-pom-dependency-issue-failed-to-read-artifact-descriptor -->
     <version>1.0.0</version>

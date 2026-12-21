@@ -86,7 +86,7 @@ jobs:
       - name: Read version from yaml
         id: get_version
         run: |
-          VERSION=$(grep "version:" fortuneboot-infrastructure/src/main/resources/application-basic.yml | awk '{print $2}')
+          VERSION=$(grep -E '^[[:space:]]+version:' fortuneboot-infrastructure/src/main/resources/application-basic.yml | head -n1 | awk '{print $2}')
           echo "VERSION=$VERSION" >> $GITHUB_ENV
           echo "Detected version: $VERSION"
 
@@ -108,7 +108,7 @@ jobs:
 
       # 上传具体的 .zip 文件到 Release 资产中
       - name: Create Release and Upload Assets
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
           name: Release v${{ env.VERSION }}
@@ -130,7 +130,7 @@ jobs:
       - name: Read version from yaml
         id: get_version
         run: |
-          VERSION=$(grep "version:" fortuneboot-infrastructure/src/main/resources/application-basic.yml | awk '{print $2}')
+          VERSION=$(grep -E '^[[:space:]]+version:' fortuneboot-infrastructure/src/main/resources/application-basic.yml | head -n1 | awk '{print $2}')
           # 提取次版本号，例如 1.4.5 -> 1.4
           MINOR_VERSION=$(echo "$VERSION" | cut -d. -f1,2)
           echo "VERSION=$VERSION" >> $GITHUB_ENV

@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <parent>
         <groupId>com.fortuneboot</groupId>
-        <artifactId>FortuneBoot-Server</artifactId>
+        <artifactId>fortuneboot-server</artifactId>
         <version>1.0.0</version>
     </parent>
     <artifactId>fortuneboot-dao</artifactId>

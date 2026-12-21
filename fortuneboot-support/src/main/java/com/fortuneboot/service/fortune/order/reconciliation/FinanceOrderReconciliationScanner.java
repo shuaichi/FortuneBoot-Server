@@ -57,7 +57,24 @@ public class FinanceOrderReconciliationScanner {
         FortuneBookEntity book = accessGuard.loadBook(bookId);
         // SQL 层直接下推过滤未删除单据与关联单据流水（deleted = 0 AND order_id IS NOT NULL），避免全量加载数万条普通日常账单导致内存暴涨
         List<FortuneFinanceOrderEntity> orders = orderRepo.listActiveByBookId(bookId);
-        List<FortuneBillEntity> bills = billRepo.listActiveOrderBillsByBookId(bookId);
+        List<FortuneBillEntity> sameBookBills = billRepo.listActiveOrderBillsByBookId(bookId);
+        List<Long> activeOrderIds = orders.stream()
+                .filter(order -> !Boolean.TRUE.equals(order.getDeleted()))
+                .map(FortuneFinanceOrderEntity::getOrderId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, FortuneBillEntity> mergedBills = new java.util.LinkedHashMap<>();
+        for (FortuneBillEntity bill : sameBookBills) {
+            mergedBills.put(bill.getBillId(), bill);
+        }
+        // 分批补充本账本单据可能被外账本流水引用的跨账本记录（消除 CROSS_BOOK 盲区且兼容 SQLite 绑定参数上限）
+        for (int start = 0; start < activeOrderIds.size(); start += 500) {
+            List<Long> chunk = activeOrderIds.subList(start, Math.min(start + 500, activeOrderIds.size()));
+            for (FortuneBillEntity bill : billRepo.listByOrderIds(chunk)) {
+                mergedBills.putIfAbsent(bill.getBillId(), bill);
+            }
+        }
+        List<FortuneBillEntity> bills = new ArrayList<>(mergedBills.values());
         Map<Long, List<FortuneBillEntity>> billsByOrder = bills.stream()
                 .filter(bill -> bill.getOrderId() != null)
                 .collect(Collectors.groupingBy(FortuneBillEntity::getOrderId, TreeMap::new, Collectors.toList()));
@@ -77,7 +94,7 @@ public class FinanceOrderReconciliationScanner {
             orderScans.add(scanOrder(book, order,
                     billsByOrder.getOrDefault(order.getOrderId(), List.of()), accountMap));
         }
-        return new FinanceOrderReconciliationScan(orderScans, orphanScans(bookId, bills, orders));
+        return new FinanceOrderReconciliationScan(orderScans, orphanScans(bookId, sameBookBills, orders));
     }
 
     private FinanceOrderReconciliationOrderScan scanOrder(FortuneBookEntity book,
@@ -231,13 +248,30 @@ public class FinanceOrderReconciliationScanner {
                 .filter(order -> !Boolean.TRUE.equals(order.getDeleted()))
                 .map(FortuneFinanceOrderEntity::getOrderId)
                 .collect(Collectors.toSet());
+        List<Long> unmatchedOrderIds = bills.stream()
+                .map(FortuneBillEntity::getOrderId)
+                .filter(Objects::nonNull)
+                .filter(orderId -> !existingOrderIds.contains(orderId))
+                .distinct()
+                .toList();
+        Set<Long> crossBookOrderIds = new java.util.HashSet<>();
+        for (int start = 0; start < unmatchedOrderIds.size(); start += 500) {
+            List<Long> chunk = unmatchedOrderIds.subList(start, Math.min(start + 500, unmatchedOrderIds.size()));
+            orderRepo.listByIds(chunk).stream()
+                    .filter(order -> !Boolean.TRUE.equals(order.getDeleted()))
+                    .filter(order -> !Objects.equals(order.getBookId(), bookId))
+                    .map(FortuneFinanceOrderEntity::getOrderId)
+                    .forEach(crossBookOrderIds::add);
+        }
         List<FinanceOrderReconciliationOrphanScan> result = new ArrayList<>();
         for (FortuneBillEntity bill : bills) {
             if (bill.getOrderId() == null || existingOrderIds.contains(bill.getOrderId())) {
                 continue;
             }
-            result.add(new FinanceOrderReconciliationOrphanScan(bill,
-                    Set.of(FinanceOrderReconciliationIssueEnum.ORPHAN_ORDER.name()), bookId));
+            String issueCode = crossBookOrderIds.contains(bill.getOrderId())
+                    ? FinanceOrderReconciliationIssueEnum.CROSS_BOOK.name()
+                    : FinanceOrderReconciliationIssueEnum.ORPHAN_ORDER.name();
+            result.add(new FinanceOrderReconciliationOrphanScan(bill, Set.of(issueCode), bookId));
         }
         return result;
     }

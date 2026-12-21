@@ -4,6 +4,8 @@ import cn.hutool.core.convert.Convert;
 import cn.hutool.core.util.StrUtil;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.ConfigKeyEnum;
+import com.fortuneboot.common.enums.common.StatusEnum;
+import com.fortuneboot.common.enums.common.UserSourceEnum;
 import com.fortuneboot.common.enums.fortune.RoleTypeEnum;
 import com.fortuneboot.common.enums.common.TrueFalseEnum;
 import com.fortuneboot.common.exception.ApiException;
@@ -83,6 +85,9 @@ public class UserApplicationService {
     private final FortuneGroupService fortuneGroupService;
 
     private final LoginService loginService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard financeOrderReferenceGuard;
 
     public PageDTO<UserDTO> getUserList(SearchUserQuery<SearchUserDO> query) {
         SystemLoginUser current = this.getCurrentLoginUserOrNull();
@@ -165,7 +170,15 @@ public class UserApplicationService {
         List<FortuneUserGroupRelationEntity> relations = fortuneUserGroupRelationRepo.getByUserId(userId);
 
         for (FortuneUserGroupRelationEntity relation : relations) {
+            // 先按分组获取排他行锁再重读最新成员列表，防止共享分组最后两名成员并发注销时产生无主幽灵分组及残留定时任务
+            if (financeOrderReferenceGuard != null && relation.getGroupId() != null) {
+                financeOrderReferenceGuard.lockGroupScope(relation.getGroupId());
+            }
             List<FortuneUserGroupRelationEntity> members = fortuneUserGroupRelationRepo.getByGroupId(relation.getGroupId());
+            if (members == null || members.isEmpty()
+                    || members.stream().noneMatch(member -> Objects.equals(userId, member.getUserId()))) {
+                continue;
+            }
 
             boolean soleMember = members.size() == 1
                     && Objects.equals(userId, members.get(0).getUserId());
@@ -285,6 +298,14 @@ public class UserApplicationService {
     @Transactional(rollbackFor = Exception.class)
     public void addUser(AddUserCommand command) {
         SysRoleEntity role = roleRepository.getById(command.getRoleId());
+        if (Objects.equals(UserSourceEnum.REGISTER.getValue(), command.getSource())) {
+            if (role == null
+                    || Boolean.TRUE.equals(role.getIsAdmin())
+                    || !Boolean.TRUE.equals(role.getAllowRegister())
+                    || !Objects.equals(StatusEnum.ENABLE.getValue(), role.getStatus())) {
+                throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+            }
+        }
         this.checkCanAssignRole(role);
         UserModel model = userModelFactory.create();
 

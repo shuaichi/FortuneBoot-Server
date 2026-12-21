@@ -234,7 +234,10 @@ public class FortuneBillService {
             if (org.apache.commons.collections4.CollectionUtils.isEmpty(relationList)) continue;
             billBo.setMemberList(new java.util.ArrayList<>(relationList.size()));
             for (com.fortuneboot.domain.entity.fortune.FortuneMemberRelationEntity relation : relationList) {
-                billBo.getMemberList().add(memberMap.get(relation.getMemberId()));
+                com.fortuneboot.domain.entity.fortune.FortuneMemberEntity memberEntity = memberMap.get(relation.getMemberId());
+                if (Objects.nonNull(memberEntity)) {
+                    billBo.getMemberList().add(memberEntity);
+                }
             }
         }
     }
@@ -255,7 +258,10 @@ public class FortuneBillService {
             }
             billBo.setTagList(new ArrayList<>(relationList.size()));
             for (FortuneTagRelationEntity relation : relationList) {
-                billBo.getTagList().add(categoryMap.get(relation.getTagId()));
+                FortuneTagEntity tagEntity = categoryMap.get(relation.getTagId());
+                if (Objects.nonNull(tagEntity)) {
+                    billBo.getTagList().add(tagEntity);
+                }
             }
         }
     }
@@ -289,9 +295,12 @@ public class FortuneBillService {
     }
 
     private void fillAccount(List<FortuneBillBo> list) {
-        List<Long> accountIdList = new ArrayList<>(list.stream().map(FortuneBillBo::getAccountId).toList());
-        List<Long> toAccountIdList = list.stream().map(FortuneBillBo::getToAccountId).toList();
-        accountIdList.addAll(toAccountIdList);
+        List<Long> accountIdList = java.util.stream.Stream.concat(
+                        list.stream().map(FortuneBillBo::getAccountId),
+                        list.stream().map(FortuneBillBo::getToAccountId))
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
         List<FortuneAccountEntity> accountList = fortuneAccountRepo.getByIds(accountIdList);
         Map<Long, FortuneAccountEntity> map = accountList.stream().collect(Collectors.toMap(FortuneAccountEntity::getAccountId, Function.identity()));
         for (FortuneBillBo billBo : list) {

@@ -154,15 +154,30 @@ public class FortuneUserGroupRelationService {
                                 java.util.Set<Long> enabledGroupIdSet = enabledGroups.stream()
                                         .map(FortuneGroupEntity::getGroupId)
                                         .collect(Collectors.toSet());
-                                Long fallbackGroupId = remainingRelations.stream()
+                                java.util.List<Long> orderedCandidates = new java.util.ArrayList<>();
+                                remainingRelations.stream()
                                         .filter(rel -> enabledGroupIdSet.contains(rel.getGroupId())
                                                 && Objects.equals(RoleTypeEnum.OWNER.getValue(), rel.getRoleType()))
                                         .map(FortuneUserGroupRelationEntity::getGroupId)
-                                        .findFirst()
-                                        .orElse(enabledGroups.get(0).getGroupId());
-                                fortuneUserGroupRelationRepo.switchDefaultGroupAtomic(targetUserId, fallbackGroupId);
-                                log.info("[分组成员] 被移除成员原默认分组已自动回退切换, targetUserId={}, removedGroupId={}, fallbackGroupId={}",
-                                        targetUserId, latest.getGroupId(), fallbackGroupId);
+                                        .forEach(orderedCandidates::add);
+                                enabledGroups.stream()
+                                        .map(FortuneGroupEntity::getGroupId)
+                                        .filter(gid -> !orderedCandidates.contains(gid))
+                                        .forEach(orderedCandidates::add);
+                                // 严格遵循 userLock -> groupLock 全局无环锁序，锁定候选回退分组并重验启用态，防止并发停用/删除该回退分组
+                                for (Long candidateGroupId : orderedCandidates) {
+                                    if (financeOrderReferenceGuard != null) {
+                                        financeOrderReferenceGuard.lockGroupScope(candidateGroupId);
+                                        FortuneGroupEntity latestCandidate = fortuneGroupRepo.getById(candidateGroupId);
+                                        if (latestCandidate == null || !Boolean.TRUE.equals(latestCandidate.getEnable())) {
+                                            continue;
+                                        }
+                                    }
+                                    fortuneUserGroupRelationRepo.switchDefaultGroupAtomic(targetUserId, candidateGroupId);
+                                    log.info("[分组成员] 被移除成员原默认分组已自动回退切换, targetUserId={}, removedGroupId={}, fallbackGroupId={}",
+                                            targetUserId, latest.getGroupId(), candidateGroupId);
+                                    break;
+                                }
                             }
                         }
                     }
