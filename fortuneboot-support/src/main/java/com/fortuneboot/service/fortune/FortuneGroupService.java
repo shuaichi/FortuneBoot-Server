@@ -101,6 +101,9 @@ public class FortuneGroupService {
     private final FortuneFinanceOrderAuditRepo fortuneFinanceOrderAuditRepo;
     private final ApplicationScopeBo applicationScopeBo;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
 
     public FortuneGroupVo getByGroupId(Long groupId) {
         FortuneGroupEntity fortuneGroupEntity = fortuneGroupRepo.getById(groupId);
@@ -379,12 +382,23 @@ public class FortuneGroupService {
     }
 
     public void setDefaultBook(Long bookId) {
-        FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
-        fortuneBookModel.checkNotInRecycleBin();
-        FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(fortuneBookModel.getGroupId());
-        fortuneGroupModel.checkDefaultBookDisable(fortuneBookModel);
-        fortuneGroupModel.setDefaultBookId(bookId);
-        fortuneGroupModel.updateById();
+        // 事务外预读 groupId，进入写事务后首条 SQL 先锁分组，与 FortuneBookService.disable/moveToRecycleBin/remove 严格串行互斥
+        Long preGroupId = fortuneBookFactory.loadById(bookId).getGroupId();
+        Runnable action = () -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+            fortuneBookModel.checkGroupId(preGroupId);
+            fortuneBookModel.checkNotInRecycleBin();
+            FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(fortuneBookModel.getGroupId());
+            fortuneGroupModel.checkDefaultBookDisable(fortuneBookModel);
+            fortuneGroupModel.setDefaultBookId(bookId);
+            fortuneGroupModel.updateById();
+        };
+        if (transactionTemplate != null) {
+            transactionTemplate.executeWithoutResult(status -> action.run());
+        } else {
+            action.run();
+        }
     }
 
     public void enable(Long groupId) {
@@ -393,7 +407,10 @@ public class FortuneGroupService {
         fortuneGroupModel.updateById();
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void disable(Long groupId) {
+        // 事务首条 SQL 先锁分组，与 setDefaultGroup 互斥，防止并发切换默认分组后将该默认分组停用
+        financeOrderReferenceGuard.lockGroupScope(groupId);
         this.checkDefault(groupId);
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(groupId);
         fortuneGroupModel.setEnable(Boolean.FALSE);

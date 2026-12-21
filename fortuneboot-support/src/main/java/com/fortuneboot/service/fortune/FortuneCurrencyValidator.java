@@ -36,11 +36,15 @@ public final class FortuneCurrencyValidator {
                 ? null
                 : applicationScopeBo.getCurrencyTemplateBoList();
         if (CollectionUtils.isNotEmpty(rateList)) {
-            boolean supported = rateList.stream()
+            CurrencyTemplateBo matched = rateList.stream()
                     .filter(Objects::nonNull)
-                    .anyMatch(item -> normalized.equalsIgnoreCase(item.getCurrencyName()));
-            if (!supported) {
-                throw new ApiException(ErrorCode.Business.CURRENCY_NOT_SUPPORTED, rawCurrency);
+                    .filter(item -> normalized.equalsIgnoreCase(item.getCurrencyName()))
+                    .findFirst()
+                    .orElseThrow(() -> new ApiException(ErrorCode.Business.CURRENCY_NOT_SUPPORTED, rawCurrency));
+            // 拦截 currency-template.json 中无有效正数汇率的占位币种（如 BTC/XAU/XPD/XPT rate=0），
+            // 防止写入分组/账本/账户后在看板汇总与夜间全量快照折算时触发 INVALID_EXCHANGE_RATE
+            if (matched.getRate() == null || matched.getRate().compareTo(BigDecimal.ZERO) <= 0) {
+                throw new ApiException(ErrorCode.Business.INVALID_EXCHANGE_RATE, normalized, matched.getRate());
             }
         } else if (!normalized.matches("^[A-Z]{3}$")) {
             throw new ApiException(ErrorCode.Business.CURRENCY_NOT_SUPPORTED, rawCurrency);

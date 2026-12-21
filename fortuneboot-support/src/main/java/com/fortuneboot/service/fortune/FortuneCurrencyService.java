@@ -198,9 +198,15 @@ public class FortuneCurrencyService {
     }
 
     public List<CurrencyTemplateBo> getCurrencyTemplateBoList(FortuneCurrencyQuery query) {
-        List<CurrencyTemplateBo> allCurrencies = applicationScopeBo.getCurrencyTemplateBoList();
+        List<CurrencyTemplateBo> rawCurrencies = applicationScopeBo.getCurrencyTemplateBoList();
+        List<CurrencyTemplateBo> allCurrencies = CollectionUtils.isEmpty(rawCurrencies)
+                ? Collections.emptyList()
+                : rawCurrencies.stream()
+                        .filter(Objects::nonNull)
+                        .filter(item -> item.getRate() != null && item.getRate().compareTo(BigDecimal.ZERO) > 0)
+                        .toList();
         // 找到基准汇率
-        Optional<CurrencyTemplateBo> baseCurrencyOpt = findBaseCurrency(allCurrencies,query.getBase());
+        Optional<CurrencyTemplateBo> baseCurrencyOpt = findBaseCurrency(allCurrencies, query.getBase());
         // 过滤汇率
         List<CurrencyTemplateBo> filteredCurrencies = filterCurrenciesByTarget(allCurrencies, query.getTarget());
         return baseCurrencyOpt.map(baseCurrency -> adjustCurrencyRates(filteredCurrencies, baseCurrency))
@@ -208,9 +214,9 @@ public class FortuneCurrencyService {
     }
 
     private Optional<CurrencyTemplateBo> findBaseCurrency(List<CurrencyTemplateBo> currencies, String baseCurrencyName) {
-        String finalBaseCurrencyName = StringUtils.isEmpty(baseCurrencyName) ? "USD" : baseCurrencyName;
+        String finalBaseCurrencyName = StringUtils.isBlank(baseCurrencyName) ? "USD" : baseCurrencyName.trim();
         return currencies.stream()
-                .filter(currency -> currency.getCurrencyName().equals(finalBaseCurrencyName))
+                .filter(currency -> finalBaseCurrencyName.equalsIgnoreCase(currency.getCurrencyName()))
                 .findFirst();
     }
 

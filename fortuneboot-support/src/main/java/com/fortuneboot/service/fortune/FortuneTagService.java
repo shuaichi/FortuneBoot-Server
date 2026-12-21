@@ -270,14 +270,24 @@ public class FortuneTagService {
         fortuneTagModel.loadAddCommand(addCommand);
         fortuneTagModel.checkTagExist();
         fortuneTagModel.checkHeight();
+        if (!Boolean.FALSE.equals(fortuneTagModel.getEnable())) {
+            fortuneTagModel.checkParentDisabled();
+        }
         fortuneTagModel.insert();
         return fortuneTagModel;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneTagModifyCommand modifyCommand) {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(modifyCommand.getTagId());
         fortuneTagModel.checkBookId(modifyCommand.getBookId());
         fortuneTagModel.checkParentId(modifyCommand.getParentId());
+        Boolean previousEnable = fortuneTagModel.getEnable();
+        if (Boolean.TRUE.equals(modifyCommand.getEnable())
+                && (!Boolean.TRUE.equals(previousEnable) || !Boolean.TRUE.equals(fortuneTagModel.getRecycleBin()))) {
+            fortuneTagModel.checkParentInRecycleBin();
+            fortuneTagModel.checkParentDisabled();
+        }
         fortuneTagModel.loadModifyCommand(modifyCommand);
         fortuneTagModel.checkTagExist();
         fortuneTagModel.updateById();
@@ -289,6 +299,14 @@ public class FortuneTagService {
                     .set(Objects.isNull(fortuneTagModel.getIcon()), FortuneTagEntity::getIcon, null)
                     .set(Objects.isNull(fortuneTagModel.getSort()), FortuneTagEntity::getSort, null)
                     .set(Objects.isNull(fortuneTagModel.getRemark()), FortuneTagEntity::getRemark, null));
+        }
+        if (Boolean.FALSE.equals(modifyCommand.getEnable()) && !Boolean.FALSE.equals(previousEnable)) {
+            List<Long> cascadeIds = collectSameBookSubtreeIds(
+                    fortuneTagModel.getBookId(), fortuneTagModel.getTagId());
+            fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
+                    .eq(FortuneTagEntity::getBookId, fortuneTagModel.getBookId())
+                    .in(FortuneTagEntity::getTagId, cascadeIds)
+                    .set(FortuneTagEntity::getEnable, Boolean.FALSE));
         }
     }
 

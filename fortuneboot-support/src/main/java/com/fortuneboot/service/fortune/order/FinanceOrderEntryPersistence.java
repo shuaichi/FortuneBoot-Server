@@ -94,15 +94,23 @@ public class FinanceOrderEntryPersistence {
         }
         if (CollectionUtils.isNotEmpty(command.getTagIdList())) {
             List<FortuneTagRelationEntity> relations = command.getTagIdList().stream()
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
                     .map(tagId -> tagRelation(bill.getBillId(), tagId))
                     .toList();
-            tagRelationRepo.saveBatch(relations, RELATION_BATCH_SIZE);
+            if (!relations.isEmpty()) {
+                tagRelationRepo.saveBatch(relations, RELATION_BATCH_SIZE);
+            }
         }
         if (CollectionUtils.isNotEmpty(command.getMemberIdList())) {
             List<FortuneMemberRelationEntity> relations = command.getMemberIdList().stream()
+                    .filter(java.util.Objects::nonNull)
+                    .distinct()
                     .map(memberId -> memberRelation(bill.getBillId(), memberId))
                     .toList();
-            memberRelationRepo.saveBatch(relations, RELATION_BATCH_SIZE);
+            if (!relations.isEmpty()) {
+                memberRelationRepo.saveBatch(relations, RELATION_BATCH_SIZE);
+            }
         }
         if (CollectionUtils.isNotEmpty(command.getExtras())) {
             List<FortuneBillExtraEntity> relations = command.getExtras().stream()

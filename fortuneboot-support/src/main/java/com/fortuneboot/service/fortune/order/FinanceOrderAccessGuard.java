@@ -260,14 +260,13 @@ public class FinanceOrderAccessGuard {
         }
         List<CategoryAmountDTO> categories = command.getCategoryAmountPair();
         if (CollectionUtils.isNotEmpty(categories)) {
-            List<Long> distinctCategoryIds = categories.stream()
-                    .map(CategoryAmountDTO::getCategoryId)
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
-            if (distinctCategoryIds.isEmpty()) {
+            if (categories.stream().anyMatch(item -> item == null || item.getCategoryId() == null)) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "分类不存在或不可用");
             }
+            List<Long> distinctCategoryIds = categories.stream()
+                    .map(CategoryAmountDTO::getCategoryId)
+                    .distinct()
+                    .toList();
             var categoryList = fortuneCategoryRepo.listByIds(distinctCategoryIds);
             if (categoryList.size() != distinctCategoryIds.size() || categoryList.stream().anyMatch(category ->
                     !Objects.equals(category.getBookId(), command.getBookId())
@@ -283,13 +282,12 @@ public class FinanceOrderAccessGuard {
             }
         }
         if (CollectionUtils.isNotEmpty(command.getTagIdList())) {
-            List<Long> distinctTagIds = command.getTagIdList().stream()
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
-            if (distinctTagIds.isEmpty()) {
+            if (command.getTagIdList().stream().anyMatch(Objects::isNull)) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "标签不存在或不可用");
             }
+            List<Long> distinctTagIds = command.getTagIdList().stream()
+                    .distinct()
+                    .toList();
             var tagList = fortuneTagRepo.listByIds(distinctTagIds);
             if (tagList.size() != distinctTagIds.size() || tagList.stream().anyMatch(tag ->
                     !Objects.equals(tag.getBookId(), command.getBookId())
@@ -297,15 +295,15 @@ public class FinanceOrderAccessGuard {
                             || Boolean.TRUE.equals(tag.getRecycleBin()))) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "标签不存在或不可用");
             }
+            command.setTagIdList(distinctTagIds);
         }
         if (CollectionUtils.isNotEmpty(command.getMemberIdList())) {
-            List<Long> distinctMemberIds = command.getMemberIdList().stream()
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .toList();
-            if (distinctMemberIds.isEmpty()) {
+            if (command.getMemberIdList().stream().anyMatch(Objects::isNull)) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "成员不存在或不可用");
             }
+            List<Long> distinctMemberIds = command.getMemberIdList().stream()
+                    .distinct()
+                    .toList();
             var memberList = fortuneMemberRepo.listByIds(distinctMemberIds);
             if (memberList.size() != distinctMemberIds.size() || memberList.stream().anyMatch(member ->
                     !Objects.equals(member.getBookId(), command.getBookId())
@@ -313,6 +311,7 @@ public class FinanceOrderAccessGuard {
                             || Boolean.TRUE.equals(member.getRecycleBin()))) {
                 throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "成员不存在或不可用");
             }
+            command.setMemberIdList(distinctMemberIds);
         }
     }
 }

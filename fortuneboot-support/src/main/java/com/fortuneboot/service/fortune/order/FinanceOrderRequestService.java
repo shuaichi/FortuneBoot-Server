@@ -110,7 +110,9 @@ public class FinanceOrderRequestService {
             if (concurrentReceipt != null) {
                 return replay(concurrentReceipt, requestHash);
             }
-            if (exception instanceof DuplicateKeyException) {
+            if (exception instanceof DuplicateKeyException
+                    && !StringUtils.containsIgnoreCase(exception.getMessage(), "fortune_member_relation")
+                    && !StringUtils.containsIgnoreCase(exception.getMessage(), "uk_bill_member")) {
                 log.warn("[单据幂等] 请求占位唯一键冲突且未查到已提交回执, bookId={}, requestId={}", bookId, requestId);
                 throw new ApiException(ErrorCode.Business.ORDER_REQUEST_CONFLICT);
             }

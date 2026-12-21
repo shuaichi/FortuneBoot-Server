@@ -108,6 +108,7 @@ public class FortuneRecurringBillService {
         rule.checkCronValid();
         if (Boolean.TRUE.equals(rule.getEnable())) {
             rule.ensureCanBeEnabled();
+            rule.setLastRecoveryCheck(LocalDateTime.now());
         }
         rule.insert();
         if (Boolean.TRUE.equals(rule.getEnable())) {
@@ -122,17 +123,19 @@ public class FortuneRecurringBillService {
         validateBillRequest(modifyCommand.getBookId(), modifyCommand.getBillRequest());
         FortuneRecurringBillRuleModel rule = fortuneRecurringBillRuleFactory.loadById(modifyCommand.getRuleId());
         rule.checkBookId(modifyCommand.getBookId());
+        boolean wasEnabled = Boolean.TRUE.equals(rule.getEnable());
         rule.loadModifyCommand(modifyCommand);
         rule.validateDateRange();
         rule.checkCronValid();
         if (Boolean.TRUE.equals(rule.getEnable())) {
             rule.ensureCanBeEnabled();
         }
-        // 置空运行态字段防覆盖，并通过显式 LambdaUpdateWrapper 允许清空 startDate/endDate/maxExecutions/maxRecoveryCount 等可空配置
+        // 置空运行态字段防覆盖；但当规则从“停用 -> 启用”切换时，必须将 lastRecoveryCheck 推进至当前启用时刻，
+        // 防止下次服务重启时 performRecovery 将主动停用窗口误判为宕机漏跑并追溯扣减账户余额
         rule.setExecutedCount(null);
         rule.setLastExecutedTime(null);
         rule.setNextExecutionTime(null);
-        rule.setLastRecoveryCheck(null);
+        rule.setLastRecoveryCheck(!wasEnabled && Boolean.TRUE.equals(rule.getEnable()) ? LocalDateTime.now() : null);
         rule.updateById();
         if (Objects.isNull(rule.getStartDate())
                 || Objects.isNull(rule.getEndDate())
@@ -173,12 +176,19 @@ public class FortuneRecurringBillService {
         rule.checkBookId(bookId);
         fortuneBookFactory.loadById(bookId).checkUsable();
         rule.ensureCanBeEnabled();
+        boolean wasEnabled = Boolean.TRUE.equals(rule.getEnable());
+        LocalDateTime now = LocalDateTime.now();
         rule.setEnable(Boolean.TRUE);
+        if (!wasEnabled) {
+            rule.setLastRecoveryCheck(now);
+        }
+        // 从停用状态重新启用时同步推进 lastRecoveryCheck，避免后续服务重启把停用期周期追溯补生账单
         fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
                 .eq(FortuneRecurringBillRuleEntity::getRuleId, ruleId)
-                .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE));
+                .set(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE)
+                .set(!wasEnabled, FortuneRecurringBillRuleEntity::getLastRecoveryCheck, now));
         scheduleService.scheduleJob(rule);
-        log.info("[周期记账] 启用周期规则成功, bookId={}, ruleId={}", bookId, ruleId);
+        log.info("[周期记账] 启用周期规则成功, bookId={}, ruleId={}, wasEnabled={}", bookId, ruleId, wasEnabled);
     }
 
     @Transactional(rollbackFor = Exception.class)

@@ -337,6 +337,9 @@ public class FortuneCategoryService {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.create();
         fortuneCategoryModel.loadAddCommand(addCommand);
         fortuneCategoryModel.checkHeight();
+        if (!Boolean.FALSE.equals(fortuneCategoryModel.getEnable())) {
+            fortuneCategoryModel.checkParentDisabled();
+        }
         fortuneCategoryModel.insert();
         log.info("[分类管理] 新增分类成功, bookId={}, categoryId={}, categoryName={}, parentId={}, type={}",
                 fortuneCategoryModel.getBookId(), fortuneCategoryModel.getCategoryId(),
@@ -345,10 +348,12 @@ public class FortuneCategoryService {
         return fortuneCategoryModel;
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneCategoryModifyCommand modifyCommand) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(modifyCommand.getCategoryId());
         fortuneCategoryModel.checkBookId(modifyCommand.getBookId());
         fortuneCategoryModel.checkParentId(modifyCommand.getParentId());
+        Boolean previousEnable = fortuneCategoryModel.getEnable();
         if (Objects.nonNull(modifyCommand.getCategoryType())) {
             this.validateCategoryTypeValue(modifyCommand.getCategoryType());
             if (!Objects.equals(fortuneCategoryModel.getCategoryType(), modifyCommand.getCategoryType())) {
@@ -366,6 +371,11 @@ public class FortuneCategoryService {
                 this.ensureCategoryNotReferenced(fortuneCategoryModel.getBookId(), fortuneCategoryModel.getCategoryId());
             }
         }
+        if (Boolean.TRUE.equals(modifyCommand.getEnable())
+                && (!Boolean.TRUE.equals(previousEnable) || !Boolean.TRUE.equals(fortuneCategoryModel.getRecycleBin()))) {
+            fortuneCategoryModel.checkParentInRecycleBin();
+            fortuneCategoryModel.checkParentDisabled();
+        }
         fortuneCategoryModel.loadModifyCommand(modifyCommand);
         fortuneCategoryModel.updateById();
         if (Objects.isNull(fortuneCategoryModel.getIcon())
@@ -376,6 +386,14 @@ public class FortuneCategoryService {
                     .set(Objects.isNull(fortuneCategoryModel.getIcon()), FortuneCategoryEntity::getIcon, null)
                     .set(Objects.isNull(fortuneCategoryModel.getSort()), FortuneCategoryEntity::getSort, null)
                     .set(Objects.isNull(fortuneCategoryModel.getRemark()), FortuneCategoryEntity::getRemark, ""));
+        }
+        if (Boolean.FALSE.equals(modifyCommand.getEnable()) && !Boolean.FALSE.equals(previousEnable)) {
+            List<Long> cascadeIds = collectSameBookSubtreeIds(
+                    fortuneCategoryModel.getBookId(), fortuneCategoryModel.getCategoryId());
+            fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
+                    .eq(FortuneCategoryEntity::getBookId, fortuneCategoryModel.getBookId())
+                    .in(FortuneCategoryEntity::getCategoryId, cascadeIds)
+                    .set(FortuneCategoryEntity::getEnable, Boolean.FALSE));
         }
     }
 

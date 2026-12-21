@@ -49,6 +49,9 @@ public class FortuneUserGroupRelationService {
 
     private final org.springframework.transaction.support.TransactionTemplate transactionTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard financeOrderReferenceGuard;
+
     private static final int LOCK_STRIPES = 256;
 
     private final Object[] userMutationLocks = java.util.stream.IntStream.range(0, LOCK_STRIPES)
@@ -95,6 +98,17 @@ public class FortuneUserGroupRelationService {
         //    已有默认分组的正常用户 exists == true，绝不会篡改其原有默认分组。
         synchronized (lockForUser(user.getUserId())) {
             transactionTemplate.executeWithoutResult(status -> {
+                if (financeOrderReferenceGuard != null) {
+                    financeOrderReferenceGuard.lockGroupScope(inviteCommand.getGroupId());
+                }
+                FortuneGroupEntity targetGroup = fortuneGroupRepo.getById(inviteCommand.getGroupId());
+                if (targetGroup == null) {
+                    throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, inviteCommand.getGroupId(), "分组");
+                }
+                if (!Boolean.TRUE.equals(targetGroup.getEnable())) {
+                    throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION,
+                            "分组已停用，无法执行该操作：" + targetGroup.getGroupName());
+                }
                 FortuneUserGroupRelationModel relationModel = fortuneUserGroupRelationFactory.create();
                 relationModel.setUserId(user.getUserId());
                 relationModel.loadInviteCommand(inviteCommand);
@@ -181,8 +195,13 @@ public class FortuneUserGroupRelationService {
 
     public void setDefaultGroup(Long groupId) {
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
+        // 全局无环锁序：userLock -> groupLock，与 FortuneGroupService.disable/modify/remove 严格互斥，
+        // 避免 MySQL RR 下无锁快照读绕过分组停用/删除检查导致用户默认分组被停用或并发删除置空
         synchronized (lockForUser(loginUser.getUserId())) {
             transactionTemplate.executeWithoutResult(status -> {
+                if (financeOrderReferenceGuard != null) {
+                    financeOrderReferenceGuard.lockGroupScope(groupId);
+                }
                 List<FortuneUserGroupRelationEntity> groupRelationList = fortuneUserGroupRelationRepo.getByUserId(loginUser.getUserId());
                 boolean memberOfTarget = groupRelationList.stream()
                         .anyMatch(relation -> Objects.equals(groupId, relation.getGroupId()));

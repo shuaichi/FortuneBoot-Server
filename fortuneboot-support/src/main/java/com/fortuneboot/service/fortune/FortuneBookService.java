@@ -347,10 +347,16 @@ public class FortuneBookService {
     }
 
     public void moveToRecycleBin(Long bookId) {
-        FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
-        fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
-        fortuneBookModel.setRecycleBin(Boolean.TRUE);
-        fortuneBookModel.updateById();
+        // 事务外预读 groupId，写事务首条 SQL 锁分组后重读，防止与 setDefaultBook 并发产生“默认账本处于回收站”
+        Long preGroupId = fortuneBookFactory.loadById(bookId).getGroupId();
+        transactionTemplate.executeWithoutResult(status -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+            fortuneBookModel.checkGroupId(preGroupId);
+            fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
+            fortuneBookModel.setRecycleBin(Boolean.TRUE);
+            fortuneBookModel.updateById();
+        });
     }
 
     public void putBack(Long bookId) {
@@ -370,11 +376,17 @@ public class FortuneBookService {
     }
 
     public void disable(Long bookId) {
-        FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
-        FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(fortuneBookModel.getGroupId());
-        fortuneBookModel.checkDisableDefault(fortuneGroupModel);
-        fortuneBookModel.setEnable(Boolean.FALSE);
-        fortuneBookModel.updateById();
+        // 事务外预读 groupId，写事务首条 SQL 锁分组后重读，防止与 setDefaultBook 并发产生“默认账本被停用”
+        Long preGroupId = fortuneBookFactory.loadById(bookId).getGroupId();
+        transactionTemplate.executeWithoutResult(status -> {
+            financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            FortuneBookModel fortuneBookModel = fortuneBookFactory.loadById(bookId);
+            fortuneBookModel.checkGroupId(preGroupId);
+            FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.loadById(fortuneBookModel.getGroupId());
+            fortuneBookModel.checkDisableDefault(fortuneGroupModel);
+            fortuneBookModel.setEnable(Boolean.FALSE);
+            fortuneBookModel.updateById();
+        });
     }
 
     @Transactional(rollbackFor = Exception.class)

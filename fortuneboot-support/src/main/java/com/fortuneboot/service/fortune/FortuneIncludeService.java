@@ -195,18 +195,31 @@ public class FortuneIncludeService {
     }
 
     public void exportReport(HttpServletResponse response, ReportExportQuery query) {
-        query.setInclude(Boolean.TRUE);
-        BillCompareQuery compareQuery = toCompareQuery(query);
-        validateCompareRange(compareQuery);
         LocalDate now = LocalDate.now();
+        LocalDate defaultStart = Objects.equals(query.getReportType(), PERIOD_YEAR)
+                ? now.withDayOfYear(1)
+                : now.withDayOfMonth(1);
         DateRange exportRange = new DateRange(
-                Objects.requireNonNullElse(query.getStartDate(), now.withDayOfMonth(1)),
+                Objects.requireNonNullElse(query.getStartDate(), defaultStart),
                 Objects.requireNonNullElse(query.getEndDate(), now));
+        if (exportRange.endDate().isBefore(exportRange.startDate())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "结束日期不能早于开始日期");
+        }
+
+        // 将解析后的起止区间统一注入副本查询对象，确保“收支汇总 / 收支对比 / TopN排行 / 类型分布”四大区块时间口径严格一致且受跨度上限保护
+        ReportExportQuery effectiveQuery = new ReportExportQuery();
+        copyBaseQuery(query, effectiveQuery);
+        effectiveQuery.setReportType(query.getReportType());
+        effectiveQuery.setStartDate(exportRange.startDate());
+        effectiveQuery.setEndDate(exportRange.endDate());
+        effectiveQuery.setInclude(Boolean.TRUE);
+
+        BillCompareQuery compareQuery = toCompareQuery(effectiveQuery);
+        validateCompareRange(compareQuery);
+
         List<ReportExportRowVo> rows = new ArrayList<>();
         BillIncludeQuery summaryQuery = new BillIncludeQuery();
-        copyBaseQuery(query, summaryQuery);
-        summaryQuery.setStartDate(exportRange.startDate());
-        summaryQuery.setEndDate(exportRange.endDate());
+        copyBaseQuery(effectiveQuery, summaryQuery);
         BillStatisticsVo statistics = normalize(fortuneBillRepo.getBillStatisticsByIncludeQuery(summaryQuery));
         rows.add(row("收支汇总", "收入", statistics.getIncome(), null, null, null));
         rows.add(row("收支汇总", "支出", null, statistics.getExpense(), null, null));
@@ -216,8 +229,8 @@ public class FortuneIncludeService {
             ReportExportRowVo row = row("收支对比", item.getName(), item.getIncome(), item.getExpense(), null, null);
             rows.add(row);
         });
-        getBillRank(toRankQuery(query)).forEach(item -> rows.add(row("TopN排行", item.getName(), null, null, item.getValue(), null)));
-        getBillTypeDistribution(query).forEach(item -> rows.add(row("类型分布", item.getName(), null, null, item.getValue(), item.getPercent())));
+        getBillRank(toRankQuery(effectiveQuery)).forEach(item -> rows.add(row("TopN排行", item.getName(), null, null, item.getValue(), null)));
+        getBillTypeDistribution(effectiveQuery).forEach(item -> rows.add(row("类型分布", item.getName(), null, null, item.getValue(), item.getPercent())));
         CustomExcelUtil.writeToResponse(rows, ReportExportRowVo.class, response);
     }
 

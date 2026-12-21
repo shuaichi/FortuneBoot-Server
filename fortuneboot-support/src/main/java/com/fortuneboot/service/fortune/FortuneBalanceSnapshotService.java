@@ -124,8 +124,10 @@ public class FortuneBalanceSnapshotService {
 
         fortuneBalanceSnapshotRepo.removeAllSnapshots();
         long snapshotCount = 0L;
+        Set<Long> isolatedErrorGroups = new java.util.HashSet<>();
         for (LocalDate date = anchorDate; !date.isBefore(startDate); date = date.minusDays(1)) {
-            List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(date, accounts, balanceMap, bookMap, groupCurrencyMap);
+            List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(
+                    date, accounts, balanceMap, bookMap, groupCurrencyMap, isolatedErrorGroups);
             if (!snapshots.isEmpty()) {
                 fortuneBalanceSnapshotRepo.saveBatch(snapshots, SNAPSHOT_BATCH_SIZE);
                 snapshotCount += snapshots.size();
@@ -311,35 +313,60 @@ public class FortuneBalanceSnapshotService {
                                                               Map<Long, BigDecimal> balanceMap,
                                                               Map<Long, FortuneBookEntity> bookMap,
                                                               Map<Long, String> groupCurrencyMap) {
+        return buildSnapshots(snapshotDate, accounts, balanceMap, bookMap, groupCurrencyMap, null);
+    }
+
+    private List<FortuneBalanceSnapshotEntity> buildSnapshots(LocalDate snapshotDate,
+                                                              List<FortuneAccountEntity> accounts,
+                                                              Map<Long, BigDecimal> balanceMap,
+                                                              Map<Long, FortuneBookEntity> bookMap,
+                                                              Map<Long, String> groupCurrencyMap,
+                                                              Set<Long> isolatedErrorGroups) {
         List<FortuneBalanceSnapshotEntity> snapshots = new ArrayList<>();
         for (Map.Entry<Long, List<FortuneAccountEntity>> entry : accounts.stream()
                 .collect(Collectors.groupingBy(FortuneAccountEntity::getGroupId, TreeMap::new, Collectors.toList()))
                 .entrySet()) {
             Long groupId = entry.getKey();
+            if (isolatedErrorGroups != null && isolatedErrorGroups.contains(groupId)) {
+                continue;
+            }
             String groupDefaultCurrency = groupCurrencyMap.get(groupId);
             BigDecimal totalAssets = BigDecimal.ZERO;
             BigDecimal totalLiabilities = BigDecimal.ZERO;
             List<FortuneBalanceSnapshotEntity> groupSnapshots = new ArrayList<>();
-            for (FortuneAccountEntity account : entry.getValue()) {
-                if (!accountExistsOn(account, snapshotDate)) {
-                    continue;
+            try {
+                for (FortuneAccountEntity account : entry.getValue()) {
+                    if (!accountExistsOn(account, snapshotDate)) {
+                        continue;
+                    }
+                    BigDecimal balance = balanceMap.getOrDefault(account.getAccountId(), BigDecimal.ZERO);
+                    BigDecimal converted = convertToGroupCurrency(groupDefaultCurrency, account, balance);
+                    if (converted.compareTo(BigDecimal.ZERO) >= 0) {
+                        totalAssets = totalAssets.add(converted);
+                    } else {
+                        totalLiabilities = totalLiabilities.add(converted.abs());
+                    }
+                    FortuneBalanceSnapshotEntity snapshot = new FortuneBalanceSnapshotEntity();
+                    snapshot.setGroupId(groupId);
+                    snapshot.setBookId(resolveBookId(bookMap, groupId));
+                    snapshot.setAccountId(account.getAccountId());
+                    snapshot.setSnapshotDate(snapshotDate);
+                    snapshot.setCurrencyCode(account.getCurrencyCode());
+                    snapshot.setBalance(balance);
+                    snapshot.setConvertedBalance(converted);
+                    groupSnapshots.add(snapshot);
                 }
-                BigDecimal balance = balanceMap.getOrDefault(account.getAccountId(), BigDecimal.ZERO);
-                BigDecimal converted = convertToGroupCurrency(groupDefaultCurrency, account, balance);
-                if (converted.compareTo(BigDecimal.ZERO) >= 0) {
-                    totalAssets = totalAssets.add(converted);
-                } else {
-                    totalLiabilities = totalLiabilities.add(converted.abs());
+            } catch (com.fortuneboot.common.exception.ApiException ex) {
+                // 【工程陷阱说明 / 防误报】：仅在全服定时任务（isolatedErrorGroups != null）下按分组隔离历史存量零汇率/非法币种异常，
+                // 防止单个租户的历史脏数据回滚整库所有用户的快照；单分组同步写事务（isolatedErrorGroups == null）仍原样上抛阻断非法写入。
+                if (isolatedErrorGroups == null) {
+                    throw ex;
                 }
-                FortuneBalanceSnapshotEntity snapshot = new FortuneBalanceSnapshotEntity();
-                snapshot.setGroupId(groupId);
-                snapshot.setBookId(resolveBookId(bookMap, groupId));
-                snapshot.setAccountId(account.getAccountId());
-                snapshot.setSnapshotDate(snapshotDate);
-                snapshot.setCurrencyCode(account.getCurrencyCode());
-                snapshot.setBalance(balance);
-                snapshot.setConvertedBalance(converted);
-                groupSnapshots.add(snapshot);
+                if (isolatedErrorGroups.add(groupId)) {
+                    log.error("全量余额快照重算跳过汇率异常分组，已隔离保护其余分组: groupId={}, reason={}",
+                            groupId, ex.getMessage());
+                }
+                continue;
             }
             BigDecimal netAssets = totalAssets.subtract(totalLiabilities);
             for (FortuneBalanceSnapshotEntity snapshot : groupSnapshots) {
