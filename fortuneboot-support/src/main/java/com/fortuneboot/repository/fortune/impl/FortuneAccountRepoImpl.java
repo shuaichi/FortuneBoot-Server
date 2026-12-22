@@ -7,15 +7,17 @@ import com.fortuneboot.dao.fortune.FortuneAccountMapper;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
-import com.fortuneboot.domain.vo.fortune.include.FortuneAssetsLiabilitiesVo;
-import com.fortuneboot.domain.vo.fortune.include.FortunePieVo;
 import com.fortuneboot.repository.fortune.FortuneAccountRepo;
 import lombok.AllArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.stereotype.Service;
 
+import java.io.Serializable;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 账户
@@ -32,10 +34,30 @@ public class FortuneAccountRepoImpl extends ServiceImpl<FortuneAccountMapper, Fo
     @Override
     public List<FortuneAccountEntity> getEnableAccountList(Long groupId) {
         LambdaQueryWrapper<FortuneAccountEntity> lambdaQueryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneAccountEntity.class);
-        lambdaQueryWrapper.eq(FortuneAccountEntity::getGroupId,groupId)
-                .eq(FortuneAccountEntity::getEnable,Boolean.TRUE)
-                .eq(FortuneAccountEntity::getRecycleBin,Boolean.FALSE);
+        lambdaQueryWrapper.eq(FortuneAccountEntity::getGroupId, groupId)
+                .eq(FortuneAccountEntity::getEnable, Boolean.TRUE)
+                .eq(FortuneAccountEntity::getRecycleBin, Boolean.FALSE);
         return this.list(lambdaQueryWrapper);
+    }
+
+    @Override
+    public List<FortuneAccountEntity> listByIds(Collection<? extends Serializable> idList) {
+        if (CollectionUtils.isEmpty(idList)) {
+            return List.of();
+        }
+        List<Serializable> ids = idList.stream()
+                .filter(Objects::nonNull)
+                .map(id -> (Serializable) id)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<FortuneAccountEntity> result = new ArrayList<>();
+        for (int start = 0; start < ids.size(); start += 500) {
+            result.addAll(super.listByIds(ids.subList(start, Math.min(start + 500, ids.size()))));
+        }
+        return result;
     }
 
     @Override
@@ -43,9 +65,21 @@ public class FortuneAccountRepoImpl extends ServiceImpl<FortuneAccountMapper, Fo
         if (CollectionUtils.isEmpty(accountIdList)) {
             return List.of();
         }
-        LambdaQueryWrapper<FortuneAccountEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneAccountEntity.class);
-        queryWrapper.in(FortuneAccountEntity::getAccountId,accountIdList);
-        return this.list(queryWrapper);
+        List<Long> ids = accountIdList.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<FortuneAccountEntity> result = new ArrayList<>();
+        for (int start = 0; start < ids.size(); start += 500) {
+            List<Long> chunk = ids.subList(start, Math.min(start + 500, ids.size()));
+            LambdaQueryWrapper<FortuneAccountEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneAccountEntity.class);
+            queryWrapper.in(FortuneAccountEntity::getAccountId, chunk);
+            result.addAll(this.list(queryWrapper));
+        }
+        return result;
     }
 
     @Override

@@ -39,6 +39,7 @@ import com.fortuneboot.service.fortune.FortuneCurrencyValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.quartz.CronExpression;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -261,10 +262,18 @@ public class FortuneRecurringBillService {
         if (CollectionUtils.isEmpty(bookIds)) {
             return;
         }
-        fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
-                .in(FortuneRecurringBillRuleEntity::getBookId, bookIds)
-                .eq(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE)
-                .set(FortuneRecurringBillRuleEntity::getLastRecoveryCheck, LocalDateTime.now()));
+        List<Long> cleanBookIds = bookIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (cleanBookIds.isEmpty()) {
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now();
+        for (int start = 0; start < cleanBookIds.size(); start += 500) {
+            List<Long> chunk = cleanBookIds.subList(start, Math.min(start + 500, cleanBookIds.size()));
+            fortuneRecurringBillRuleRepo.update(null, new LambdaUpdateWrapper<FortuneRecurringBillRuleEntity>()
+                    .in(FortuneRecurringBillRuleEntity::getBookId, chunk)
+                    .eq(FortuneRecurringBillRuleEntity::getEnable, Boolean.TRUE)
+                    .set(FortuneRecurringBillRuleEntity::getLastRecoveryCheck, now));
+        }
     }
 
     /**
@@ -294,6 +303,13 @@ public class FortuneRecurringBillService {
                     scheduleService.deleteJob(latest.getRuleId());
                 }
                 successCount++;
+            } catch (ApiException apiEx) {
+                if (ErrorCode.Business.COMMON_OBJECT_NOT_FOUND.equals(apiEx.getErrorCode())) {
+                    scheduleService.deleteJob(rule.getRuleId());
+                    log.info("初始化周期记账期间规则已被并发删除，已清理残留调度并跳过，规则ID: {}", rule.getRuleId());
+                } else {
+                    log.error("初始化周期记账规则失败，规则ID: {}", rule.getRuleId(), apiEx);
+                }
             } catch (Exception e) {
                 log.error("初始化周期记账规则失败，规则ID: {}", rule.getRuleId(), e);
             }
@@ -313,20 +329,31 @@ public class FortuneRecurringBillService {
         if (CollectionUtils.isEmpty(bookIds)) {
             return;
         }
-        List<FortuneRecurringBillRuleEntity> rules = fortuneRecurringBillRuleRepo.list(
-                new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
-                        .in(FortuneRecurringBillRuleEntity::getBookId, bookIds));
+        List<Long> cleanBookIds = bookIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (cleanBookIds.isEmpty()) {
+            return;
+        }
+        List<FortuneRecurringBillRuleEntity> rules = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanBookIds.size(); start += 500) {
+            List<Long> chunk = cleanBookIds.subList(start, Math.min(start + 500, cleanBookIds.size()));
+            rules.addAll(fortuneRecurringBillRuleRepo.list(
+                    new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
+                            .in(FortuneRecurringBillRuleEntity::getBookId, chunk)));
+        }
         if (CollectionUtils.isEmpty(rules)) {
             return;
         }
-        List<Long> ruleIds = rules.stream().map(FortuneRecurringBillRuleEntity::getRuleId).toList();
+        List<Long> ruleIds = rules.stream().map(FortuneRecurringBillRuleEntity::getRuleId).filter(Objects::nonNull).distinct().toList();
         for (Long ruleId : ruleIds) {
             scheduleService.deleteJob(ruleId);
         }
-        fortuneRecurringBillLogRepo.remove(
-                new LambdaQueryWrapper<FortuneRecurringBillLogEntity>()
-                        .in(FortuneRecurringBillLogEntity::getRuleId, ruleIds));
-        fortuneRecurringBillRuleRepo.removeBatchByIds(ruleIds);
+        for (int start = 0; start < ruleIds.size(); start += 500) {
+            List<Long> chunk = ruleIds.subList(start, Math.min(start + 500, ruleIds.size()));
+            fortuneRecurringBillLogRepo.remove(
+                    new LambdaQueryWrapper<FortuneRecurringBillLogEntity>()
+                            .in(FortuneRecurringBillLogEntity::getRuleId, chunk));
+            fortuneRecurringBillRuleRepo.removeBatchByIds(chunk);
+        }
     }
 
     private void validateBillRequest(Long ruleBookId, FortuneBillAddCommand billRequest, Long expectedGroupId) {
@@ -373,6 +400,12 @@ public class FortuneRecurringBillService {
         }
 
         if (billTypeEnum == BillTypeEnum.TRANSFER) {
+            if (fromAccount == null || toAccount == null
+                    || StringUtils.isBlank(fromAccount.getCurrencyCode())
+                    || StringUtils.isBlank(toAccount.getCurrencyCode())) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                        "转账周期记账必须同时指定有效的转出账户与转入账户");
+            }
             BigDecimal amount = billRequest.getAmount();
             BigDecimal converted = FortuneCurrencyValidator.convertCurrency(
                     amount,
@@ -385,6 +418,10 @@ public class FortuneRecurringBillService {
             }
             extraCategoryValidator.validateNetAmount(billRequest, amount, converted);
         } else if (CollectionUtils.isNotEmpty(billRequest.getCategoryAmountPair())) {
+            if (billRequest.getCategoryAmountPair().stream()
+                    .anyMatch(p -> p == null || p.getCategoryId() == null || p.getAmount() == null)) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "周期记账分类明细存在空项");
+            }
             BigDecimal amount = billRequest.getCategoryAmountPair().stream()
                     .map(CategoryAmountDTO::getAmount)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -434,6 +471,9 @@ public class FortuneRecurringBillService {
         }
 
         if (CollectionUtils.isNotEmpty(billRequest.getTagIdList())) {
+            if (billRequest.getTagIdList().stream().anyMatch(Objects::isNull)) {
+                throw new ApiException(ErrorCode.Business.BILL_TAG_NOT_EXIST);
+            }
             List<Long> distinctTagIds = billRequest.getTagIdList().stream().distinct().toList();
             List<FortuneTagModel> tagModels = fortuneTagFactory.loadByIds(distinctTagIds);
             if (tagModels.size() != distinctTagIds.size()
@@ -444,6 +484,9 @@ public class FortuneRecurringBillService {
         }
 
         if (CollectionUtils.isNotEmpty(billRequest.getMemberIdList())) {
+            if (billRequest.getMemberIdList().stream().anyMatch(Objects::isNull)) {
+                throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, billRequest.getMemberIdList(), "家庭成员");
+            }
             List<Long> distinctMemberIds = billRequest.getMemberIdList().stream().distinct().toList();
             List<FortuneMemberModel> memberModels = fortuneMemberFactory.loadByIds(distinctMemberIds);
             if (memberModels.size() != distinctMemberIds.size()

@@ -112,7 +112,7 @@ public class SysNoticeRest extends BaseController {
     @PreAuthorize("@permission.has('system:notice:remove')")
     @AccessLog(title = "通知公告", businessType = BusinessTypeEnum.DELETE)
     @DeleteMapping
-    public ResponseDTO<Void> remove(@RequestParam List<Integer> noticeIds) {
+    public ResponseDTO<Void> remove(@RequestParam @jakarta.validation.constraints.NotNull @jakarta.validation.constraints.NotEmpty List<Integer> noticeIds) {
         noticeApplicationService.deleteNotice(new BulkOperationCommand<>(noticeIds));
         return ResponseDTO.ok();
     }

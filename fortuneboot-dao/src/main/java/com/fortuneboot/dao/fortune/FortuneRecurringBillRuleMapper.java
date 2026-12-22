@@ -18,12 +18,12 @@ public interface FortuneRecurringBillRuleMapper extends BaseMapper<FortuneRecurr
      */
     @Update("""
             UPDATE fortune_recurring_bill_rule
-            SET executed_count = executed_count + 1,
+            SET executed_count = COALESCE(executed_count, 0) + 1,
                 last_executed_time = #{executionTime}
             WHERE rule_id = #{ruleId}
               AND deleted = 0
               AND enable = 1
-              AND (max_executions IS NULL OR max_executions <= 0 OR executed_count < max_executions)
+              AND (max_executions IS NULL OR max_executions <= 0 OR COALESCE(executed_count, 0) < max_executions)
               AND (last_executed_time IS NULL OR last_executed_time < #{executionTime})
             """)
     int tryAcquireExecutionSlot(@Param("ruleId") Long ruleId, @Param("executionTime") java.time.LocalDateTime executionTime);

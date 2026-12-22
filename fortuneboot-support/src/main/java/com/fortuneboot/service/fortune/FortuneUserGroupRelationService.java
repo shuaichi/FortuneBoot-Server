@@ -60,7 +60,7 @@ public class FortuneUserGroupRelationService {
             .mapToObj(i -> new Object())
             .toArray();
 
-    private Object lockForUser(Long userId) {
+    Object lockForUser(Long userId) {
         int index = Math.floorMod(Objects.hashCode(userId), LOCK_STRIPES);
         return userMutationLocks[index];
     }
@@ -150,82 +150,111 @@ public class FortuneUserGroupRelationService {
                         .forEach(sortedGroupsToLock::add);
             }
 
-            transactionTemplate.executeWithoutResult(status -> {
-                for (Long gid : sortedGroupsToLock) {
-                    if (Objects.equals(gid, preCheck.getGroupId())) {
-                        if (financeOrderReferenceGuard != null) {
-                            financeOrderReferenceGuard.lockGroupScope(gid);
+            for (int attempt = 0; attempt < 2; attempt++) {
+                final boolean retryOnOutOfOrder = (attempt == 0);
+                final Set<Long> lockedSnapshot = new TreeSet<>(sortedGroupsToLock);
+                Long retryGroupId = transactionTemplate.execute(status -> {
+                    long maxLockedGroupId = Long.MIN_VALUE;
+                    for (Long gid : lockedSnapshot) {
+                        if (Objects.equals(gid, preCheck.getGroupId())) {
+                            if (financeOrderReferenceGuard != null) {
+                                financeOrderReferenceGuard.lockGroupScope(gid);
+                            }
+                            maxLockedGroupId = Math.max(maxLockedGroupId, gid);
+                        } else if (fortuneGroupRepo.lockGroup(gid) == 1) {
+                            maxLockedGroupId = Math.max(maxLockedGroupId, gid);
                         }
-                    } else {
-                        fortuneGroupRepo.lockGroup(gid);
                     }
-                }
-                FortuneUserGroupRelationEntity latest = fortuneUserGroupRelationRepo.getById(id);
-                if (Objects.isNull(latest)) {
-                    return;
-                }
-                List<FortuneUserGroupRelationEntity> groupMembers =
-                        fortuneUserGroupRelationRepo.getByGroupId(latest.getGroupId());
-                boolean operatorStillOwner = groupMembers.stream()
-                        .anyMatch(member -> Objects.equals(loginUser.getUserId(), member.getUserId())
-                                && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
-                if (!operatorStillOwner) {
-                    throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
-                }
-                boolean hasRemainingOwner = groupMembers.stream()
-                        .anyMatch(member -> !Objects.equals(id, member.getUserGroupRelationId())
-                                && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
-                if (!hasRemainingOwner) {
-                    throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "分组至少需要保留一名管理员");
-                }
-                boolean wasDefault = Boolean.TRUE.equals(latest.getDefaultGroup());
-                fortuneUserGroupRelationRepo.removeById(id);
-                if (wasDefault) {
-                    List<FortuneUserGroupRelationEntity> remainingRelations =
-                            fortuneUserGroupRelationRepo.getByUserId(targetUserId);
-                    if (!remainingRelations.isEmpty()) {
-                        List<Long> remainingGroupIds = remainingRelations.stream()
-                                .map(FortuneUserGroupRelationEntity::getGroupId)
-                                .filter(Objects::nonNull)
-                                .distinct()
-                                .toList();
-                        if (!remainingGroupIds.isEmpty()) {
-                            List<FortuneGroupEntity> enabledGroups =
-                                    fortuneGroupRepo.getEnableByGroupIds(remainingGroupIds);
-                            if (!enabledGroups.isEmpty()) {
-                                java.util.Set<Long> enabledGroupIdSet = enabledGroups.stream()
-                                        .map(FortuneGroupEntity::getGroupId)
-                                        .collect(Collectors.toSet());
-                                java.util.List<Long> orderedCandidates = new java.util.ArrayList<>();
-                                remainingRelations.stream()
-                                        .filter(rel -> enabledGroupIdSet.contains(rel.getGroupId())
-                                                && Objects.equals(RoleTypeEnum.OWNER.getValue(), rel.getRoleType()))
-                                        .map(FortuneUserGroupRelationEntity::getGroupId)
-                                        .forEach(orderedCandidates::add);
-                                enabledGroups.stream()
-                                        .map(FortuneGroupEntity::getGroupId)
-                                        .filter(gid -> !orderedCandidates.contains(gid))
-                                        .forEach(orderedCandidates::add);
-                                for (Long candidateGroupId : orderedCandidates) {
-                                    if (!sortedGroupsToLock.contains(candidateGroupId) && financeOrderReferenceGuard != null) {
-                                        financeOrderReferenceGuard.lockGroupScope(candidateGroupId);
+                    FortuneUserGroupRelationEntity latest = fortuneUserGroupRelationRepo.getById(id);
+                    if (Objects.isNull(latest)) {
+                        return null;
+                    }
+                    if (latest.getGroupId() != null && !lockedSnapshot.contains(latest.getGroupId())) {
+                        if (retryOnOutOfOrder) {
+                            status.setRollbackOnly();
+                            return latest.getGroupId();
+                        }
+                        throw new ApiException(ErrorCode.Client.COMMON_REQUEST_RESUBMIT);
+                    }
+                    List<FortuneUserGroupRelationEntity> groupMembers =
+                            fortuneUserGroupRelationRepo.getByGroupId(latest.getGroupId());
+                    boolean operatorStillOwner = groupMembers.stream()
+                            .anyMatch(member -> Objects.equals(loginUser.getUserId(), member.getUserId())
+                                    && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
+                    if (!operatorStillOwner) {
+                        throw new ApiException(ErrorCode.Business.PERMISSION_NOT_ALLOWED_TO_OPERATE);
+                    }
+                    boolean hasRemainingOwner = groupMembers.stream()
+                            .anyMatch(member -> !Objects.equals(id, member.getUserGroupRelationId())
+                                    && Objects.equals(RoleTypeEnum.OWNER.getValue(), member.getRoleType()));
+                    if (!hasRemainingOwner) {
+                        throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "分组至少需要保留一名管理员");
+                    }
+                    boolean wasDefault = Boolean.TRUE.equals(latest.getDefaultGroup());
+                    fortuneUserGroupRelationRepo.removeById(id);
+                    if (wasDefault) {
+                        List<FortuneUserGroupRelationEntity> remainingRelations =
+                                fortuneUserGroupRelationRepo.getByUserId(targetUserId);
+                        if (!remainingRelations.isEmpty()) {
+                            List<Long> remainingGroupIds = remainingRelations.stream()
+                                    .map(FortuneUserGroupRelationEntity::getGroupId)
+                                    .filter(Objects::nonNull)
+                                    .distinct()
+                                    .toList();
+                            if (!remainingGroupIds.isEmpty()) {
+                                List<FortuneGroupEntity> enabledGroups =
+                                        fortuneGroupRepo.getEnableByGroupIds(remainingGroupIds);
+                                if (!enabledGroups.isEmpty()) {
+                                    java.util.Set<Long> enabledGroupIdSet = enabledGroups.stream()
+                                            .map(FortuneGroupEntity::getGroupId)
+                                            .collect(Collectors.toSet());
+                                    java.util.List<Long> orderedCandidates = new java.util.ArrayList<>();
+                                    remainingRelations.stream()
+                                            .filter(rel -> enabledGroupIdSet.contains(rel.getGroupId())
+                                                    && Objects.equals(RoleTypeEnum.OWNER.getValue(), rel.getRoleType()))
+                                            .map(FortuneUserGroupRelationEntity::getGroupId)
+                                            .forEach(orderedCandidates::add);
+                                    enabledGroups.stream()
+                                            .map(FortuneGroupEntity::getGroupId)
+                                            .filter(gid -> !orderedCandidates.contains(gid))
+                                            .forEach(orderedCandidates::add);
+                                    for (Long candidateGroupId : orderedCandidates) {
+                                        if (!lockedSnapshot.contains(candidateGroupId)) {
+                                            if (candidateGroupId <= maxLockedGroupId) {
+                                                // 严禁在事务中途逆序补锁更小的 groupId（防 AB-BA 死锁）：首轮自动回滚并合并升序锁集重试
+                                                if (retryOnOutOfOrder) {
+                                                    status.setRollbackOnly();
+                                                    return candidateGroupId;
+                                                }
+                                                continue;
+                                            }
+                                            if (fortuneGroupRepo.lockGroup(candidateGroupId) != 1) {
+                                                continue;
+                                            }
+                                            maxLockedGroupId = candidateGroupId;
+                                        }
+                                        FortuneGroupEntity latestCandidate = fortuneGroupRepo.getById(candidateGroupId);
+                                        if (latestCandidate == null || !Boolean.TRUE.equals(latestCandidate.getEnable())) {
+                                            continue;
+                                        }
+                                        fortuneUserGroupRelationRepo.switchDefaultGroupAtomic(targetUserId, candidateGroupId);
+                                        log.info("[分组成员] 被移除成员原默认分组已自动回退切换, targetUserId={}, removedGroupId={}, fallbackGroupId={}",
+                                                targetUserId, latest.getGroupId(), candidateGroupId);
+                                        break;
                                     }
-                                    FortuneGroupEntity latestCandidate = fortuneGroupRepo.getById(candidateGroupId);
-                                    if (latestCandidate == null || !Boolean.TRUE.equals(latestCandidate.getEnable())) {
-                                        continue;
-                                    }
-                                    fortuneUserGroupRelationRepo.switchDefaultGroupAtomic(targetUserId, candidateGroupId);
-                                    log.info("[分组成员] 被移除成员原默认分组已自动回退切换, targetUserId={}, removedGroupId={}, fallbackGroupId={}",
-                                            targetUserId, latest.getGroupId(), candidateGroupId);
-                                    break;
                                 }
                             }
                         }
                     }
+                    log.info("[分组成员] 移除分组成员成功, operatorUserId={}, relationId={}, groupId={}, removedUserId={}, wasDefault={}",
+                            loginUser.getUserId(), id, latest.getGroupId(), targetUserId, wasDefault);
+                    return null;
+                });
+                if (retryGroupId == null) {
+                    break;
                 }
-                log.info("[分组成员] 移除分组成员成功, operatorUserId={}, relationId={}, groupId={}, removedUserId={}, wasDefault={}",
-                        loginUser.getUserId(), id, latest.getGroupId(), targetUserId, wasDefault);
-            });
+                sortedGroupsToLock.add(retryGroupId);
+            }
         }
     }
 

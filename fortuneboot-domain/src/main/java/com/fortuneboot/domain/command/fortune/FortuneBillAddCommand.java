@@ -58,6 +58,7 @@ public class FortuneBillAddCommand {
      */
     @Valid
     @NotNull(message = "分类和金额不能为空")
+    @Size(max = 100, message = "分类明细数量不能超过100")
     private List<CategoryAmountDTO> categoryAmountPair;
 
     /**
@@ -111,11 +112,13 @@ public class FortuneBillAddCommand {
     /**
      * 标签id
      */
+    @Size(max = 100, message = "标签数量不能超过100")
     private List<Long> tagIdList;
 
     /**
      * 成员id
      */
+    @Size(max = 100, message = "成员数量不能超过100")
     private List<Long> memberIdList;
 
     /**
@@ -128,6 +131,7 @@ public class FortuneBillAddCommand {
      * 附加费用列表（手续费/优惠）
      */
     @Valid
+    @Size(max = 100, message = "附加费用数量不能超过100")
     private List<FortuneBillExtraAddCommand> extras;
 
     /**

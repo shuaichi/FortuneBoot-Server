@@ -52,6 +52,17 @@ public class SysLoginTokenRepoImpl extends ServiceImpl<SysLoginTokenMapper, SysL
     }
 
     @Override
+    public List<SysLoginTokenEntity> listValidTokens(String username, String ipAddress, int maxRows) {
+        LambdaQueryWrapper<SysLoginTokenEntity> wrapper = new LambdaQueryWrapper<>();
+        wrapper.ge(SysLoginTokenEntity::getExpireTime, LocalDateTime.now())
+                .eq(cn.hutool.core.util.StrUtil.isNotEmpty(username), SysLoginTokenEntity::getUsername, username)
+                .eq(cn.hutool.core.util.StrUtil.isNotEmpty(ipAddress), SysLoginTokenEntity::getLoginIp, ipAddress)
+                .orderByDesc(SysLoginTokenEntity::getId);
+        return this.page(com.baomidou.mybatisplus.extension.plugins.pagination.Page.of(1, Math.max(1, maxRows), false), wrapper)
+                .getRecords();
+    }
+
+    @Override
     public List<SysLoginTokenEntity> listByTokenKeyPrefix(String prefix) {
         LambdaQueryWrapper<SysLoginTokenEntity> wrapper = new LambdaQueryWrapper<>();
         wrapper.likeRight(SysLoginTokenEntity::getTokenKey, prefix)
@@ -74,12 +85,21 @@ public class SysLoginTokenRepoImpl extends ServiceImpl<SysLoginTokenMapper, SysL
         if (userIds == null || userIds.isEmpty()) {
             return Collections.emptyList();
         }
-        LambdaQueryWrapper<SysLoginTokenEntity> wrapper = new LambdaQueryWrapper<>();
-        wrapper.select(SysLoginTokenEntity::getTokenKey)
-                .in(SysLoginTokenEntity::getUserId, userIds);
-        return this.list(wrapper).stream()
-                .map(SysLoginTokenEntity::getTokenKey)
-                .collect(Collectors.toList());
+        List<Long> cleanIds = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> result = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<SysLoginTokenEntity> wrapper = new LambdaQueryWrapper<>();
+            wrapper.select(SysLoginTokenEntity::getTokenKey)
+                    .in(SysLoginTokenEntity::getUserId, chunk);
+            this.list(wrapper).stream()
+                    .map(SysLoginTokenEntity::getTokenKey)
+                    .forEach(result::add);
+        }
+        return result;
     }
 
     @Override
@@ -94,8 +114,17 @@ public class SysLoginTokenRepoImpl extends ServiceImpl<SysLoginTokenMapper, SysL
         if (userIds == null || userIds.isEmpty()) {
             return true;
         }
-        LambdaQueryWrapper<SysLoginTokenEntity> wrapper = new LambdaQueryWrapper<>();
-        wrapper.in(SysLoginTokenEntity::getUserId, userIds);
-        return this.remove(wrapper);
+        List<Long> cleanIds = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return true;
+        }
+        boolean removedAny = false;
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<SysLoginTokenEntity> wrapper = new LambdaQueryWrapper<>();
+            wrapper.in(SysLoginTokenEntity::getUserId, chunk);
+            removedAny = this.remove(wrapper) || removedAny;
+        }
+        return removedAny;
     }
 }

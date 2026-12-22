@@ -56,15 +56,23 @@ public class FortuneFileRepoImpl extends ServiceImpl<FortuneFileMapper, FortuneF
         if (CollectionUtils.isEmpty(billIds)) {
             return Collections.emptySet();
         }
-        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
-        // 仅选择 bill_id 字段，且使用逻辑删除自动过滤有效数据
-        queryWrapper.select(FortuneFileEntity::getBillId)
-            .in(FortuneFileEntity::getBillId, billIds);
-        List<FortuneFileEntity> list = this.list(queryWrapper);
-        return list.stream()
-            .map(FortuneFileEntity::getBillId)
-            .filter(Objects::nonNull)
-            .collect(Collectors.toSet());
+        List<Long> idList = billIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (idList.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<Long> result = new java.util.HashSet<>();
+        for (int start = 0; start < idList.size(); start += 500) {
+            List<Long> chunk = idList.subList(start, Math.min(start + 500, idList.size()));
+            LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+            // 仅选择 bill_id 字段，且使用逻辑删除自动过滤有效数据
+            queryWrapper.select(FortuneFileEntity::getBillId)
+                    .in(FortuneFileEntity::getBillId, chunk);
+            this.list(queryWrapper).stream()
+                    .map(FortuneFileEntity::getBillId)
+                    .filter(Objects::nonNull)
+                    .forEach(result::add);
+        }
+        return result;
     }
 
     @Override
@@ -94,9 +102,13 @@ public class FortuneFileRepoImpl extends ServiceImpl<FortuneFileMapper, FortuneF
         if (CollectionUtils.isEmpty(goodsKeeperIds)) {
             return;
         }
-        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
-        queryWrapper.in(FortuneFileEntity::getGoodsKeeperId, goodsKeeperIds);
-        this.remove(queryWrapper);
+        List<Long> idList = goodsKeeperIds.stream().filter(Objects::nonNull).distinct().toList();
+        for (int start = 0; start < idList.size(); start += 500) {
+            List<Long> chunk = idList.subList(start, Math.min(start + 500, idList.size()));
+            LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+            queryWrapper.in(FortuneFileEntity::getGoodsKeeperId, chunk);
+            this.remove(queryWrapper);
+        }
     }
 
     @Override
@@ -113,14 +125,22 @@ public class FortuneFileRepoImpl extends ServiceImpl<FortuneFileMapper, FortuneF
         if (CollectionUtils.isEmpty(goodsKeeperIds)) {
             return Collections.emptySet();
         }
-        LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
-        queryWrapper.select(FortuneFileEntity::getGoodsKeeperId)
-                .in(FortuneFileEntity::getGoodsKeeperId, goodsKeeperIds);
-        List<FortuneFileEntity> list = this.list(queryWrapper);
-        return list.stream()
-                .map(FortuneFileEntity::getGoodsKeeperId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
+        List<Long> idList = goodsKeeperIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (idList.isEmpty()) {
+            return Collections.emptySet();
+        }
+        Set<Long> result = new java.util.HashSet<>();
+        for (int start = 0; start < idList.size(); start += 500) {
+            List<Long> chunk = idList.subList(start, Math.min(start + 500, idList.size()));
+            LambdaQueryWrapper<FortuneFileEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneFileEntity.class);
+            queryWrapper.select(FortuneFileEntity::getGoodsKeeperId)
+                    .in(FortuneFileEntity::getGoodsKeeperId, chunk);
+            this.list(queryWrapper).stream()
+                    .map(FortuneFileEntity::getGoodsKeeperId)
+                    .filter(Objects::nonNull)
+                    .forEach(result::add);
+        }
+        return result;
     }
 
 }

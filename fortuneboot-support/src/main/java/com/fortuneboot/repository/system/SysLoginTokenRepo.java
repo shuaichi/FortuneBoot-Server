@@ -32,6 +32,10 @@ public interface SysLoginTokenRepo extends IService<SysLoginTokenEntity> {
      */
     List<SysLoginTokenEntity> listValidTokens();
 
+    default List<SysLoginTokenEntity> listValidTokens(String username, String ipAddress, int maxRows) {
+        return listValidTokens();
+    }
+
     /**
      * 根据 tokenKey 模糊查询匹配的令牌
      */

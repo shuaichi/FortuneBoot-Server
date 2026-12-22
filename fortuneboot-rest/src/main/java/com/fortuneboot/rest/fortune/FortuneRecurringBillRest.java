@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -32,6 +33,7 @@ import java.util.List;
  * @author zhangchi118
  * @date 2025/7/4 19:28
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/recurring/bill")

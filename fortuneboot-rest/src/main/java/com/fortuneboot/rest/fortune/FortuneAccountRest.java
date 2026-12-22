@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -27,6 +28,7 @@ import java.util.List;
  * @Author work.chi.zhang@gmail.com
  * @Date 2025/1/10 22:44
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/account")
@@ -91,7 +93,7 @@ public class FortuneAccountRest {
 
     @Operation(summary = "删除账户")
     @DeleteMapping("/{groupId}/{accountId}/remove")
-    @AccessLog(title = "好记-账户管理", businessType = BusinessTypeEnum.ADD)
+    @AccessLog(title = "好记-账户管理", businessType = BusinessTypeEnum.DELETE)
     @PreAuthorize("@fortune.groupActorPermission(#groupId)")
     public ResponseDTO<Void> remove(@PathVariable @Positive Long groupId, @PathVariable @Positive Long accountId){
         fortuneAccountService.remove(groupId,accountId);

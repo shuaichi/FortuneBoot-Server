@@ -82,12 +82,40 @@ public class SysUserRepoImpl extends ServiceImpl<SysUserMapper, SysUserEntity> i
     }
 
     @Override
+    public List<SysUserEntity> listByIds(java.util.Collection<? extends java.io.Serializable> idList) {
+        if (CollectionUtils.isEmpty(idList)) {
+            return List.of();
+        }
+        List<java.io.Serializable> ids = idList.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .collect(java.util.stream.Collectors.toList());
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<SysUserEntity> result = new java.util.ArrayList<>();
+        for (int start = 0; start < ids.size(); start += 500) {
+            result.addAll(super.listByIds(ids.subList(start, Math.min(start + 500, ids.size()))));
+        }
+        return result;
+    }
+
+    @Override
     public List<SysUserEntity> getUsersByIds(List<Long> userIds) {
         if (CollectionUtils.isEmpty(userIds)) {
             return List.of();
         }
-        LambdaQueryWrapper<SysUserEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(SysUserEntity.class);
-        queryWrapper.in(SysUserEntity::getUserId, userIds);
-        return this.list(queryWrapper);
+        List<Long> cleanIds = userIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return List.of();
+        }
+        List<SysUserEntity> result = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<SysUserEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(SysUserEntity.class);
+            queryWrapper.in(SysUserEntity::getUserId, chunk);
+            result.addAll(this.list(queryWrapper));
+        }
+        return result;
     }
 }

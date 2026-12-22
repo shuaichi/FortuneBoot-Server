@@ -31,6 +31,9 @@ class CsvWriterUtilTest {
         assertThat(CsvWriterUtil.cell("+1", false)).isEqualTo("\"'+1\"");
         assertThat(CsvWriterUtil.cell("-1", false)).isEqualTo("\"'-1\"");
         assertThat(CsvWriterUtil.cell("@cmd", false)).isEqualTo("\"'@cmd\"");
+        assertThat(CsvWriterUtil.cell("\t=1+1", false)).isEqualTo("\"'\t=1+1\"");
+        assertThat(CsvWriterUtil.cell("\r=1+1", false)).isEqualTo("\"'\r=1+1\"");
+        assertThat(CsvWriterUtil.cell("  =1+1", false)).isEqualTo("\"'  =1+1\"");
     }
 
     @Test

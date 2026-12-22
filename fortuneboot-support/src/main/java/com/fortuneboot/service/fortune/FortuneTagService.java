@@ -15,17 +15,23 @@ import com.fortuneboot.domain.query.fortune.FortuneTagQuery;
 import com.fortuneboot.domain.vo.fortune.FortuneTagVo;
 import com.fortuneboot.factory.fortune.factory.FortuneTagFactory;
 import com.fortuneboot.factory.fortune.model.FortuneTagModel;
+import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
+import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.fortune.FortuneGoodsKeeperRepo;
 import com.fortuneboot.repository.fortune.FortuneTagRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneTagRepo;
+import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
 import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillReferenceGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -48,6 +54,30 @@ public class FortuneTagService {
     private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
 
     private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
+
+    @Autowired(required = false)
+    private FortuneBookRepo fortuneBookRepo;
+
+    @Autowired(required = false)
+    private FinanceOrderReferenceGuard financeOrderReferenceGuard;
+
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    private <T> T executeWithBookGroupLock(Long bookId, Supplier<T> action) {
+        FortuneBookEntity preBook = (fortuneBookRepo != null && bookId != null) ? fortuneBookRepo.getById(bookId) : null;
+        Long preGroupId = preBook == null ? null : preBook.getGroupId();
+        Supplier<T> lockedAction = () -> {
+            if (financeOrderReferenceGuard != null && preGroupId != null) {
+                financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            }
+            return action.get();
+        };
+        if (transactionTemplate != null && !TransactionSynchronizationManager.isActualTransactionActive()) {
+            return transactionTemplate.execute(status -> lockedAction.get());
+        }
+        return lockedAction.get();
+    }
 
     public PageDTO<FortuneTagVo> getPage(FortuneTagQuery query) {
         if (Boolean.TRUE.equals(query.getRecycleBin())) {
@@ -79,10 +109,8 @@ public class FortuneTagService {
                 return PageDTO.empty();
             }
 
-            IPage<FortuneTagEntity> result = fortuneTagRepo.page(
-                    query.toPage(),
-                    query.addQueryCondition().in(FortuneTagEntity::getTagId, rootIdSet)
-            );
+            IPage<FortuneTagEntity> result = pageByCandidateTagIds(
+                    query.toPage(), query.addQueryCondition(), rootIdSet);
 
             List<FortuneTagVo> forest = this.buildForestWithCache(result.getRecords(), new ArrayList<>(allNodesById.values()));
 
@@ -170,11 +198,8 @@ public class FortuneTagService {
             return PageDTO.empty();
         }
 
-        IPage<FortuneTagEntity> rootPage = fortuneTagRepo.page(
-                query.toPage(),
-                query.addQueryCondition(Boolean.FALSE)
-                        .in(FortuneTagEntity::getTagId, topRecycledRootIds)
-        );
+        IPage<FortuneTagEntity> rootPage = pageByCandidateTagIds(
+                query.toPage(), query.addQueryCondition(Boolean.FALSE), topRecycledRootIds);
         List<FortuneTagVo> forest = this.buildForestWithCache(
                 rootPage.getRecords(),
                 new ArrayList<>(visibleNodesById.values())
@@ -266,61 +291,67 @@ public class FortuneTagService {
     }
 
     public FortuneTagModel add(FortuneTagAddCommand addCommand) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.create();
-        fortuneTagModel.loadAddCommand(addCommand);
-        fortuneTagModel.checkTagExist();
-        fortuneTagModel.checkHeight();
-        if (!Boolean.FALSE.equals(fortuneTagModel.getEnable())) {
-            fortuneTagModel.checkParentDisabled();
-        }
-        fortuneTagModel.insert();
-        return fortuneTagModel;
+        return executeWithBookGroupLock(addCommand.getBookId(), () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.create();
+            fortuneTagModel.loadAddCommand(addCommand);
+            fortuneTagModel.checkTagExist();
+            fortuneTagModel.checkHeight();
+            if (!Boolean.FALSE.equals(fortuneTagModel.getEnable())) {
+                fortuneTagModel.checkParentDisabled();
+            }
+            fortuneTagModel.insert();
+            return fortuneTagModel;
+        });
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneTagModifyCommand modifyCommand) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(modifyCommand.getTagId());
-        fortuneTagModel.checkBookId(modifyCommand.getBookId());
-        fortuneTagModel.checkParentId(modifyCommand.getParentId());
-        Boolean previousEnable = fortuneTagModel.getEnable();
-        if (Boolean.TRUE.equals(modifyCommand.getEnable())
-                && (!Boolean.TRUE.equals(previousEnable) || !Boolean.TRUE.equals(fortuneTagModel.getRecycleBin()))) {
-            fortuneTagModel.checkParentInRecycleBin();
-            fortuneTagModel.checkParentDisabled();
-        }
-        fortuneTagModel.loadModifyCommand(modifyCommand);
-        fortuneTagModel.checkTagExist();
-        fortuneTagModel.updateById();
-        if (Objects.isNull(fortuneTagModel.getIcon())
-                || Objects.isNull(fortuneTagModel.getSort())
-                || Objects.isNull(fortuneTagModel.getRemark())) {
-            fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
-                    .eq(FortuneTagEntity::getTagId, fortuneTagModel.getTagId())
-                    .set(Objects.isNull(fortuneTagModel.getIcon()), FortuneTagEntity::getIcon, null)
-                    .set(Objects.isNull(fortuneTagModel.getSort()), FortuneTagEntity::getSort, null)
-                    .set(Objects.isNull(fortuneTagModel.getRemark()), FortuneTagEntity::getRemark, null));
-        }
-        if (Boolean.FALSE.equals(modifyCommand.getEnable()) && !Boolean.FALSE.equals(previousEnable)) {
-            List<Long> cascadeIds = collectSameBookSubtreeIds(
-                    fortuneTagModel.getBookId(), fortuneTagModel.getTagId());
-            fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
-                    .eq(FortuneTagEntity::getBookId, fortuneTagModel.getBookId())
-                    .in(FortuneTagEntity::getTagId, cascadeIds)
-                    .set(FortuneTagEntity::getEnable, Boolean.FALSE));
-        }
+        executeWithBookGroupLock(modifyCommand.getBookId(), () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(modifyCommand.getTagId());
+            fortuneTagModel.checkBookId(modifyCommand.getBookId());
+            fortuneTagModel.checkParentId(modifyCommand.getParentId());
+            Boolean previousEnable = fortuneTagModel.getEnable();
+            if (Boolean.TRUE.equals(modifyCommand.getEnable())
+                    && (!Boolean.TRUE.equals(previousEnable) || !Boolean.TRUE.equals(fortuneTagModel.getRecycleBin()))) {
+                fortuneTagModel.checkParentInRecycleBin();
+                fortuneTagModel.checkParentDisabled();
+            }
+            fortuneTagModel.loadModifyCommand(modifyCommand);
+            fortuneTagModel.checkTagExist();
+            fortuneTagModel.updateById();
+            if (Objects.isNull(fortuneTagModel.getIcon())
+                    || Objects.isNull(fortuneTagModel.getSort())
+                    || Objects.isNull(fortuneTagModel.getRemark())) {
+                fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
+                        .eq(FortuneTagEntity::getTagId, fortuneTagModel.getTagId())
+                        .set(Objects.isNull(fortuneTagModel.getIcon()), FortuneTagEntity::getIcon, null)
+                        .set(Objects.isNull(fortuneTagModel.getSort()), FortuneTagEntity::getSort, null)
+                        .set(Objects.isNull(fortuneTagModel.getRemark()), FortuneTagEntity::getRemark, null));
+            }
+            if (Boolean.FALSE.equals(modifyCommand.getEnable()) && !Boolean.FALSE.equals(previousEnable)) {
+                List<Long> cascadeIds = collectSameBookSubtreeIds(
+                        fortuneTagModel.getBookId(), fortuneTagModel.getTagId());
+                updateTagEnableInBatches(fortuneTagModel.getBookId(), cascadeIds, Boolean.FALSE);
+            }
+            return null;
+        });
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void moveToRecycleBin(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, tagId);
-        fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
-                .eq(FortuneTagEntity::getBookId, bookId)
-                .in(FortuneTagEntity::getTagId, cascadeIds)
-                .set(FortuneTagEntity::getRecycleBin, Boolean.TRUE));
-        log.info("[标签管理] 标签移入回收站（含子孙级联）, bookId={}, rootTagId={}, cascadedIds={}",
-                bookId, tagId, cascadeIds);
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, tagId);
+            for (int start = 0; start < cascadeIds.size(); start += 500) {
+                List<Long> chunk = cascadeIds.subList(start, Math.min(start + 500, cascadeIds.size()));
+                fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
+                        .eq(FortuneTagEntity::getBookId, bookId)
+                        .in(FortuneTagEntity::getTagId, chunk)
+                        .set(FortuneTagEntity::getRecycleBin, Boolean.TRUE));
+            }
+            log.info("[标签管理] 标签移入回收站（含子孙级联）, bookId={}, rootTagId={}, cascadedIds={}",
+                    bookId, tagId, cascadeIds);
+            return null;
+        });
     }
 
     private List<Long> collectSameBookSubtreeIds(Long bookId, Long rootTagId) {
@@ -342,8 +373,15 @@ public class FortuneTagService {
         return new ArrayList<>(visited);
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long tagId) {
+        // 事务外预读 groupId，写事务首条 SQL 先锁分组，消除与并发记账/归物绑定标签之间的引用悬空竞态
+        executeWithBookGroupLock(bookId, () -> {
+            removeSubtreeLocked(bookId, tagId);
+            return null;
+        });
+    }
+
+    private void removeSubtreeLocked(Long bookId, Long tagId) {
         FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
         fortuneTagModel.checkBookId(bookId);
         Boolean used = fortuneTagRelationRepo.existByTagId(tagId);
@@ -359,82 +397,136 @@ public class FortuneTagService {
         List<FortuneTagEntity> children = fortuneTagRepo.getByParentId(tagId);
         for (FortuneTagEntity child : children) {
             if (Objects.equals(child.getBookId(), bookId)) {
-                this.remove(bookId, child.getTagId());
+                this.removeSubtreeLocked(bookId, child.getTagId());
             }
         }
     }
 
     public void putBack(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.checkParentInRecycleBin();
-        fortuneTagModel.setRecycleBin(Boolean.FALSE);
-        fortuneTagModel.updateById();
-        log.info("[标签管理] 标签移出回收站, bookId={}, tagId={}", bookId, tagId);
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.checkParentInRecycleBin();
+            fortuneTagModel.setRecycleBin(Boolean.FALSE);
+            fortuneTagModel.updateById();
+            log.info("[标签管理] 标签移出回收站, bookId={}, tagId={}", bookId, tagId);
+            return null;
+        });
     }
 
     public void canExpense(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setCanExpense(Boolean.TRUE);
-        fortuneTagModel.updateById();
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.setCanExpense(Boolean.TRUE);
+            fortuneTagModel.updateById();
+            return null;
+        });
     }
 
     public void cannotExpense(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setCanExpense(Boolean.FALSE);
-        fortuneTagModel.updateById();
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.setCanExpense(Boolean.FALSE);
+            fortuneTagModel.updateById();
+            return null;
+        });
     }
 
     public void canIncome(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setCanIncome(Boolean.TRUE);
-        fortuneTagModel.updateById();
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.setCanIncome(Boolean.TRUE);
+            fortuneTagModel.updateById();
+            return null;
+        });
     }
 
     public void cannotIncome(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setCanIncome(Boolean.FALSE);
-        fortuneTagModel.updateById();
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.setCanIncome(Boolean.FALSE);
+            fortuneTagModel.updateById();
+            return null;
+        });
     }
 
     public void canTransfer(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setCanTransfer(Boolean.TRUE);
-        fortuneTagModel.updateById();
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.setCanTransfer(Boolean.TRUE);
+            fortuneTagModel.updateById();
+            return null;
+        });
     }
 
     public void cannotTransfer(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.setCanTransfer(Boolean.FALSE);
-        fortuneTagModel.updateById();
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.setCanTransfer(Boolean.FALSE);
+            fortuneTagModel.updateById();
+            return null;
+        });
     }
 
     public void enable(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        fortuneTagModel.checkParentInRecycleBin();
-        fortuneTagModel.checkParentDisabled();
-        fortuneTagModel.setEnable(Boolean.TRUE);
-        fortuneTagModel.updateById();
-        log.info("[标签管理] 启用标签, bookId={}, tagId={}", bookId, tagId);
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            fortuneTagModel.checkParentInRecycleBin();
+            fortuneTagModel.checkParentDisabled();
+            fortuneTagModel.setEnable(Boolean.TRUE);
+            fortuneTagModel.updateById();
+            log.info("[标签管理] 启用标签, bookId={}, tagId={}", bookId, tagId);
+            return null;
+        });
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void disable(Long bookId, Long tagId) {
-        FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
-        fortuneTagModel.checkBookId(bookId);
-        List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, tagId);
-        fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
-                .eq(FortuneTagEntity::getBookId, bookId)
-                .in(FortuneTagEntity::getTagId, cascadeIds)
-                .set(FortuneTagEntity::getEnable, Boolean.FALSE));
-        log.info("[标签管理] 停用标签（含子孙级联）, bookId={}, rootTagId={}, cascadedIds={}",
-                bookId, tagId, cascadeIds);
+        executeWithBookGroupLock(bookId, () -> {
+            FortuneTagModel fortuneTagModel = fortuneTagFactory.loadById(tagId);
+            fortuneTagModel.checkBookId(bookId);
+            List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, tagId);
+            updateTagEnableInBatches(bookId, cascadeIds, Boolean.FALSE);
+            log.info("[标签管理] 停用标签（含子孙级联）, bookId={}, rootTagId={}, cascadedIds={}",
+                    bookId, tagId, cascadeIds);
+            return null;
+        });
+    }
+
+    private void updateTagEnableInBatches(Long bookId, List<Long> tagIds, Boolean enable) {
+        for (int start = 0; start < tagIds.size(); start += 500) {
+            List<Long> chunk = tagIds.subList(start, Math.min(start + 500, tagIds.size()));
+            fortuneTagRepo.update(null, new LambdaUpdateWrapper<FortuneTagEntity>()
+                    .eq(FortuneTagEntity::getBookId, bookId)
+                    .in(FortuneTagEntity::getTagId, chunk)
+                    .set(FortuneTagEntity::getEnable, enable));
+        }
+    }
+
+    private IPage<FortuneTagEntity> pageByCandidateTagIds(com.baomidou.mybatisplus.extension.plugins.pagination.Page<FortuneTagEntity> page,
+                                                          LambdaQueryWrapper<FortuneTagEntity> baseQuery,
+                                                          Set<Long> candidateIds) {
+        if (candidateIds.size() <= 500) {
+            return fortuneTagRepo.page(page, baseQuery.in(FortuneTagEntity::getTagId, candidateIds));
+        }
+        List<FortuneTagEntity> matched = fortuneTagRepo.list(baseQuery).stream()
+                .filter(item -> candidateIds.contains(item.getTagId()))
+                .toList();
+        page.setTotal(matched.size());
+        long offset = Math.max(0L, (page.getCurrent() - 1L) * page.getSize());
+        if (offset >= matched.size()) {
+            page.setRecords(List.of());
+            return page;
+        }
+        int fromIndex = (int) offset;
+        int toIndex = (int) Math.min(matched.size(), offset + page.getSize());
+        page.setRecords(matched.subList(fromIndex, toIndex));
+        return page;
     }
 }

@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.BusinessTypeEnum;
@@ -28,6 +29,7 @@ import java.util.List;
  * @author zhangchi118
  * @date 2025/5/6 11:01
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/goods/keeper")

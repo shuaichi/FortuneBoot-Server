@@ -51,6 +51,11 @@ public class FortuneBalanceSnapshotService {
     private static final int BILL_PAGE_SIZE = 1000;
     private static final int SNAPSHOT_BATCH_SIZE = 1000;
     private static final int REBUILD_YEARS = 5;
+    /**
+     * confirmedBillWrapper 中 accountIds 同时绑定于 account_id IN (...) OR to_account_id IN (...)，
+     * 单批上限取 400（双倍绑定 800 个参数 + 固定过滤参数 < 999），防止大分组在 SQLite 下触发 too many SQL variables。
+     */
+    private static final int ACCOUNT_QUERY_CHUNK_SIZE = 400;
 
     private final FortuneBookRepo fortuneBookRepo;
     private final FortuneGroupRepo fortuneGroupRepo;
@@ -75,21 +80,54 @@ public class FortuneBalanceSnapshotService {
         rebuildDailySnapshots(LocalDate.now());
     }
 
-    public void rebuildDailySnapshots(LocalDate anchorDate) {
-        // 【工程陷阱说明 / 防误报】：在开启写事务前先预读候选 groupIds，进入 transactionTemplate 后首条 SQL 立即按升序 lockGroup，
-        // 避免 MySQL REPEATABLE READ 在加锁前执行 SELECT 冻结旧 MVCC ReadView，导致账户实时余额与新提交账单对不上。
-        List<Long> preGroupIds = fortuneGroupRepo.list().stream()
-                .map(FortuneGroupEntity::getGroupId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .sorted()
-                .toList();
-        transactionTemplate.executeWithoutResult(status -> rebuildAllGroupsInTransaction(anchorDate, preGroupIds));
+    private record FullRebuildAttemptResult(Set<Long> retryOutOfOrderGroupIds, Set<Long> deferredGroupIds) {
     }
 
-    private void rebuildAllGroupsInTransaction(LocalDate anchorDate, List<Long> preGroupIds) {
+    public void rebuildDailySnapshots(LocalDate anchorDate) {
+        // 【工程陷阱说明 / 防误报】：
+        // 1. 开启写事务前先预读候选 groupIds，进入 transactionTemplate 后首条 SQL 立即按 groupId 严格升序加锁，
+        //    避免 MySQL REPEATABLE READ 在加锁前执行 SELECT 冻结旧 MVCC ReadView，导致账户实时余额与新提交账单对不上。
+        // 2. 若预读与二次扫描间隙并发插入了 groupId <= maxLockedGroupId 的分组，严禁在持高序号锁时逆序补锁低序号分组（防 AB-BA 死锁）：
+        //    首轮检测到逆序新分组时自动回滚并以合并后的升序集合重试一次；若重试轮仍再次并发插入更低序号新分组，
+        //    主事务保留该未加锁分组的既有快照（不触碰未锁分组行），并在主事务提交释放锁后立即开启独立升序事务补算该分组。
+        java.util.TreeSet<Long> candidateGroupIds = fortuneGroupRepo.list().stream()
+                .map(FortuneGroupEntity::getGroupId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(java.util.TreeSet::new));
+        Set<Long> deferredGroupIds = Set.of();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            final boolean retryOnOutOfOrder = (attempt == 0);
+            final List<Long> orderedPreGroupIds = List.copyOf(candidateGroupIds);
+            FullRebuildAttemptResult attemptResult = transactionTemplate.execute(status -> {
+                FullRebuildAttemptResult result = rebuildAllGroupsInTransaction(
+                        anchorDate, orderedPreGroupIds, retryOnOutOfOrder);
+                if (!result.retryOutOfOrderGroupIds().isEmpty()) {
+                    status.setRollbackOnly();
+                }
+                return result;
+            });
+            if (attemptResult == null || attemptResult.retryOutOfOrderGroupIds().isEmpty()) {
+                deferredGroupIds = attemptResult == null ? Set.of() : attemptResult.deferredGroupIds();
+                break;
+            }
+            candidateGroupIds.addAll(attemptResult.retryOutOfOrderGroupIds());
+        }
+        if (!deferredGroupIds.isEmpty()) {
+            List<Long> sortedDeferred = deferredGroupIds.stream().sorted().toList();
+            LocalDate windowStartDate = anchorDate.minusYears(REBUILD_YEARS);
+            transactionTemplate.executeWithoutResult(
+                    status -> rebuildAccountsInTransaction(sortedDeferred, anchorDate, windowStartDate, true));
+        }
+    }
+
+    private FullRebuildAttemptResult rebuildAllGroupsInTransaction(LocalDate anchorDate,
+                                                                   List<Long> preGroupIds,
+                                                                   boolean retryOnOutOfOrder) {
+        long maxLockedGroupId = Long.MIN_VALUE;
         for (Long groupId : preGroupIds) {
-            if (fortuneGroupRepo.lockGroup(groupId) != 1) {
+            if (fortuneGroupRepo.lockGroup(groupId) == 1) {
+                maxLockedGroupId = Math.max(maxLockedGroupId, groupId);
+            } else {
                 log.debug("跳过快照重算期间已删除的分组: groupId={}", groupId);
             }
         }
@@ -99,18 +137,43 @@ public class FortuneBalanceSnapshotService {
                 .collect(Collectors.toMap(FortuneGroupEntity::getGroupId,
                         group -> Objects.requireNonNullElse(group.getDefaultCurrency(), ""),
                         (left, right) -> left));
-        groupCurrencyMap.keySet().stream()
+        List<Long> newlyDiscoveredGroupIds = new ArrayList<>(groupCurrencyMap.keySet()).stream()
                 .filter(id -> !preGroupIds.contains(id))
                 .sorted()
-                .forEach(financeOrderScopeLock::lockGroup);
+                .toList();
+        Set<Long> outOfOrderGroupIds = new java.util.LinkedHashSet<>();
+        Set<Long> deferredOutOfOrderGroupIds = new java.util.LinkedHashSet<>();
+        for (Long newGroupId : newlyDiscoveredGroupIds) {
+            if (newGroupId <= maxLockedGroupId) {
+                if (retryOnOutOfOrder) {
+                    outOfOrderGroupIds.add(newGroupId);
+                } else {
+                    log.warn("快照重算重试轮次检测到非单调低序号分组，将在主事务提交后单独升序补算: newGroupId={}, maxLockedGroupId={}",
+                            newGroupId, maxLockedGroupId);
+                    deferredOutOfOrderGroupIds.add(newGroupId);
+                    groupCurrencyMap.remove(newGroupId);
+                }
+                continue;
+            }
+            if (fortuneGroupRepo.lockGroup(newGroupId) == 1) {
+                maxLockedGroupId = newGroupId;
+            } else {
+                log.debug("跳过快照重算期间并发新建后又删除的分组: groupId={}", newGroupId);
+                groupCurrencyMap.remove(newGroupId);
+            }
+        }
+        if (!outOfOrderGroupIds.isEmpty()) {
+            return new FullRebuildAttemptResult(outOfOrderGroupIds, Set.of());
+        }
+        List<Long> excludedGroups = List.copyOf(deferredOutOfOrderGroupIds);
         // 仅纳入有效分组下的账户，避免孤儿账户（所属分组已软删）拖垮全量重算
         List<FortuneAccountEntity> accounts = listSnapshotAccounts().stream()
                 .filter(account -> groupCurrencyMap.containsKey(account.getGroupId()))
                 .toList();
         if (accounts.isEmpty()) {
-            fortuneBalanceSnapshotRepo.removeAllSnapshots();
+            fortuneBalanceSnapshotRepo.removeAllSnapshotsExceptGroups(excludedGroups);
             log.info("账户余额每日快照重算完成：无可纳入快照的账户，已清空旧快照，锚点日期: {}", anchorDate);
-            return;
+            return new FullRebuildAttemptResult(Set.of(), deferredOutOfOrderGroupIds);
         }
 
         LocalDate windowStartDate = anchorDate.minusYears(REBUILD_YEARS);
@@ -122,7 +185,7 @@ public class FortuneBalanceSnapshotService {
                 .filter(book -> book.getBookId() != null)
                 .collect(Collectors.toMap(FortuneBookEntity::getBookId, book -> book, (left, right) -> left));
 
-        fortuneBalanceSnapshotRepo.removeAllSnapshots();
+        fortuneBalanceSnapshotRepo.removeAllSnapshotsExceptGroups(excludedGroups);
         long snapshotCount = 0L;
         Set<Long> isolatedErrorGroups = new java.util.HashSet<>();
         for (LocalDate date = anchorDate; !date.isBefore(startDate); date = date.minusDays(1)) {
@@ -137,16 +200,20 @@ public class FortuneBalanceSnapshotService {
                 balanceMap.computeIfPresent(entry.getKey(), (accountId, balance) -> balance.subtract(entry.getValue()));
             }
         }
+        if (!isolatedErrorGroups.isEmpty()) {
+            fortuneBalanceSnapshotRepo.removeByGroupIds(List.copyOf(isolatedErrorGroups));
+        }
 
         log.info("账户余额每日快照重算完成，起始日期: {}，锚点日期: {}，账户数: {}，账单数: {}，快照数: {}",
                 startDate, anchorDate, accounts.size(), changeLoadResult.billCount(), snapshotCount);
+        return new FullRebuildAttemptResult(Set.of(), deferredOutOfOrderGroupIds);
     }
 
     public void rebuildDailySnapshots(List<Long> accountIds, LocalDate anchorDate, LocalDate startDate) {
         if (accountIds == null || accountIds.isEmpty()) {
             return;
         }
-        // 事务外预读目标账户所属分组（不过滤已停用/不计入净资产账户，确保对其历史单据分录执行作废/反确认时仍能重算并清理分组快照）
+        // 事务外预读目标账户所属分组（FortuneAccountRepoImpl.listByIds 内部已按 500 条分片并过滤 null，无 SQLite 999 变量溢出风险）
         List<Long> sortedGroupIds = fortuneAccountRepo.listByIds(accountIds).stream()
                 .map(FortuneAccountEntity::getGroupId)
                 .filter(Objects::nonNull)
@@ -157,20 +224,38 @@ public class FortuneBalanceSnapshotService {
             return;
         }
         transactionTemplate.executeWithoutResult(
-                status -> rebuildAccountsInTransaction(sortedGroupIds, anchorDate, startDate));
+                status -> rebuildAccountsInTransaction(sortedGroupIds, anchorDate, startDate, false));
     }
 
-    private void rebuildAccountsInTransaction(List<Long> sortedGroupIds, LocalDate anchorDate, LocalDate startDate) {
-        sortedGroupIds.forEach(financeOrderScopeLock::lockGroup);
+    private void rebuildAccountsInTransaction(List<Long> sortedGroupIds,
+                                              LocalDate anchorDate,
+                                              LocalDate startDate,
+                                              boolean fullGroupRebuild) {
+        List<Long> lockedGroupIds = new ArrayList<>(sortedGroupIds.size());
+        for (Long groupId : sortedGroupIds) {
+            if (fortuneGroupRepo.lockGroup(groupId) == 1) {
+                lockedGroupIds.add(groupId);
+            } else {
+                log.debug("跳过快照重算期间已删除的分组: groupId={}", groupId);
+            }
+        }
+        if (lockedGroupIds.isEmpty()) {
+            return;
+        }
         LocalDate rebuildStartDate = maxDate(startDate, anchorDate.minusYears(REBUILD_YEARS));
-        Map<Long, String> groupCurrencyMap = fortuneGroupRepo.listByIds(sortedGroupIds).stream()
+        Map<Long, String> groupCurrencyMap = fortuneGroupRepo.listByIds(lockedGroupIds).stream()
                 .filter(group -> group.getGroupId() != null)
                 .collect(Collectors.toMap(FortuneGroupEntity::getGroupId,
                         group -> Objects.requireNonNullElse(group.getDefaultCurrency(), ""),
                         (left, right) -> left));
-        // 按 groupId 全量清理重算窗口内的旧快照，彻底消除已删除/已停用/不计入净资产兄弟账户残留行污染 MAX(s.net_assets)
-        fortuneBalanceSnapshotRepo.removeByGroupIdsAndDateBetween(
-                sortedGroupIds, rebuildStartDate, anchorDate);
+        // 全量补算模式（fullGroupRebuild=true）按 groupId 清理全部历史快照（含超过 5 年陈旧行）并启用单分组异常隔离，与主重算语义完全一致；
+        // 常规增量重算模式按 groupId 清理重算窗口内的旧快照，消除已删除/已停用/不计入净资产兄弟账户残留行污染 MAX(s.net_assets)
+        if (fullGroupRebuild) {
+            fortuneBalanceSnapshotRepo.removeByGroupIds(lockedGroupIds);
+        } else {
+            fortuneBalanceSnapshotRepo.removeByGroupIdsAndDateBetween(
+                    lockedGroupIds, rebuildStartDate, anchorDate);
+        }
         List<FortuneAccountEntity> groupAccounts = listSnapshotAccounts().stream()
                 .filter(account -> groupCurrencyMap.containsKey(account.getGroupId()))
                 .toList();
@@ -183,9 +268,10 @@ public class FortuneBalanceSnapshotService {
         Map<Long, FortuneBookEntity> bookMap = fortuneBookRepo.list().stream()
                 .filter(book -> book.getBookId() != null)
                 .collect(Collectors.toMap(FortuneBookEntity::getBookId, book -> book, (left, right) -> left));
+        Set<Long> isolatedErrorGroups = fullGroupRebuild ? new java.util.HashSet<>() : null;
         for (LocalDate date = anchorDate; !date.isBefore(rebuildStartDate); date = date.minusDays(1)) {
             List<FortuneBalanceSnapshotEntity> snapshots = buildSnapshots(
-                    date, groupAccounts, balanceMap, bookMap, groupCurrencyMap);
+                    date, groupAccounts, balanceMap, bookMap, groupCurrencyMap, isolatedErrorGroups);
             if (!snapshots.isEmpty()) {
                 fortuneBalanceSnapshotRepo.saveBatch(snapshots, SNAPSHOT_BATCH_SIZE);
             }
@@ -193,6 +279,9 @@ public class FortuneBalanceSnapshotService {
             for (Map.Entry<Long, BigDecimal> entry : dailyDelta.entrySet()) {
                 balanceMap.computeIfPresent(entry.getKey(), (accountId, balance) -> balance.subtract(entry.getValue()));
             }
+        }
+        if (isolatedErrorGroups != null && !isolatedErrorGroups.isEmpty()) {
+            fortuneBalanceSnapshotRepo.removeByGroupIds(List.copyOf(isolatedErrorGroups));
         }
     }
 
@@ -230,31 +319,56 @@ public class FortuneBalanceSnapshotService {
         Map<Long, BigDecimal> futureDeltaMap = new HashMap<>();
         LocalDate startDate = null;
         long billCount = 0L;
-        long pageNo = 1L;
-        while (true) {
-            Page<FortuneBillEntity> page = fortuneBillRepo.page(new Page<>(pageNo, BILL_PAGE_SIZE),
-                    confirmedBillWrapper(windowStartDate, accountIds));
-            List<FortuneBillEntity> bills = page.getRecords();
-            if (bills.isEmpty()) {
-                break;
+
+        List<List<Long>> accountSlices = new ArrayList<>();
+        if (accountIds == null || accountIds.isEmpty()) {
+            accountSlices.add(null);
+        } else {
+            List<Long> distinctIds = accountIds.stream().filter(Objects::nonNull).distinct().toList();
+            if (distinctIds.isEmpty()) {
+                return new ChangeLoadResult(dailyDeltaMap, futureDeltaMap, null, 0L);
             }
-            Map<Long, List<FortuneBillExtraEntity>> extraMap = loadBillExtras(bills);
-            for (AccountBalanceChange change : calculateChanges(bills, extraMap)) {
-                if (change.tradeDate().isAfter(anchorDate)) {
-                    futureDeltaMap.merge(change.accountId(), change.amount(), BigDecimal::add);
-                    continue;
+            for (int start = 0; start < distinctIds.size(); start += ACCOUNT_QUERY_CHUNK_SIZE) {
+                accountSlices.add(distinctIds.subList(start, Math.min(start + ACCOUNT_QUERY_CHUNK_SIZE, distinctIds.size())));
+            }
+        }
+
+        // 跨分片按 billId 去重：防止转账单（转出账户在分片 A、转入账户在分片 B）在两个分片中各命中一次导致双倍冲减余额快照
+        Set<Long> seenBillIds = accountSlices.size() > 1 ? new java.util.HashSet<>() : null;
+        for (List<Long> slice : accountSlices) {
+            long pageNo = 1L;
+            while (true) {
+                Page<FortuneBillEntity> page = fortuneBillRepo.page(new Page<>(pageNo, BILL_PAGE_SIZE),
+                        confirmedBillWrapper(windowStartDate, slice));
+                List<FortuneBillEntity> rawBills = page.getRecords();
+                if (rawBills.isEmpty()) {
+                    break;
                 }
-                dailyDeltaMap.computeIfAbsent(change.tradeDate(), date -> new HashMap<>())
-                        .merge(change.accountId(), change.amount(), BigDecimal::add);
-                if (startDate == null || change.tradeDate().isBefore(startDate)) {
-                    startDate = change.tradeDate();
+                List<FortuneBillEntity> bills = seenBillIds == null
+                        ? rawBills
+                        : rawBills.stream()
+                        .filter(bill -> bill.getBillId() == null || seenBillIds.add(bill.getBillId()))
+                        .toList();
+                if (!bills.isEmpty()) {
+                    Map<Long, List<FortuneBillExtraEntity>> extraMap = loadBillExtras(bills);
+                    for (AccountBalanceChange change : calculateChanges(bills, extraMap)) {
+                        if (change.tradeDate().isAfter(anchorDate)) {
+                            futureDeltaMap.merge(change.accountId(), change.amount(), BigDecimal::add);
+                            continue;
+                        }
+                        dailyDeltaMap.computeIfAbsent(change.tradeDate(), date -> new HashMap<>())
+                                .merge(change.accountId(), change.amount(), BigDecimal::add);
+                        if (startDate == null || change.tradeDate().isBefore(startDate)) {
+                            startDate = change.tradeDate();
+                        }
+                    }
+                    billCount += bills.size();
                 }
+                if (pageNo >= page.getPages()) {
+                    break;
+                }
+                pageNo++;
             }
-            billCount += bills.size();
-            if (pageNo >= page.getPages()) {
-                break;
-            }
-            pageNo++;
         }
         return new ChangeLoadResult(dailyDeltaMap, futureDeltaMap, startDate, billCount);
     }
@@ -367,56 +481,6 @@ public class FortuneBalanceSnapshotService {
                             groupId, ex.getMessage());
                 }
                 continue;
-            }
-            BigDecimal netAssets = totalAssets.subtract(totalLiabilities);
-            for (FortuneBalanceSnapshotEntity snapshot : groupSnapshots) {
-                snapshot.setTotalAssets(totalAssets);
-                snapshot.setTotalLiabilities(totalLiabilities);
-                snapshot.setNetAssets(netAssets);
-            }
-            snapshots.addAll(groupSnapshots);
-        }
-        return snapshots;
-    }
-
-    private List<FortuneBalanceSnapshotEntity> buildTargetSnapshots(LocalDate snapshotDate,
-                                                                    List<FortuneAccountEntity> targetAccounts,
-                                                                    List<FortuneAccountEntity> groupAccounts,
-                                                                    Map<Long, BigDecimal> balanceMap,
-                                                                    Map<Long, FortuneBookEntity> bookMap) {
-        Map<Long, List<FortuneAccountEntity>> accountsByGroup = groupAccounts.stream()
-                .collect(Collectors.groupingBy(FortuneAccountEntity::getGroupId, TreeMap::new, Collectors.toList()));
-        List<FortuneBalanceSnapshotEntity> snapshots = new ArrayList<>();
-        for (Map.Entry<Long, List<FortuneAccountEntity>> entry : accountsByGroup.entrySet()) {
-            Long groupId = entry.getKey();
-            BigDecimal totalAssets = BigDecimal.ZERO;
-            BigDecimal totalLiabilities = BigDecimal.ZERO;
-            List<FortuneBalanceSnapshotEntity> groupSnapshots = new ArrayList<>();
-            for (FortuneAccountEntity account : entry.getValue()) {
-                if (!accountExistsOn(account, snapshotDate)) {
-                    continue;
-                }
-                BigDecimal balance = balanceMap.getOrDefault(account.getAccountId(), BigDecimal.ZERO);
-                BigDecimal converted = convertToGroupCurrency(groupId, account, balance);
-                if (converted.compareTo(BigDecimal.ZERO) >= 0) {
-                    totalAssets = totalAssets.add(converted);
-                } else {
-                    totalLiabilities = totalLiabilities.add(converted.abs());
-                }
-                boolean target = targetAccounts.stream()
-                        .anyMatch(targetAccount -> Objects.equals(targetAccount.getAccountId(), account.getAccountId()));
-                if (!target) {
-                    continue;
-                }
-                FortuneBalanceSnapshotEntity snapshot = new FortuneBalanceSnapshotEntity();
-                snapshot.setGroupId(groupId);
-                snapshot.setBookId(resolveBookId(bookMap, groupId));
-                snapshot.setAccountId(account.getAccountId());
-                snapshot.setSnapshotDate(snapshotDate);
-                snapshot.setCurrencyCode(account.getCurrencyCode());
-                snapshot.setBalance(balance);
-                snapshot.setConvertedBalance(converted);
-                groupSnapshots.add(snapshot);
             }
             BigDecimal netAssets = totalAssets.subtract(totalLiabilities);
             for (FortuneBalanceSnapshotEntity snapshot : groupSnapshots) {

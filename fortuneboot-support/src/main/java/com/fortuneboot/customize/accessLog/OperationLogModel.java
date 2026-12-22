@@ -34,7 +34,7 @@ public class OperationLogModel extends SysOperationLogEntity {
     private final HttpServletRequest request = ServletHolderUtil.getRequest();
 
     public void fillOperatorInfo() {
-        String ip = request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1";
+        String ip = com.fortuneboot.common.utils.ip.IpUtil.getSafeClientIp(request);
         setOperatorIp(ip);
         try {
             SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
@@ -64,7 +64,7 @@ public class OperationLogModel extends SysOperationLogEntity {
             recordRequestData(joinPoint);
         }
         if (accessLog.isSaveResponseData() && jsonResult != null) {
-            this.setOperationResult(StrUtil.sub(JacksonUtil.to(jsonResult), 0, MAX_DATA_LENGTH));
+            this.setOperationResult(StrUtil.sub(JacksonUtil.toSanitizedJson(jsonResult), 0, MAX_DATA_LENGTH));
         }
     }
 

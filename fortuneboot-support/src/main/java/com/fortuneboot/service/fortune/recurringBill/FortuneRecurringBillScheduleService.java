@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Date;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.IntStream;
 
 /**
@@ -35,6 +36,7 @@ public class FortuneRecurringBillScheduleService {
     private static final String GROUP_NAME = "RecurringBillGroup";
     private static final String JOB_NAME_PREFIX = "RecurringBill_";
     private static final int LOCK_STRIPES = 256;
+    private static final int MAX_SAME_RULE_SYNC_ATTEMPTS = 8;
 
     private final Scheduler scheduler;
 
@@ -44,9 +46,16 @@ public class FortuneRecurringBillScheduleService {
     private final Object[] ruleScheduleLocks = IntStream.range(0, LOCK_STRIPES)
             .mapToObj(i -> new Object())
             .toArray();
+    private final ConcurrentHashMap<Long, RuleSyncState> ruleSyncStates = new ConcurrentHashMap<>();
 
-    private Object lockForRule(Long ruleId) {
-        return ruleScheduleLocks[Math.floorMod(Objects.hashCode(ruleId), LOCK_STRIPES)];
+    private static final class RuleSyncState {
+        long nextSeq;
+        long appliedSeq;
+        int inFlight;
+    }
+
+    private int ruleStripeIndex(Long ruleId) {
+        return Math.floorMod(Objects.hashCode(ruleId), LOCK_STRIPES);
     }
 
     /**
@@ -62,31 +71,72 @@ public class FortuneRecurringBillScheduleService {
                     new PostCommitScheduleSync(this, ruleId, rule, true));
             return;
         }
-        synchronized (lockForRule(ruleId)) {
-            doScheduleJob(rule);
-        }
+        // 非事务上下文（如 @Async 启动补偿 initRecurringBills）同样在分片锁内回读 DB 最新规则状态，防止用陈旧快照复活刚被并发停用/删除的任务
+        syncAuthoritativeState(ruleId, rule, true);
     }
 
-    private void syncFromDbAfterCommit(Long ruleId, FortuneRecurringBillRuleModel fallbackRule, boolean fallbackSchedule) {
-        synchronized (lockForRule(ruleId)) {
-            try {
-                if (ruleRepo != null) {
-                    FortuneRecurringBillRuleEntity latest = ruleRepo.getById(ruleId);
-                    if (latest == null || Boolean.TRUE.equals(latest.getDeleted()) || !Boolean.TRUE.equals(latest.getEnable())) {
-                        doDeleteJob(ruleId);
-                    } else {
-                        doScheduleJob(new FortuneRecurringBillRuleModel(latest, ruleRepo));
-                    }
-                    return;
-                }
+    private void syncAuthoritativeState(Long ruleId, FortuneRecurringBillRuleModel fallbackRule, boolean fallbackSchedule) {
+        int stripe = ruleStripeIndex(ruleId);
+        if (ruleRepo == null) {
+            synchronized (ruleScheduleLocks[stripe]) {
                 if (fallbackSchedule && fallbackRule != null) {
                     doScheduleJob(fallbackRule);
                 } else {
                     doDeleteJob(ruleId);
                 }
-            } catch (Exception ex) {
-                log.error("[周期记账] 事务提交后同步 Quartz 任务状态失败，规则ID: {}", ruleId, ex);
             }
+            return;
+        }
+        // 【并发安全边界说明 / 防误报】：
+        // 1. Spring TransactionSynchronization.afterCommit() 执行时尚未释放当前线程绑定的 JDBC 连接；
+        //    严禁在 ruleScheduleLocks 内执行 ruleRepo.getById(ruleId)，否则在 SQLite 单连接池下与非事务补偿线程形成锁序反转死锁。
+        // 2. 序号状态按精确 ruleId 独立维护（而非按 256 分片共享计数），彻底消除哈希同槽不同规则并发同步时的误判丢弃；
+        //    且仅当同一 ruleId 已有更晚发起的 DB 回读成功落地 Quartz（state.appliedSeq >= readSeq）才跳过旧快照，
+        //    若更晚线程尚未落地或中途异常失败，当前线程会升级序号重读最新 DB 状态兜底应用，并在 inFlight 归零时回收内存条目。
+        RuleSyncState state;
+        long readSeq;
+        synchronized (ruleScheduleLocks[stripe]) {
+            state = ruleSyncStates.computeIfAbsent(ruleId, key -> new RuleSyncState());
+            state.inFlight++;
+            readSeq = ++state.nextSeq;
+        }
+        try {
+            for (int attempt = 0; attempt < MAX_SAME_RULE_SYNC_ATTEMPTS; attempt++) {
+                FortuneRecurringBillRuleEntity latest = ruleRepo.getById(ruleId);
+                synchronized (ruleScheduleLocks[stripe]) {
+                    if (state.appliedSeq >= readSeq) {
+                        // 同一 ruleId 已有严格更晚发起的 DB 快照成功写入 Quartz，安全丢弃当前陈旧快照
+                        return;
+                    }
+                    if (state.nextSeq > readSeq && attempt + 1 < MAX_SAME_RULE_SYNC_ATTEMPTS) {
+                        // 同一 ruleId 存在并发后到的同步请求尚未完成应用，升级序号重读最新已提交 DB 状态
+                        readSeq = ++state.nextSeq;
+                        continue;
+                    }
+                    if (latest == null || Boolean.TRUE.equals(latest.getDeleted()) || !Boolean.TRUE.equals(latest.getEnable())) {
+                        doDeleteJob(ruleId);
+                    } else {
+                        doScheduleJob(new FortuneRecurringBillRuleModel(latest, ruleRepo));
+                    }
+                    state.appliedSeq = Math.max(state.appliedSeq, readSeq);
+                    return;
+                }
+            }
+        } finally {
+            synchronized (ruleScheduleLocks[stripe]) {
+                state.inFlight--;
+                if (state.inFlight == 0) {
+                    ruleSyncStates.remove(ruleId, state);
+                }
+            }
+        }
+    }
+
+    private void syncFromDbAfterCommit(Long ruleId, FortuneRecurringBillRuleModel fallbackRule, boolean fallbackSchedule) {
+        try {
+            syncAuthoritativeState(ruleId, fallbackRule, fallbackSchedule);
+        } catch (Exception ex) {
+            log.error("[周期记账] 事务提交后同步 Quartz 任务状态失败，规则ID: {}", ruleId, ex);
         }
     }
 
@@ -156,9 +206,7 @@ public class FortuneRecurringBillScheduleService {
                     new PostCommitScheduleSync(this, ruleId, null, false));
             return;
         }
-        synchronized (lockForRule(ruleId)) {
-            doDeleteJob(ruleId);
-        }
+        syncAuthoritativeState(ruleId, null, false);
     }
 
     private void doDeleteJob(Long ruleId) {

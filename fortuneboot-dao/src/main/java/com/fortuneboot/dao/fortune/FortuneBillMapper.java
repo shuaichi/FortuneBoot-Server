@@ -84,9 +84,9 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
     @Select("""
             
             SELECT\s
-                SUM(t.expense) AS expense,
-                SUM(t.income) AS income,
-                SUM(t.income) - SUM(t.expense) AS surplus
+                COALESCE(SUM(t.expense), 0) AS expense,
+                COALESCE(SUM(t.income), 0) AS income,
+                COALESCE(SUM(t.income), 0) - COALESCE(SUM(t.expense), 0) AS surplus
             FROM (
                 SELECT\s
                     bill.bill_id,

@@ -8,7 +8,9 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * 历史单据核对报告装配器。
@@ -61,8 +63,10 @@ public class FinanceOrderReconciliationReportAssembler {
     private FinanceOrderReconciliationVo orphanReport(FinanceOrderReconciliationOrphanScan orphan) {
         FinanceOrderReconciliationVo vo = baseReport(orphan.bookId(), orphan.issueCodes(), Set.of());
         vo.setBillId(orphan.bill().getBillId());
-        vo.setAccountIds(orphan.bill().getAccountId() == null && orphan.bill().getToAccountId() == null
-                ? new Long[0] : new Long[]{orphan.bill().getAccountId()});
+        vo.setAccountIds(Stream.of(orphan.bill().getAccountId(), orphan.bill().getToAccountId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .toArray(Long[]::new));
         vo.setNote("关联单据不存在或已删除");
         return vo;
     }

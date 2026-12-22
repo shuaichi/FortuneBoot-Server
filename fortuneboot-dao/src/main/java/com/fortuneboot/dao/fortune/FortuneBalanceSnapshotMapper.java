@@ -67,13 +67,38 @@ public interface FortuneBalanceSnapshotMapper extends BaseMapper<FortuneBalanceS
     @Delete("DELETE FROM fortune_balance_snapshot")
     void deleteAllSnapshots();
 
-    @Select(value = "SELECT GET_LOCK(#{lockName}, #{timeoutSeconds})", databaseId = "mysql")
-    @Select(value = "SELECT 1", databaseId = "sqlite")
-    Integer tryLock(@Param("lockName") String lockName, @Param("timeoutSeconds") int timeoutSeconds);
+    @Delete("""
+            <script>
+            DELETE FROM fortune_balance_snapshot
+            <where>
+              <if test="excludedGroupIds != null and !excludedGroupIds.isEmpty()">
+                group_id NOT IN
+                <foreach collection="excludedGroupIds" item="groupId" open="(" separator="," close=")">#{groupId}</foreach>
+              </if>
+            </where>
+            </script>
+            """)
+    void deleteAllSnapshotsExceptGroups(@Param("excludedGroupIds") List<Long> excludedGroupIds);
 
-    @Select(value = "SELECT RELEASE_LOCK(#{lockName})", databaseId = "mysql")
-    @Select(value = "SELECT 1", databaseId = "sqlite")
-    Integer releaseLock(@Param("lockName") String lockName);
+    @Select("SELECT DISTINCT group_id FROM fortune_balance_snapshot")
+    List<Long> selectDistinctGroupIds();
+
+    @Delete("""
+            <script>
+            DELETE FROM fortune_balance_snapshot
+            WHERE
+              <choose>
+                <when test="groupIds != null and !groupIds.isEmpty()">
+                  group_id IN
+                  <foreach collection="groupIds" item="groupId" open="(" separator="," close=")">#{groupId}</foreach>
+                </when>
+                <otherwise>
+                  1 = 0
+                </otherwise>
+              </choose>
+            </script>
+            """)
+    void deleteByGroupIds(@Param("groupIds") List<Long> groupIds);
 
     List<FortuneLineVo> getNetAssetsTrend(@Param("groupId") Long groupId, @Param("periodType") Integer periodType);
 

@@ -73,11 +73,11 @@ public class FinanceOrderManualConfirmMutator {
         }
 
         long expectedVersion = Objects.requireNonNullElse(command.getExpectedVersion(), order.getVersion());
+        Map<String, Object> before = auditRecorder.reconciliationAuditSnapshot(order);
         if (orderRepo.compareAndIncrementVersion(order.getOrderId(), order.getBookId(), expectedVersion) != 1) {
             throw new ApiException(ErrorCode.Business.ORDER_VERSION_CONFLICT);
         }
         order.setVersion(expectedVersion + 1);
-        Map<String, Object> before = auditRecorder.reconciliationAuditSnapshot(order);
         normalizeDisplayFields(order);
         applySnapshot(order, snapshot);
         upgradeLegacyClaimBills(order, orderScan);
@@ -99,10 +99,7 @@ public class FinanceOrderManualConfirmMutator {
     }
 
     private FinanceOrderReconciliationOrderScan currentOrderScan(FortuneFinanceOrderEntity order) {
-        return scanner.scan(order.getBookId()).orders().stream()
-                .filter(item -> Objects.equals(item.getOrder().getOrderId(), order.getOrderId()))
-                .findFirst()
-                .orElse(null);
+        return scanner.scanSingleOrder(order.getBookId(), order.getOrderId());
     }
 
     private void upgradeLegacyClaimBills(FortuneFinanceOrderEntity order, FinanceOrderReconciliationOrderScan orderScan) {
@@ -113,9 +110,12 @@ public class FinanceOrderManualConfirmMutator {
         for (FortuneBillEntity bill : orderScan.getBills()) {
             if (FinanceOrderLedgerVersionEnum.isLegacyValue(bill.getOrderLedgerVersion())
                     && BillTypeEnum.isClaimValue(bill.getBillType())) {
-                bill.setOrderComponent(FinanceOrderComponentEnum.PRINCIPAL.getValue());
-                bill.setOrderLedgerVersion(FinanceOrderLedgerVersionEnum.CURRENT.getValue());
-                billRepo.updateById(bill);
+                billRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
+                        .eq(FortuneBillEntity::getBillId, bill.getBillId())
+                        .eq(FortuneBillEntity::getOrderId, order.getOrderId())
+                        .eq(FortuneBillEntity::getOrderLedgerVersion, FinanceOrderLedgerVersionEnum.LEGACY.getValue())
+                        .set(FortuneBillEntity::getOrderComponent, FinanceOrderComponentEnum.PRINCIPAL.getValue())
+                        .set(FortuneBillEntity::getOrderLedgerVersion, FinanceOrderLedgerVersionEnum.CURRENT.getValue()));
             }
         }
     }

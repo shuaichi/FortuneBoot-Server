@@ -606,6 +606,9 @@ public class FortuneBillService {
         extraCategoryValidator.validateCommandSemantics(modifyCommand);
         originalBill.checkBookId(modifyCommand.getBookId());
         this.validatePublicBillType(originalBill.getBillType());
+        if (orderPipelineAdapter.isOrderBill(originalBill)) {
+            throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
 
         // 构建策略执行上下文并校验账本/分组可用状态
         BillStrategyContext context = this.buildContext(originalBill);
@@ -978,30 +981,34 @@ public class FortuneBillService {
     }
 
     public void include(Long bookId, Long billId) {
-        FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
-        fortuneBillModel.checkBookId(bookId);
-        if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
+        FortuneBillModel preCheck = fortuneBillFactory.loadById(billId);
+        preCheck.checkBookId(bookId);
+        if (orderPipelineAdapter.isManagedOrderBill(preCheck)) {
             orderPipelineAdapter.legacyInclude(bookId, billId, true);
             return;
         }
-        fortuneBookFactory.loadById(bookId).checkUsable();
-        if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
-            throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
-        }
-        fortuneBillModel.checkBillTypeConfirmAndInclude();
-        fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
-                .eq(FortuneBillEntity::getBillId, billId)
-                .eq(FortuneBillEntity::getBookId, bookId)
-                .set(FortuneBillEntity::getInclude, Boolean.TRUE));
+        Long preGroupId = preResolveGroupId(bookId);
+        transactionTemplate.executeWithoutResult(
+                status -> updateIncludeNonOrderBill(bookId, billId, preGroupId, Boolean.TRUE));
     }
 
     public void exclude(Long bookId, Long billId) {
-        FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
-        fortuneBillModel.checkBookId(bookId);
-        if (orderPipelineAdapter.isManagedOrderBill(fortuneBillModel)) {
+        FortuneBillModel preCheck = fortuneBillFactory.loadById(billId);
+        preCheck.checkBookId(bookId);
+        if (orderPipelineAdapter.isManagedOrderBill(preCheck)) {
             orderPipelineAdapter.legacyInclude(bookId, billId, false);
             return;
         }
+        Long preGroupId = preResolveGroupId(bookId);
+        transactionTemplate.executeWithoutResult(
+                status -> updateIncludeNonOrderBill(bookId, billId, preGroupId, Boolean.FALSE));
+    }
+
+    private void updateIncludeNonOrderBill(Long bookId, Long billId, Long preGroupId, Boolean targetInclude) {
+        this.lockGroupIfPresent(preGroupId);
+        this.lockBillOrThrow(billId);
+        FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
+        fortuneBillModel.checkBookId(bookId);
         fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
@@ -1010,7 +1017,7 @@ public class FortuneBillService {
         fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
                 .eq(FortuneBillEntity::getBillId, billId)
                 .eq(FortuneBillEntity::getBookId, bookId)
-                .set(FortuneBillEntity::getInclude, Boolean.FALSE));
+                .set(FortuneBillEntity::getInclude, targetInclude));
     }
 
     public BillStatisticsVo getBillStatistics(FortuneBillQuery query) {

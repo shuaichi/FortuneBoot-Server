@@ -171,11 +171,15 @@ public class MenuApplicationService {
             roleIds.forEach(CacheCenter.roleCache::delete);
         }
         if (userRepository != null && cacheService != null) {
-            List<Long> userIds = userRepository.list(
-                            Wrappers.<SysUserEntity>lambdaQuery()
-                                    .select(SysUserEntity::getUserId)
-                                    .in(SysUserEntity::getRoleId, roleIds))
-                    .stream()
+            List<SysUserEntity> matchedUsers = new java.util.ArrayList<>();
+            for (int start = 0; start < roleIds.size(); start += 500) {
+                List<Long> chunk = roleIds.subList(start, Math.min(start + 500, roleIds.size()));
+                matchedUsers.addAll(userRepository.list(
+                        Wrappers.<SysUserEntity>lambdaQuery()
+                                .select(SysUserEntity::getUserId)
+                                .in(SysUserEntity::getRoleId, chunk)));
+            }
+            List<Long> userIds = matchedUsers.stream()
                     .map(SysUserEntity::getUserId)
                     .filter(Objects::nonNull)
                     .distinct()

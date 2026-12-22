@@ -35,7 +35,7 @@ public class FortuneFinanceOrderModel extends FortuneFinanceOrderEntity {
 
     public void loadAddCommand(FortuneFinanceOrderAddCommand command) {
         if (Objects.nonNull(command)) {
-            BeanUtil.copyProperties(command, this, "order_id");
+            BeanUtil.copyProperties(command, this, "orderId");
             this.setSubmitTime(LocalDateTime.now());
             this.setStatus(FinanceOrderStatusEnum.INIT.getValue());
         }
@@ -43,7 +43,7 @@ public class FortuneFinanceOrderModel extends FortuneFinanceOrderEntity {
 
     public void loadModifyCommand(FortuneFinanceOrderModifyCommand command) {
         if (Objects.nonNull(command)) {
-            BeanUtil.copyProperties(command, this, "order_id");
+            BeanUtil.copyProperties(command, this, "orderId", "bookId");
         }
     }
 

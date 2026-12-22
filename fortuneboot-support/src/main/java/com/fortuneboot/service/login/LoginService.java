@@ -107,6 +107,13 @@ public class LoginService {
                         failures, LOCKOUT_DURATION_MINUTES, loginCommand.getUsername());
             }
             throw new ApiException(e, ErrorCode.Business.LOGIN_WRONG_USER_PASSWORD);
+        } catch (org.springframework.security.authentication.DisabledException e) {
+            // 【工程陷阱说明 / 防误报】：默认 DaoAuthenticationProvider 走下方密码校验后的 loginUser.isAccountEnabled() 分支，
+            // 此处保留 DisabledException 捕获作为自定义 AuthenticationProvider 扩展场景的防御性兜底。
+            recordLoginFailure(normalizedUsername);
+            String disableMsg = MessageUtils.message("Business.USER_IS_DISABLE", loginCommand.getUsername());
+            ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, disableMsg));
+            throw new ApiException(e, ErrorCode.Business.USER_IS_DISABLE, loginCommand.getUsername());
         } catch (AuthenticationException e) {
             ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, e.getMessage()));
             throw new ApiException(e, ErrorCode.Business.LOGIN_ERROR, e.getMessage());
@@ -118,7 +125,19 @@ public class LoginService {
         if (authentication == null || !(authentication.getPrincipal() instanceof SystemLoginUser loginUser)) {
             throw new ApiException(Business.LOGIN_ERROR, "认证主体无效");
         }
+        if (!loginUser.isAccountEnabled()) {
+            log.info("登录用户：{} 已被停用.", loginCommand.getUsername());
+            recordLoginFailure(normalizedUsername);
+            String disableMsg = MessageUtils.message("Business.USER_IS_DISABLE", loginCommand.getUsername());
+            ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(
+                    loginCommand.getUsername(), LoginStatusEnum.LOGIN_FAIL, disableMsg));
+            throw new ApiException(ErrorCode.Business.USER_IS_DISABLE, loginCommand.getUsername());
+        }
         clearLoginFailures(loginCommand.getUsername());
+        // 仅在密码校验与账号启用态双重确认通过后，按纯本地离线 IP 库填充登录会话元数据并初始化滑动续期水位线
+        loginUser.fillLoginInfo();
+        loginUser.setAutoRefreshCacheTime(loginUser.getLoginInfo().getLoginTime()
+                + TimeUnit.MINUTES.toMillis(tokenService.getAutoRefreshTime()));
         // 把当前登录用户 放入上下文中
         SecurityContextHolder.getContext().setAuthentication(authentication);
         recordLoginInfo(loginUser);
@@ -209,15 +228,24 @@ public class LoginService {
      * @param loginUser 登录用户
      */
     public void recordLoginInfo(SystemLoginUser loginUser) {
+        if (loginUser == null) {
+            return;
+        }
         ThreadPoolManager.execute(AsyncTaskFactory.loginInfoTask(loginUser.getUsername(), LoginStatusEnum.LOGIN_SUCCESS,
             LoginStatusEnum.LOGIN_SUCCESS.getDescription()));
-    
-        SysUserEntity entity = cacheService.userCache.getObjectById(loginUser.getUserId());
-        if (entity != null) {
+
+        if (loginUser.getUserId() != null) {
+            // 仅局部更新 login_ip 与 login_date，严禁直接修改缓存中的共享 SysUserEntity 并执行全字段 updateById，
+            // 防止并发场景下旧缓存快照把管理员刚执行的改密、角色变更或禁用状态回退覆盖。
             jakarta.servlet.http.HttpServletRequest request = ServletHolderUtil.getRequest();
-            entity.setLoginIp(request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1");
-            entity.setLoginDate(DateUtil.date());
-            entity.updateById();
+            SysUserEntity loginPatch = new SysUserEntity();
+            loginPatch.setUserId(loginUser.getUserId());
+            loginPatch.setLoginIp(com.fortuneboot.common.utils.ip.IpUtil.getSafeClientIp(request));
+            loginPatch.setLoginDate(DateUtil.date());
+            loginPatch.updateById();
+            if (cacheService != null && cacheService.userCache != null) {
+                cacheService.userCache.delete(loginUser.getUserId());
+            }
         }
     }
 

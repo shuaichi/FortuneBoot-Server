@@ -29,13 +29,22 @@ public final class FinanceOrderPageUtil {
 
     /**
      * 内存分页，用于必须先做业务过滤的列表。
+     * <p>【工程陷阱说明 / 防误报】：
+     * 必须使用 64 位 {@code long} 计算起始偏移量 {@code from}，防止超大 {@code pageNum} 与 {@code pageSize}
+     * 在 32 位 {@code int} 乘法中发生有符号溢出变为负数，进而触发 {@code List.subList} 越界异常导致 HTTP 500。
      */
     public static <T> List<T> paginate(List<T> rows, Integer pageNum, Integer pageSize) {
-        int from = (pageNum(pageNum) - 1) * pageSize(pageSize);
+        if (rows == null || rows.isEmpty()) {
+            return List.of();
+        }
+        int resolvedPageNum = pageNum(pageNum);
+        int resolvedPageSize = pageSize(pageSize);
+        long from = (long) (resolvedPageNum - 1) * resolvedPageSize;
         if (from >= rows.size()) {
             return List.of();
         }
-        int to = Math.min(from + pageSize(pageSize), rows.size());
-        return new ArrayList<>(rows.subList(from, to));
+        int fromIndex = (int) from;
+        int toIndex = (int) Math.min(from + resolvedPageSize, (long) rows.size());
+        return new ArrayList<>(rows.subList(fromIndex, toIndex));
     }
 }

@@ -33,6 +33,11 @@ public class CustomExcelUtil {
 
     private static final int DEFAULT_MAX_IMPORT_ROWS = 10000;
 
+    static {
+        ZipSecureFile.setMinInflateRatio(0.02d);
+        ZipSecureFile.setMaxEntrySize(16 * 1024 * 1024L);
+    }
+
     private CustomExcelUtil() {
     }
 
@@ -118,18 +123,44 @@ public class CustomExcelUtil {
         }
     }
 
-    private static String sanitizeFormulaCell(String value) {
+    public static String sanitizeFormulaCell(String value) {
         if (value == null || value.isEmpty()) {
             return value;
         }
         char first = value.charAt(0);
-        if (first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r') {
+        if (first == '=' || first == '+' || first == '@' || first == '\t' || first == '\r' || first == '\n') {
             return "'" + value;
         }
         if (first == '-' && !value.matches("^-\\d+(\\.\\d+)?$")) {
             return "'" + value;
         }
+        String stripped = stripLeadingFormulaIgnorable(value);
+        if (!stripped.isEmpty()) {
+            char strippedFirst = stripped.charAt(0);
+            if (strippedFirst == '=' || strippedFirst == '+' || strippedFirst == '@') {
+                return "'" + value;
+            }
+            if (strippedFirst == '-' && !stripped.matches("^-\\d+(\\.\\d+)?$")) {
+                return "'" + value;
+            }
+        }
         return value;
+    }
+
+    public static String stripLeadingFormulaIgnorable(String text) {
+        int len = text.length();
+        int idx = 0;
+        while (idx < len) {
+            char ch = text.charAt(idx);
+            if (Character.isWhitespace(ch) || Character.isISOControl(ch)
+                    || ch == '\u00A0' || ch == '\u200B' || ch == '\u200C'
+                    || ch == '\u200D' || ch == '\uFEFF') {
+                idx++;
+            } else {
+                break;
+            }
+        }
+        return idx == 0 ? text : text.substring(idx);
     }
 
     public static <T> List<T> readFromInputStream(Class<T> clazz, InputStream inputStream) {
@@ -137,8 +168,6 @@ public class CustomExcelUtil {
     }
 
     public static <T> List<T> readFromInputStream(Class<T> clazz, InputStream inputStream, int maxRows) {
-        ZipSecureFile.setMinInflateRatio(0.02d);
-        ZipSecureFile.setMaxEntrySize(16 * 1024 * 1024L);
         try (ExcelReader reader = ExcelUtil.getReader(inputStream)) {
             if (maxRows > 0 && reader.getRowCount() - 1 > maxRows) {
                 throw new ApiException(Internal.EXCEL_PROCESS_ERROR, "导入数据不能超过" + maxRows + "行");

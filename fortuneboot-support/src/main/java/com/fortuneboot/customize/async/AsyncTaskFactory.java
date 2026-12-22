@@ -1,12 +1,12 @@
 package com.fortuneboot.customize.async;
 
 import cn.hutool.core.date.DateUtil;
-import cn.hutool.extra.servlet.JakartaServletUtil;
 import cn.hutool.extra.spring.SpringUtil;
 import cn.hutool.http.useragent.UserAgent;
 import cn.hutool.http.useragent.UserAgentUtil;
 import com.fortuneboot.common.utils.ServletHolderUtil;
 import com.fortuneboot.common.utils.ip.IpRegionUtil;
+import com.fortuneboot.common.utils.ip.IpUtil;
 import com.fortuneboot.common.enums.common.LoginStatusEnum;
 import com.fortuneboot.domain.entity.system.SysLoginInfoEntity;
 import com.fortuneboot.domain.entity.system.SysOperationLogEntity;
@@ -26,6 +26,20 @@ public class AsyncTaskFactory {
     }
 
     /**
+     * 【工程陷阱说明 / 防误报】：
+     * 仅在后台异步线程池工作线程（async-pool-*）内才允许按配置执行可能回退在线查询的 {@link IpRegionUtil#getBriefLocationByIp(String)}；
+     * 若极端洪峰下线程池队列满并触发 {@code CallerRunsPolicy} 回落到 Web 请求线程执行，自动降级为纯本地离线解析
+     * {@link IpRegionUtil#getBriefLocationByIpOffline(String)}，彻底杜绝外部网络 I/O 反噬阻塞 Tomcat 请求线程。
+     */
+    private static String resolveLocationSafely(String ip) {
+        String threadName = Thread.currentThread().getName();
+        if (threadName != null && threadName.startsWith("async-pool-")) {
+            return IpRegionUtil.getBriefLocationByIp(ip);
+        }
+        return IpRegionUtil.getBriefLocationByIpOffline(ip);
+    }
+
+    /**
      * 记录登录信息
      *
      * @param username        用户名
@@ -39,15 +53,14 @@ public class AsyncTaskFactory {
                 request != null ? request.getHeader("User-Agent") : "");
         final String browser = (userAgent != null && userAgent.getBrowser() != null)
                 ? userAgent.getBrowser().getName() : "Unknown";
-        final String ip = request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1";
-        final String address = IpRegionUtil.getBriefLocationByIp(ip);
+        final String ip = IpUtil.getSafeClientIp(request);
         final String os = (userAgent != null && userAgent.getOs() != null)
                 ? userAgent.getOs().getName() : "Unknown";
 
-        log.info("ip: {}, address: {}, username: {}, loginStatusEnum: {}, message: {}", ip, address, username,
-            loginStatusEnum, message);
         return () -> {
-            // 封装对象
+            String address = resolveLocationSafely(ip);
+            log.info("ip: {}, address: {}, username: {}, loginStatusEnum: {}, message: {}", ip, address, username,
+                    loginStatusEnum, message);
             SysLoginInfoEntity loginInfo = new SysLoginInfoEntity();
             loginInfo.setUsername(username);
             loginInfo.setIpAddress(ip);
@@ -57,7 +70,6 @@ public class AsyncTaskFactory {
             loginInfo.setMsg(message);
             loginInfo.setLoginTime(DateUtil.date());
             loginInfo.setStatus(loginStatusEnum.getValue());
-            // 插入数据
             SpringUtil.getBean(SysLoginInfoRepo.class).save(loginInfo);
         };
     }
@@ -70,8 +82,7 @@ public class AsyncTaskFactory {
      */
     public static Runnable recordOperationLog(final SysOperationLogEntity operationLog) {
         return () -> {
-            // 远程查询操作地点
-            operationLog.setOperatorLocation(IpRegionUtil.getBriefLocationByIp(operationLog.getOperatorIp()));
+            operationLog.setOperatorLocation(resolveLocationSafely(operationLog.getOperatorIp()));
             SpringUtil.getBean(SysOperationLogRepo.class).save(operationLog);
         };
     }

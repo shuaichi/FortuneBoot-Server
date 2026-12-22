@@ -11,17 +11,15 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.FilterConfig;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
-import jakarta.servlet.annotation.WebFilter;
 import lombok.extern.slf4j.Slf4j;
 
 
 /**
  * 异常过滤器，因为配置的全局异常捕获器只能捕获MVC框架的异常
- * 不能捕获filter的异常
+ * 不能捕获filter的异常（统一通过 {@code FilterConfig} 以 {@code Ordered.HIGHEST_PRECEDENCE + 1} 注册，避免外部容器重复扫描）
  * @author valarchie
  */
 @Slf4j
-@WebFilter(filterName = "ExceptionFilter", urlPatterns = "/*")
 public class GlobalExceptionFilter implements Filter {
 
     @Override

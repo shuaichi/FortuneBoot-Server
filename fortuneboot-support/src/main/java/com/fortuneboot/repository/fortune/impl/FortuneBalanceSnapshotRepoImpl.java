@@ -37,18 +37,48 @@ public class FortuneBalanceSnapshotRepoImpl
 
     @Override
     public void removeByAccountIdsAndDateBetween(List<Long> accountIds, LocalDate startDate, LocalDate endDate) {
-        if (accountIds == null || accountIds.isEmpty()) {
+        List<Long> cleanIds = sanitizeIds(accountIds);
+        if (cleanIds.isEmpty()) {
             return;
         }
-        fortuneBalanceSnapshotMapper.deleteByAccountIdsAndDateBetween(accountIds, startDate, endDate);
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            fortuneBalanceSnapshotMapper.deleteByAccountIdsAndDateBetween(chunk, startDate, endDate);
+        }
     }
 
     @Override
     public void removeByGroupIdsAndDateBetween(List<Long> groupIds, LocalDate startDate, LocalDate endDate) {
-        if (groupIds == null || groupIds.isEmpty()) {
+        List<Long> cleanIds = sanitizeIds(groupIds);
+        if (cleanIds.isEmpty()) {
             return;
         }
-        fortuneBalanceSnapshotMapper.deleteByGroupIdsAndDateBetween(groupIds, startDate, endDate);
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            fortuneBalanceSnapshotMapper.deleteByGroupIdsAndDateBetween(chunk, startDate, endDate);
+        }
+    }
+
+    @Override
+    public void removeByGroupIds(List<Long> groupIds) {
+        List<Long> cleanIds = sanitizeIds(groupIds);
+        if (cleanIds.isEmpty()) {
+            return;
+        }
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            fortuneBalanceSnapshotMapper.deleteByGroupIds(chunk);
+        }
+    }
+
+    private List<Long> sanitizeIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        return ids.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
     }
 
     @Override
@@ -57,14 +87,33 @@ public class FortuneBalanceSnapshotRepoImpl
     }
 
     @Override
-    public boolean tryLock(String lockName, int timeoutSeconds) {
-        Integer result = fortuneBalanceSnapshotMapper.tryLock(lockName, timeoutSeconds);
-        return Integer.valueOf(1).equals(result);
-    }
-
-    @Override
-    public void releaseLock(String lockName) {
-        fortuneBalanceSnapshotMapper.releaseLock(lockName);
+    public void removeAllSnapshotsExceptGroups(List<Long> excludedGroupIds) {
+        if (excludedGroupIds == null || excludedGroupIds.isEmpty()) {
+            fortuneBalanceSnapshotMapper.deleteAllSnapshots();
+            return;
+        }
+        List<Long> cleanIds = excludedGroupIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (cleanIds.isEmpty()) {
+            fortuneBalanceSnapshotMapper.deleteAllSnapshots();
+            return;
+        }
+        if (cleanIds.size() <= 500) {
+            fortuneBalanceSnapshotMapper.deleteAllSnapshotsExceptGroups(cleanIds);
+            return;
+        }
+        List<Long> existingGroupIds = fortuneBalanceSnapshotMapper.selectDistinctGroupIds();
+        java.util.Set<Long> excludedSet = new java.util.HashSet<>(cleanIds);
+        List<Long> toDelete = existingGroupIds.stream()
+                .filter(java.util.Objects::nonNull)
+                .filter(id -> !excludedSet.contains(id))
+                .toList();
+        for (int start = 0; start < toDelete.size(); start += 500) {
+            List<Long> chunk = toDelete.subList(start, Math.min(start + 500, toDelete.size()));
+            fortuneBalanceSnapshotMapper.deleteByGroupIds(chunk);
+        }
     }
 
     @Override

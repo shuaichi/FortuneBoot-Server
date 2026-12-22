@@ -35,8 +35,13 @@ public class FortuneUserGroupRelationRepoImpl extends ServiceImpl<FortuneUserGro
         LambdaQueryWrapper<FortuneUserGroupRelationEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneUserGroupRelationEntity.class);
         queryWrapper.eq(FortuneUserGroupRelationEntity::getGroupId,groupId);
         List<FortuneUserGroupRelationEntity> list = this.list(queryWrapper);
+        if (list.isEmpty()) {
+            return;
+        }
         List<Long> ids = list.stream().map(FortuneUserGroupRelationEntity::getUserGroupRelationId).toList();
-        this.removeByIds(ids);
+        for (int start = 0; start < ids.size(); start += 500) {
+            this.removeByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+        }
     }
 
     @Override

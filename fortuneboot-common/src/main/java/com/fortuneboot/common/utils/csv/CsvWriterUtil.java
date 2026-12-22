@@ -12,7 +12,8 @@ import java.io.OutputStream;
  */
 public final class CsvWriterUtil {
 
-    private static final String FORMULA_PREFIXES = "=+-@";
+    private static final String FORMULA_PREFIXES = "=+-@\t\r\n";
+    private static final String FORMULA_OPERATORS = "=+-@";
     private static final String FORMULA_ESCAPE_PREFIX = "'";
 
     private CsvWriterUtil() {
@@ -21,16 +22,27 @@ public final class CsvWriterUtil {
     /**
      * 输出单个CSV单元格；null按空字符串处理。
      *
-     * @param value              单元格文本
+     * @param value             单元格文本
      * @param alwaysFormulaSafe 是否始终添加防公式注入前缀
      * @return 已加引号并转义的单元格
      */
     public static String cell(String value, boolean alwaysFormulaSafe) {
         String text = value == null ? "" : value;
-        if (alwaysFormulaSafe || !text.isEmpty() && FORMULA_PREFIXES.indexOf(text.charAt(0)) >= 0) {
+        if (alwaysFormulaSafe || isFormulaTrigger(text)) {
             text = FORMULA_ESCAPE_PREFIX + text;
         }
         return "\"" + text.replace("\"", "\"\"") + "\"";
+    }
+
+    private static boolean isFormulaTrigger(String text) {
+        if (text.isEmpty()) {
+            return false;
+        }
+        if (FORMULA_PREFIXES.indexOf(text.charAt(0)) >= 0) {
+            return true;
+        }
+        String stripped = com.fortuneboot.common.utils.poi.CustomExcelUtil.stripLeadingFormulaIgnorable(text);
+        return !stripped.isEmpty() && FORMULA_OPERATORS.indexOf(stripped.charAt(0)) >= 0;
     }
 
     /**

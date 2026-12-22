@@ -17,9 +17,11 @@ public class ThreadPoolManager {
     private static final ThreadPoolExecutor THREAD_EXECUTOR = new ThreadPoolExecutor(
             ThreadConfig.CORE_POOL_SIZE, ThreadConfig.MAX_POOL_SIZE,
             ThreadConfig.KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
-            new SynchronousQueue<>(), new ThreadPoolExecutor.CallerRunsPolicy());
+            new LinkedBlockingQueue<>(ThreadConfig.QUEUE_CAPACITY),
+            BasicThreadFactory.builder().namingPattern("async-pool-%d").daemon(true).build(),
+            new ThreadPoolExecutor.CallerRunsPolicy());
     private static final ScheduledExecutorService SCHEDULED_EXECUTOR = new ScheduledThreadPoolExecutor(
-            ThreadConfig.CORE_POOL_SIZE,
+            ThreadConfig.SCHEDULED_CORE_POOL_SIZE,
             BasicThreadFactory.builder().namingPattern("schedule-pool-%d").daemon(true).build(),
             new ThreadPoolExecutor.CallerRunsPolicy()) {
         @Override
@@ -66,7 +68,21 @@ public class ThreadPoolManager {
      * 停止任务线程池
      */
     public static void shutdown() {
-        THREAD_EXECUTOR.shutdown();
-        SCHEDULED_EXECUTOR.shutdown();
+        shutdownGracefully(THREAD_EXECUTOR, "THREAD_EXECUTOR");
+        shutdownGracefully(SCHEDULED_EXECUTOR, "SCHEDULED_EXECUTOR");
+    }
+
+    private static void shutdownGracefully(ExecutorService executor, String poolName) {
+        executor.shutdown();
+        try {
+            if (!executor.awaitTermination(5, TimeUnit.SECONDS)) {
+                executor.shutdownNow();
+            }
+        } catch (InterruptedException ie) {
+            executor.shutdownNow();
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.warn("关闭线程池异常: {}", poolName, e);
+        }
     }
 }

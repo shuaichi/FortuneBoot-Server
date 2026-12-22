@@ -36,6 +36,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -59,6 +60,7 @@ import java.util.Objects;
  * @author work.chi.zhang@gmail.com
  * @date 2026/10/9
  */
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/finance/order/v2")
@@ -68,6 +70,9 @@ public class FortuneFinanceOrderV2Rest {
     private final FinanceOrderQueryService financeOrderQueryService;
     private final FinanceOrderRequestService financeOrderRequestService;
     private final FinanceOrderReconciliationService financeOrderReconciliationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private jakarta.validation.Validator beanValidator;
 
     @Operation(summary = "分页查询单据")
     @GetMapping("/page")
@@ -239,13 +244,24 @@ public class FortuneFinanceOrderV2Rest {
                                                            @RequestPart(name = "files", required = false)
                                                            List<MultipartFile> files) {
         FinanceOrderEntryCommand command = readEntryCommand(dataNode);
-        Long bodyBillId = dataNode != null && dataNode.hasNonNull("billId") ? dataNode.get("billId").asLong() : null;
+        Long bodyBillId = readOptionalPositiveLongField(dataNode, "billId", "流水ID");
         requirePathMatch(bodyBillId, billId);
         requirePathMatch(command.getBookId(), bookId);
         requirePathMatch(command.getOrderId(), orderId);
         command.setBookId(bookId);
         command.setOrderId(orderId);
+        if (command.getCategoryAmountPair() == null) {
+            command.setCategoryAmountPair(List.of());
+        }
         requireEntryCommand(command);
+        if (beanValidator != null) {
+            var violations = beanValidator.validate(command);
+            if (!violations.isEmpty()) {
+                String msg = violations.iterator().next().getMessage();
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                        msg == null || msg.isBlank() ? "流水参数校验失败" : msg);
+            }
+        }
         return ResponseDTO.ok(financeOrderRequestService.mutateEntry(entryMutation(
                 FinanceOrderEntryMutation.Operation.MODIFY, bookId, orderId, billId, command, files)));
     }
@@ -270,12 +286,7 @@ public class FortuneFinanceOrderV2Rest {
                 .requestId(request == null || request.requestId() == null ? null : request.requestId())
                 .expectedVersion(request == null ? null : request.expectedVersion())
                 .build();
-        if (mutation.getRequestId() == null || mutation.getRequestId().isBlank()) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "请求幂等ID不能为空");
-        }
-        if (mutation.getExpectedVersion() == null) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "期望版本号不能为空");
-        }
+        validateIdempotencyAndVersion(mutation.getRequestId(), mutation.getExpectedVersion());
         return ResponseDTO.ok(financeOrderRequestService.mutateEntry(mutation));
     }
 
@@ -295,6 +306,9 @@ public class FortuneFinanceOrderV2Rest {
     }
 
     private FinanceOrderEntryCommand readEntryCommand(JsonNode dataNode) {
+        if (dataNode == null || dataNode.isNull() || !dataNode.isObject()) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "流水内容解析失败");
+        }
         try {
             FinanceOrderEntryCommand command = JacksonUtil.from(dataNode.toString(), FinanceOrderEntryCommand.class);
             return command == null ? new FinanceOrderEntryCommand() : command;
@@ -303,16 +317,44 @@ public class FortuneFinanceOrderV2Rest {
         }
     }
 
-    private void requireEntryCommand(FinanceOrderEntryCommand command) {
-        if (command.getRequestId() == null || command.getRequestId().isBlank()) {
+    private Long readOptionalPositiveLongField(JsonNode dataNode, String fieldName, String label) {
+        if (dataNode == null || !dataNode.hasNonNull(fieldName)) {
+            return null;
+        }
+        JsonNode fieldNode = dataNode.get(fieldName);
+        if (!fieldNode.isIntegralNumber() || !fieldNode.canConvertToLong()) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, label + "格式不合法");
+        }
+        long value = fieldNode.longValue();
+        if (value <= 0L) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, label + "必须为正整数");
+        }
+        return value;
+    }
+
+    private void validateIdempotencyAndVersion(String requestId, Long expectedVersion) {
+        if (requestId == null || requestId.isBlank()) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "请求幂等ID不能为空");
         }
-        if (command.getExpectedVersion() == null) {
+        if (requestId.length() > 64) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "请求幂等ID长度不能超过64个字符");
+        }
+        if (expectedVersion == null) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "期望版本号不能为空");
         }
+        if (expectedVersion < 0L) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "期望版本号不能小于0");
+        }
+    }
+
+    private void requireEntryCommand(FinanceOrderEntryCommand command) {
+        validateIdempotencyAndVersion(command.getRequestId(), command.getExpectedVersion());
         if (command.getTitle() == null || command.getTitle().isBlank()
                 || command.getTitle().length() > FinanceOrderFieldRule.TITLE_MAX_LENGTH) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "标题必须为1到50个字符");
+        }
+        if (command.getRemark() != null && command.getRemark().length() > 512) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "备注长度不能超过512个字符");
         }
         if (command.getTradeTime() == null) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易时间不能为空");
@@ -323,21 +365,11 @@ public class FortuneFinanceOrderV2Rest {
     }
 
     private void requireReconciliationConfirmCommand(FinanceOrderReconciliationConfirmCommand command) {
-        if (command.getRequestId() == null || command.getRequestId().isBlank()) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "请求幂等ID不能为空");
-        }
-        if (command.getExpectedVersion() == null) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "期望版本号不能为空");
-        }
+        validateIdempotencyAndVersion(command.getRequestId(), command.getExpectedVersion());
     }
 
     private void requireTransitionCommand(FinanceOrderTransitionCommand command) {
-        if (command.getRequestId() == null || command.getRequestId().isBlank()) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "请求幂等ID不能为空");
-        }
-        if (command.getExpectedVersion() == null) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "期望版本号不能为空");
-        }
+        validateIdempotencyAndVersion(command.getRequestId(), command.getExpectedVersion());
     }
 
     private FinanceOrderTransitionCommand.Action parseTransitionAction(String action) {
@@ -361,6 +393,12 @@ public class FortuneFinanceOrderV2Rest {
         };
     }
 
+    /**
+     * 【工程陷阱说明 / 防误报】：
+     * 单据 V2 HTTP 冻结契约（由 {@code FinanceOrderApiContractTest#wrongContentTypeAndPathBodyConflictRejected} 强制锁定）
+     * 规定路径参数（bookId / orderId / billId）与请求体中显式携带的对应 ID 不一致时统一返回 {@code ORDER_BOOK_NOT_MATCH}，
+     * 切勿擅自拆改为其他错误码以免破坏客户端既有契约。
+     */
     private void requirePathMatch(Long bodyValue, Long pathValue) {
         if (bodyValue != null && !Objects.equals(bodyValue, pathValue)) {
             throw new ApiException(ErrorCode.Business.ORDER_BOOK_NOT_MATCH);

@@ -1,7 +1,5 @@
 package com.fortuneboot.service.login;
 
-import com.fortuneboot.common.exception.ApiException;
-import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.config.SecurityConfig;
 import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.infrastructure.user.web.RoleInfo;
@@ -57,18 +55,24 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         SysUserEntity userEntity = userService.getUserByUserName(username);
         if (userEntity == null) {
             log.info("登录用户：{} 不存在.", username);
-            throw new ApiException(ErrorCode.Business.USER_NON_EXIST, username);
+            // 遵循 Spring Security 标准契约抛出 UsernameNotFoundException，由 DaoAuthenticationProvider 统一掩码为 BadCredentialsException，
+            // 从而与密码错误共享失败计数锁定并消除用户名存在性枚举差异
+            throw new UsernameNotFoundException(username);
         }
-        if (!Objects.equals(UserStatusEnum.NORMAL.getValue(), userEntity.getStatus())) {
-            log.info("登录用户：{} 已被停用.", username);
-            throw new ApiException(ErrorCode.Business.USER_IS_DISABLE, username);
-        }
-
-        RoleInfo roleInfo = getRoleInfo(userEntity.getRoleId(), userEntity.getIsAdmin());
+        // 【工程陷阱说明 / 防误报】：
+        // 1. 严禁在 loadUserByUsername 中直接抛出非 AuthenticationException 的 ApiException，否则 DaoAuthenticationProvider 会将其包装为
+        //    InternalAuthenticationServiceException，导致 LoginService 丢失 USER_IS_DISABLE 业务码或绕过失败计数锁定；
+        // 2. 同时将账号停用拦截与 fillLoginInfo()（User-Agent / 客户端 IP / 离线归属地解析）全部延后至 BCrypt 密码校验通过且确认账号可用之后（由 LoginService 执行）：
+        //    - 密码错误时统一抛出 BadCredentialsException（与活跃账号/不存在账号完全同构，消除旁路耗时差异并纳入防爆破锁定）；
+        //    - 密码正确但已停用时精确返回 ErrorCode.Business.USER_IS_DISABLE 并计入失败审计。
+        boolean accountEnabled = Objects.equals(UserStatusEnum.NORMAL.getValue(), userEntity.getStatus());
+        RoleInfo roleInfo = accountEnabled
+                ? getRoleInfo(userEntity.getRoleId(), userEntity.getIsAdmin())
+                : RoleInfo.EMPTY_ROLE;
 
         SystemLoginUser loginUser = new SystemLoginUser(userEntity.getUserId(), userEntity.getIsAdmin(), userEntity.getUsername(), userEntity.getPassword(), roleInfo);
-        loginUser.fillLoginInfo();
-        loginUser.setAutoRefreshCacheTime(loginUser.getLoginInfo().getLoginTime()
+        loginUser.setAccountEnabled(accountEnabled);
+        loginUser.setAutoRefreshCacheTime(System.currentTimeMillis()
             + TimeUnit.MINUTES.toMillis(tokenService.getAutoRefreshTime()));
         return loginUser;
     }

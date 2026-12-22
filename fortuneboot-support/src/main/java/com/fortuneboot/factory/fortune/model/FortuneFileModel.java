@@ -86,7 +86,7 @@ public class FortuneFileModel extends FortuneFileEntity {
 
     public void loadAddCommand(FortuneFileAddCommand command) {
         if (Objects.nonNull(command)) {
-            BeanUtil.copyProperties(command, this, "categoryId");
+            BeanUtil.copyProperties(command, this, "fileId");
         }
     }
 

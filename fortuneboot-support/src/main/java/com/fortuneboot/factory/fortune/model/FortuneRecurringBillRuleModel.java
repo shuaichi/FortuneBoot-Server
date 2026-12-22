@@ -40,6 +40,10 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
             "ruleId", "executedCount", "lastExecutedTime", "nextExecutionTime", "lastRecoveryCheck"
     };
 
+    private static final String[] IGNORED_MODIFY_FIELDS = {
+            "ruleId", "bookId", "executedCount", "lastExecutedTime", "nextExecutionTime", "lastRecoveryCheck"
+    };
+
     public void loadAddCommand(FortuneRecurringBillRuleAddCommand command) {
         if (Objects.nonNull(command)) {
             BeanUtil.copyProperties(command, this, IGNORED_RUNTIME_FIELDS);
@@ -60,7 +64,7 @@ public class FortuneRecurringBillRuleModel extends FortuneRecurringBillRuleEntit
             return;
         }
         Boolean previousEnable = this.getEnable();
-        BeanUtil.copyProperties(command, this, IGNORED_RUNTIME_FIELDS);
+        BeanUtil.copyProperties(command, this, IGNORED_MODIFY_FIELDS);
         if (Objects.isNull(command.getEnable())) {
             this.setEnable(Objects.requireNonNullElse(previousEnable, Boolean.TRUE));
         }

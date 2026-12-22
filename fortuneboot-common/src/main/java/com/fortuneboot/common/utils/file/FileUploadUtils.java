@@ -84,6 +84,8 @@ public class FileUploadUtils {
     public static String upload(String subDir, MultipartFile file) {
         try {
             return upload(subDir, file, ALLOWED_EXTENSIONS);
+        } catch (ApiException e) {
+            throw e;
         } catch (Exception e) {
             throw new ApiException(Business.UPLOAD_FILE_FAILED, e.getMessage());
         }
@@ -127,9 +129,23 @@ public class FileUploadUtils {
             return;
         }
         try {
-            Path allowedSubDir = getNormalizedBaseDir().resolve(subDir).normalize();
+            Path baseDir = getNormalizedBaseDir();
+            if (!Files.exists(baseDir)) {
+                return;
+            }
+            Path allowedSubDir = baseDir.resolve(subDir).normalize();
             Path targetPath = allowedSubDir.resolve(fileName).normalize();
-            if (!targetPath.startsWith(allowedSubDir)) {
+            if (!allowedSubDir.startsWith(baseDir) || !targetPath.startsWith(allowedSubDir)) {
+                return;
+            }
+            // 删除前严格校验子目录与目标文件的真实路径均位于 baseDir 内且目标本身非软链接，防止通过软链接子目录越界删除宿主机文件
+            if (!Files.exists(allowedSubDir, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || !isRealPathWithinBaseDir(baseDir, allowedSubDir)) {
+                return;
+            }
+            if (!Files.exists(targetPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    || Files.isSymbolicLink(targetPath)
+                    || !isRealPathWithinBaseDir(baseDir, targetPath)) {
                 return;
             }
             if (Files.deleteIfExists(targetPath)) {
@@ -176,9 +192,25 @@ public class FileUploadUtils {
         if (!destinationPath.startsWith(baseDir)) {
             throw new ApiException(Internal.INVALID_PARAMETER, "illegal destination path");
         }
+        if (Files.isSymbolicLink(baseDir) && !Files.exists(baseDir)) {
+            throw new ApiException(Internal.INVALID_PARAMETER, "illegal base directory");
+        }
+        if (!Files.exists(baseDir)) {
+            Files.createDirectories(baseDir);
+        }
         Path parent = destinationPath.getParent();
+        // 【工程陷阱说明 / 防误报】：必须在调用 Files.createDirectories(parent) 之前向上回溯校验最深已存在祖先目录的真实路径，
+        // 否则若 baseDir 下已被植入指向外部目录的软链接，createDirectories 会先跟随软链接在宿主机外部创建子目录。
+        if (parent != null && !isExistingAncestorWithinBaseDir(baseDir, parent)) {
+            throw new ApiException(Internal.INVALID_PARAMETER, "illegal destination path");
+        }
         if (parent != null && !Files.exists(parent)) {
             Files.createDirectories(parent);
+        }
+        if ((parent != null && !isRealPathWithinBaseDir(baseDir, parent))
+                || (Files.exists(destinationPath, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                && (Files.isSymbolicLink(destinationPath) || !isRealPathWithinBaseDir(baseDir, destinationPath)))) {
+            throw new ApiException(Internal.INVALID_PARAMETER, "illegal destination path");
         }
 
         file.transferTo(destinationPath.toFile());
@@ -205,7 +237,7 @@ public class FileUploadUtils {
      * @param allowedExtension 允许的文件类型列表
      */
     static void isAllowedUpload(MultipartFile file, String[] allowedExtension) {
-        int fileNameLength = Objects.requireNonNull(file.getOriginalFilename()).length();
+        int fileNameLength = Objects.requireNonNullElse(file.getOriginalFilename(), "").length();
 
         if (fileNameLength > MAX_FILE_NAME_LENGTH) {
             throw new ApiException(ErrorCode.Business.UPLOAD_FILE_NAME_EXCEED_MAX_LENGTH, MAX_FILE_NAME_LENGTH);
@@ -239,8 +271,39 @@ public class FileUploadUtils {
         if (!resolved.startsWith(baseDir)) {
             return false;
         }
+        if (Files.exists(baseDir) && !isExistingAncestorWithinBaseDir(baseDir, resolved)) {
+            return false;
+        }
+        if (Files.exists(resolved, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                && (Files.isSymbolicLink(resolved) || !isRealPathWithinBaseDir(baseDir, resolved))) {
+            return false;
+        }
         // 检查允许下载的文件规则
         return isExtensionAllowed(FileNameUtil.getSuffix(resource), ALLOWED_EXTENSIONS);
+    }
+
+    private static boolean isExistingAncestorWithinBaseDir(Path baseDir, Path targetPath) {
+        Path probe = targetPath;
+        while (probe != null && !Files.exists(probe, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            probe = probe.getParent();
+        }
+        return probe != null && isRealPathWithinBaseDir(baseDir, probe);
+    }
+
+    /**
+     * 解析软链接后的真实路径包含性校验（纵深防御，阻止 baseDir 内部恶意软链接逃逸至宿主机任意路径）
+     */
+    public static boolean isRealPathWithinBaseDir(Path baseDir, Path targetPath) {
+        try {
+            if (!Files.exists(baseDir)) {
+                return targetPath.normalize().startsWith(baseDir.normalize());
+            }
+            Path realBase = baseDir.toRealPath();
+            Path realTarget = targetPath.toRealPath();
+            return realTarget.startsWith(realBase);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /**
@@ -270,8 +333,16 @@ public class FileUploadUtils {
     static String getFileExtension(MultipartFile file) {
         String extension = FilenameUtils.getExtension(file.getOriginalFilename());
         if (StrUtil.isEmpty(extension)) {
-            MimeType mimeType = MimeTypeUtils.parseMimeType(Objects.requireNonNull(file.getContentType()));
-            extension = mimeType.getSubtype();
+            String contentType = file.getContentType();
+            if (StrUtil.isBlank(contentType)) {
+                return "";
+            }
+            try {
+                MimeType mimeType = MimeTypeUtils.parseMimeType(contentType);
+                extension = mimeType.getSubtype();
+            } catch (Exception ignored) {
+                return "";
+            }
         }
         return extension;
     }
@@ -280,9 +351,10 @@ public class FileUploadUtils {
      * 编码文件名
      */
     static String generateFilename(MultipartFile file) {
+        String baseName = FilenameUtils.getBaseName(Objects.requireNonNullElse(file.getOriginalFilename(), ""));
         return StrUtil.format("{}_{}_{}.{}",
             DateUtil.format(DateUtil.date(), DatePattern.PURE_DATETIME_PATTERN),
-            FilenameUtils.getBaseName(file.getOriginalFilename()),
+            StrUtil.isBlank(baseName) ? "upload" : baseName,
             IdUtil.simpleUUID(),
             getFileExtension(file));
     }

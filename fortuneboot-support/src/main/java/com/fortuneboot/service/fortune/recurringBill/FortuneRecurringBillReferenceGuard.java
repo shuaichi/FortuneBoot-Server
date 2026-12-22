@@ -43,9 +43,13 @@ public class FortuneRecurringBillReferenceGuard {
         if (bookIds.isEmpty()) {
             return;
         }
-        List<FortuneRecurringBillRuleEntity> rules = recurringBillRuleRepo.list(
-                new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
-                        .in(FortuneRecurringBillRuleEntity::getBookId, bookIds));
+        List<FortuneRecurringBillRuleEntity> rules = new java.util.ArrayList<>();
+        for (int start = 0; start < bookIds.size(); start += 500) {
+            List<Long> chunk = bookIds.subList(start, Math.min(start + 500, bookIds.size()));
+            rules.addAll(recurringBillRuleRepo.list(
+                    new LambdaQueryWrapper<FortuneRecurringBillRuleEntity>()
+                            .in(FortuneRecurringBillRuleEntity::getBookId, chunk)));
+        }
         if (anyRuleMatches(rules, cmd -> Objects.equals(cmd.getAccountId(), accountId)
                 || Objects.equals(cmd.getToAccountId(), accountId))) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, accountName);

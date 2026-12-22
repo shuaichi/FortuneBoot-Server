@@ -7,6 +7,7 @@ import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import java.lang.reflect.Type;
 import java.util.Objects;
+import java.util.stream.IntStream;
 
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
@@ -28,10 +29,15 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAd
 @RequiredArgsConstructor
 public class UnrepeatableInterceptor extends RequestBodyAdviceAdapter {
 
+    private static final int LOCK_STRIPES = 256;
+
     /**
      * 内存缓存：key -> 上次请求体内容，最大4096个key，超时自动淘汰
      */
     private final LRUCache<String, String> resubmitCache = new LRUCache<>(4096, 10 * 1000L);
+    private final Object[] resubmitLocks = IntStream.range(0, LOCK_STRIPES)
+            .mapToObj(i -> new Object())
+            .toArray();
 
     @Override
     public boolean supports(MethodParameter methodParameter, Type targetType,
@@ -56,7 +62,7 @@ public class UnrepeatableInterceptor extends RequestBodyAdviceAdapter {
 
             log.debug("请求重复提交拦截，当前key:{}, 参数摘要：{}", cacheKey, requestDigest);
 
-            synchronized (cacheKey.intern()) {
+            synchronized (resubmitLocks[Math.floorMod(Objects.hashCode(cacheKey), LOCK_STRIPES)]) {
                 String preRequest = resubmitCache.get(cacheKey);
                 if (Objects.equals(requestDigest, preRequest)) {
                     throw new ApiException(ErrorCode.Client.COMMON_REQUEST_RESUBMIT);

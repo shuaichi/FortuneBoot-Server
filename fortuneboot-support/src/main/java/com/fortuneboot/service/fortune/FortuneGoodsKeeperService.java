@@ -19,21 +19,26 @@ import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperVo;
 import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
 import com.fortuneboot.factory.fortune.factory.FortuneGoodsKeeperFactory;
 import com.fortuneboot.factory.fortune.model.FortuneGoodsKeeperModel;
+import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
+import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
 import com.fortuneboot.repository.fortune.FortuneFileRepo;
 import com.fortuneboot.repository.fortune.FortuneGoodsKeeperRepo;
 import com.fortuneboot.repository.fortune.FortuneTagRepo;
+import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -53,6 +58,15 @@ public class FortuneGoodsKeeperService {
     private final FortuneBookFactory fortuneBookFactory;
     private final FortuneFileService fortuneFileService;
     private final FortuneFileRepo fortuneFileRepo;
+
+    @Autowired(required = false)
+    private FortuneBookRepo fortuneBookRepo;
+
+    @Autowired(required = false)
+    private FinanceOrderReferenceGuard financeOrderReferenceGuard;
+
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
 
     public FortuneGoodsKeeperService(FortuneGoodsKeeperFactory fortuneGoodsKeeperFactory,
                                      FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo,
@@ -99,7 +113,8 @@ public class FortuneGoodsKeeperService {
         }
         List<FortuneCategoryEntity> categoryEntityList = fortuneCategoryRepo.getByIds(idList);
         Map<Long, String> map = categoryEntityList.stream()
-                .collect(Collectors.toMap(FortuneCategoryEntity::getCategoryId, FortuneCategoryEntity::getCategoryName));
+                .filter(cat -> Objects.nonNull(cat) && Objects.nonNull(cat.getCategoryId()) && Objects.nonNull(cat.getCategoryName()))
+                .collect(Collectors.toMap(FortuneCategoryEntity::getCategoryId, FortuneCategoryEntity::getCategoryName, (first, second) -> first));
         dataList.forEach(data -> data.setCategoryName(map.get(data.getCategoryId())));
     }
 
@@ -114,7 +129,8 @@ public class FortuneGoodsKeeperService {
         }
         List<FortuneTagEntity> tagEntityList = fortuneTagRepo.getByIds(idList);
         Map<Long, String> map = tagEntityList.stream()
-                .collect(Collectors.toMap(FortuneTagEntity::getTagId, FortuneTagEntity::getTagName));
+                .filter(tag -> Objects.nonNull(tag) && Objects.nonNull(tag.getTagId()) && Objects.nonNull(tag.getTagName()))
+                .collect(Collectors.toMap(FortuneTagEntity::getTagId, FortuneTagEntity::getTagName, (first, second) -> first));
         dataList.forEach(data -> data.setTagName(map.get(data.getTagId())));
     }
 
@@ -164,8 +180,25 @@ public class FortuneGoodsKeeperService {
         }
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    private <T> T executeWithBookGroupLock(Long bookId, Supplier<T> action) {
+        Long preGroupId = resolveGroupId(bookId);
+        Supplier<T> lockedAction = () -> {
+            if (financeOrderReferenceGuard != null && preGroupId != null) {
+                financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            }
+            return action.get();
+        };
+        if (transactionTemplate != null && !TransactionSynchronizationManager.isActualTransactionActive()) {
+            return transactionTemplate.execute(status -> lockedAction.get());
+        }
+        return lockedAction.get();
+    }
+
     public Long add(FortuneGoodsKeeperAddCommand addCommand) {
+        return executeWithBookGroupLock(addCommand.getBookId(), () -> doAdd(addCommand));
+    }
+
+    private Long doAdd(FortuneGoodsKeeperAddCommand addCommand) {
         this.ensureBookUsable(addCommand.getBookId());
         this.validateCategoryAndTagBelongToBook(addCommand.getBookId(), addCommand.getCategoryId(), addCommand.getTagId());
         FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.create();
@@ -183,8 +216,22 @@ public class FortuneGoodsKeeperService {
         return model.getGoodsKeeperId();
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneGoodsKeeperModifyCommand modifyCommand) {
+        executeWithBookGroupLock(modifyCommand.getBookId(), () -> {
+            doModify(modifyCommand);
+            return null;
+        });
+    }
+
+    private Long resolveGroupId(Long bookId) {
+        if (fortuneBookRepo == null || bookId == null) {
+            return null;
+        }
+        FortuneBookEntity book = fortuneBookRepo.getById(bookId);
+        return book == null ? null : book.getGroupId();
+    }
+
+    private void doModify(FortuneGoodsKeeperModifyCommand modifyCommand) {
         this.ensureBookUsable(modifyCommand.getBookId());
         FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(modifyCommand.getGoodsKeeperId());
         model.checkBookId(modifyCommand.getBookId());
@@ -226,16 +273,18 @@ public class FortuneGoodsKeeperService {
                 model.getPrice(), model.getSoldPrice(), fileCount);
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long goodsKeeperId) {
-        this.ensureBookUsable(bookId);
-        FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(goodsKeeperId);
-        model.checkBookId(bookId);
-        model.deleteById();
-        if (Objects.nonNull(fortuneFileRepo)) {
-            fortuneFileRepo.removeByGoodsKeeperId(goodsKeeperId);
-        }
-        log.info("[归物管理] 删除归物及关联附件成功, bookId={}, goodsKeeperId={}", bookId, goodsKeeperId);
+        executeWithBookGroupLock(bookId, () -> {
+            this.ensureBookUsable(bookId);
+            FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(goodsKeeperId);
+            model.checkBookId(bookId);
+            model.deleteById();
+            if (Objects.nonNull(fortuneFileRepo)) {
+                fortuneFileRepo.removeByGoodsKeeperId(goodsKeeperId);
+            }
+            log.info("[归物管理] 删除归物及关联附件成功, bookId={}, goodsKeeperId={}", bookId, goodsKeeperId);
+            return null;
+        });
     }
 
     public List<FortuneFileVo> getFilesByGoodsKeeperId(Long bookId, Long goodsKeeperId) {
@@ -257,23 +306,24 @@ public class FortuneGoodsKeeperService {
     /**
      * 原子递增在役且按次计费归物的使用次数（v1.8.2-compat P3：零触碰附件表，避免全量重传 Base64 附件）
      */
-    @Transactional(rollbackFor = Exception.class)
     public com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo incrementUsage(Long bookId, Long goodsKeeperId) {
-        this.ensureBookUsable(bookId);
-        int updated = fortuneGoodsKeeperRepo.incrementUsageAtomic(bookId, goodsKeeperId);
-        if (updated != 1) {
-            FortuneGoodsKeeperEntity existing = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
-            if (existing == null) {
-                throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, goodsKeeperId, "归物");
+        return executeWithBookGroupLock(bookId, () -> {
+            this.ensureBookUsable(bookId);
+            int updated = fortuneGoodsKeeperRepo.incrementUsageAtomic(bookId, goodsKeeperId);
+            if (updated != 1) {
+                FortuneGoodsKeeperEntity existing = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
+                if (existing == null) {
+                    throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, goodsKeeperId, "归物");
+                }
+                if (!Objects.equals(existing.getBookId(), bookId)) {
+                    throw new ApiException(ErrorCode.Business.GOODS_KEEPER_BOOK_NOT_MATCH);
+                }
+                throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "仅在役且按次计费的归物支持增加使用次数");
             }
-            if (!Objects.equals(existing.getBookId(), bookId)) {
-                throw new ApiException(ErrorCode.Business.GOODS_KEEPER_BOOK_NOT_MATCH);
-            }
-            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "仅在役且按次计费的归物支持增加使用次数");
-        }
-        FortuneGoodsKeeperEntity latest = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
-        FortuneGoodsKeeperVo vo = new FortuneGoodsKeeperVo(latest);
-        return new com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo(
-                latest.getGoodsKeeperId(), latest.getUsageNum(), vo.getDailyAverageCost());
+            FortuneGoodsKeeperEntity latest = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
+            FortuneGoodsKeeperVo vo = new FortuneGoodsKeeperVo(latest);
+            return new com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo(
+                    latest.getGoodsKeeperId(), latest.getUsageNum(), vo.getDailyAverageCost());
+        });
     }
 }

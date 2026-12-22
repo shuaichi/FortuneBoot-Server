@@ -39,10 +39,18 @@ public class FortuneCategoryRelationRepositoryImpl extends ServiceImpl<FortuneCa
         if (CollectionUtils.isEmpty(billIdList)) {
             return Map.of();
         }
-        LambdaQueryWrapper<FortuneCategoryRelationEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneCategoryRelationEntity.class);
-        wrapper.in(FortuneCategoryRelationEntity::getBillId, billIdList);
-        List<FortuneCategoryRelationEntity> list = this.list(wrapper);
-        return list.stream().collect(Collectors.groupingBy(FortuneCategoryRelationEntity::getBillId));
+        List<Long> cleanIds = billIdList.stream().filter(Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return Map.of();
+        }
+        List<FortuneCategoryRelationEntity> all = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<FortuneCategoryRelationEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneCategoryRelationEntity.class);
+            wrapper.in(FortuneCategoryRelationEntity::getBillId, chunk);
+            all.addAll(this.list(wrapper));
+        }
+        return all.stream().collect(Collectors.groupingBy(FortuneCategoryRelationEntity::getBillId));
     }
 
     @Override
@@ -50,8 +58,9 @@ public class FortuneCategoryRelationRepositoryImpl extends ServiceImpl<FortuneCa
         if (CollectionUtils.isEmpty(billIds)) {
             return;
         }
-        for (int start = 0; start < billIds.size(); start += 500) {
-            List<Long> chunk = billIds.subList(start, Math.min(start + 500, billIds.size()));
+        List<Long> cleanIds = billIds.stream().filter(Objects::nonNull).distinct().toList();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
             LambdaQueryWrapper<FortuneCategoryRelationEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneCategoryRelationEntity.class);
             wrapper.in(FortuneCategoryRelationEntity::getBillId, chunk);
             this.remove(wrapper);
@@ -68,7 +77,9 @@ public class FortuneCategoryRelationRepositoryImpl extends ServiceImpl<FortuneCa
             return;
         }
         List<Long> list = relationList.stream().map(FortuneCategoryRelationEntity::getCategoryRelationId).toList();
-        fortuneCategoryRelationMapper.deleteByIds(list);
+        for (int start = 0; start < list.size(); start += 500) {
+            fortuneCategoryRelationMapper.deleteByIds(list.subList(start, Math.min(start + 500, list.size())));
+        }
     }
 
     @Override
@@ -81,7 +92,9 @@ public class FortuneCategoryRelationRepositoryImpl extends ServiceImpl<FortuneCa
             return;
         }
         List<Long> list = relationList.stream().map(FortuneCategoryRelationEntity::getCategoryRelationId).toList();
-        fortuneCategoryRelationMapper.phyDeleteByIds(list);
+        for (int start = 0; start < list.size(); start += 500) {
+            fortuneCategoryRelationMapper.phyDeleteByIds(list.subList(start, Math.min(start + 500, list.size())));
+        }
     }
 
     @Override

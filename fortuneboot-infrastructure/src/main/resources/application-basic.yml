@@ -90,7 +90,7 @@ token:
     header: Authorization
     # 令牌密钥 TODO 记得更换
     secret: ${TOKEN_SECRET:}
-    # 自动刷新token的时间, 单位分钟（30天）
+    # 自动刷新token的时间, 单位分钟（默认21600分钟=15天，与JWT 30天有效期形成过半滑动续期）
     autoRefreshTime: ${TOKEN_AUTO_REFRESH_TIME:21600}
 
 # MyBatis配置

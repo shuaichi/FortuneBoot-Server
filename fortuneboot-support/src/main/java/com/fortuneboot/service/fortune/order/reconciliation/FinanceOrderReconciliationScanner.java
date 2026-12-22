@@ -22,6 +22,7 @@ import com.fortuneboot.service.fortune.order.FinanceOrderAmountRule;
 import com.fortuneboot.service.fortune.order.FinanceOrderLedgerCalculator;
 import com.fortuneboot.service.fortune.order.FinanceOrderLedgerEntryFactory;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -78,6 +79,39 @@ public class FinanceOrderReconciliationScanner {
         Map<Long, List<FortuneBillEntity>> billsByOrder = bills.stream()
                 .filter(bill -> bill.getOrderId() != null)
                 .collect(Collectors.groupingBy(FortuneBillEntity::getOrderId, TreeMap::new, Collectors.toList()));
+        Map<Long, FortuneAccountEntity> accountMap = loadAccountMap(bills);
+
+        List<FinanceOrderReconciliationOrderScan> orderScans = new ArrayList<>();
+        for (FortuneFinanceOrderEntity order : orders) {
+            if (Boolean.TRUE.equals(order.getDeleted())) {
+                continue;
+            }
+            orderScans.add(scanOrder(book, order,
+                    billsByOrder.getOrDefault(order.getOrderId(), List.of()), accountMap));
+        }
+        return new FinanceOrderReconciliationScan(orderScans, orphanScans(bookId, sameBookBills, orders));
+    }
+
+    /**
+     * 在已持有分组写锁的事务内针对单笔单据重新扫描最新流水与快照，避免回填或人工确认依赖锁外陈旧扫描结果。
+     */
+    public FinanceOrderReconciliationOrderScan scanSingleOrder(Long bookId, Long orderId) {
+        if (bookId == null || orderId == null) {
+            return null;
+        }
+        FortuneBookEntity book = accessGuard.loadBook(bookId);
+        FortuneFinanceOrderEntity order = orderRepo.getById(orderId);
+        if (order == null || Boolean.TRUE.equals(order.getDeleted()) || !Objects.equals(order.getBookId(), bookId)) {
+            return null;
+        }
+        List<FortuneBillEntity> bills = new ArrayList<>(billRepo.listByOrderIds(List.of(orderId)));
+        bills.sort(java.util.Comparator.comparing(FortuneBillEntity::getBillId,
+                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+        Map<Long, FortuneAccountEntity> accountMap = loadAccountMap(bills);
+        return scanOrder(book, order, bills, accountMap);
+    }
+
+    private Map<Long, FortuneAccountEntity> loadAccountMap(List<FortuneBillEntity> bills) {
         Set<Long> accountIds = bills.stream()
                 .flatMap(bill -> Stream.of(bill.getAccountId(), bill.getToAccountId()))
                 .filter(Objects::nonNull)
@@ -92,16 +126,7 @@ public class FinanceOrderReconciliationScanner {
                 }
             }
         }
-
-        List<FinanceOrderReconciliationOrderScan> orderScans = new ArrayList<>();
-        for (FortuneFinanceOrderEntity order : orders) {
-            if (Boolean.TRUE.equals(order.getDeleted())) {
-                continue;
-            }
-            orderScans.add(scanOrder(book, order,
-                    billsByOrder.getOrDefault(order.getOrderId(), List.of()), accountMap));
-        }
-        return new FinanceOrderReconciliationScan(orderScans, orphanScans(bookId, sameBookBills, orders));
+        return accountMap;
     }
 
     private FinanceOrderReconciliationOrderScan scanOrder(FortuneBookEntity book,
@@ -192,8 +217,7 @@ public class FinanceOrderReconciliationScanner {
             issues.add(FinanceOrderReconciliationIssueEnum.UNKNOWN_COMPONENT.name());
             cashEffectKnown = false;
         }
-        if (bill.getBillType() == null || FinanceOrderComponentEnum.getByValue(bill.getOrderComponent()) == null
-                && !FinanceOrderLedgerVersionEnum.isLegacyValue(bill.getOrderLedgerVersion())) {
+        if (bill.getBillType() == null || BillTypeEnum.getByValue(bill.getBillType()) == null) {
             issues.add(FinanceOrderReconciliationIssueEnum.UNKNOWN_BILL_TYPE.name());
             cashEffectKnown = false;
         }
@@ -217,7 +241,9 @@ public class FinanceOrderReconciliationScanner {
                 cashEffectKnown = false;
             } else {
                 currencies.add(account.getCurrencyCode());
-                if (!Objects.equals(account.getCurrencyCode(), expectedCurrency)) {
+                String accountCurrency = StringUtils.trimToNull(account.getCurrencyCode());
+                String normalizedExpectedCurrency = StringUtils.trimToNull(expectedCurrency);
+                if (accountCurrency == null || !StringUtils.equalsIgnoreCase(accountCurrency, normalizedExpectedCurrency)) {
                     issues.add(FinanceOrderReconciliationIssueEnum.CURRENCY_MISMATCH.name());
                     cashEffectKnown = false;
                 }

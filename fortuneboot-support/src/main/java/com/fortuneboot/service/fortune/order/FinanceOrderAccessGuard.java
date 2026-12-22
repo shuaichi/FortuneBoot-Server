@@ -194,7 +194,9 @@ public class FinanceOrderAccessGuard {
         if (!Objects.equals(account.getGroupId(), book.getGroupId())) {
             throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "账户不属于当前分组");
         }
-        if (!Objects.equals(account.getCurrencyCode(), order.getCurrencyCode())) {
+        String accountCurrency = StringUtils.trimToNull(account.getCurrencyCode());
+        String orderCurrency = StringUtils.trimToNull(order.getCurrencyCode());
+        if (accountCurrency == null || !StringUtils.equalsIgnoreCase(accountCurrency, orderCurrency)) {
             throw new ApiException(ErrorCode.Business.ORDER_CURRENCY_MISMATCH);
         }
         if (requireUsable) {

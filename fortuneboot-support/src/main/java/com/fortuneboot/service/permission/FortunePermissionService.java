@@ -49,6 +49,9 @@ public class FortunePermissionService {
     }
 
     public Boolean groupVisitorPermission(Long groupId) {
+        if (groupId == null || groupId <= 0) {
+            return Boolean.FALSE;
+        }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
         List<FortuneUserGroupRelationEntity> userGroupRelation = fortuneUserGroupRelationRepo.getByGroupId(groupId);
         // 未根据分组id查到分组关系，说明没有权限
@@ -66,6 +69,9 @@ public class FortunePermissionService {
     }
 
     public Boolean groupOwnerPermission(@NotNull(message = "分组不能为空") @Positive(message = "分组必须是正数") Long groupId) {
+        if (groupId == null || groupId <= 0) {
+            return Boolean.FALSE;
+        }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
         List<FortuneUserGroupRelationEntity> userGroupRelation = fortuneUserGroupRelationRepo.getByGroupId(groupId);
         // 未根据分组id查到分组关系，说明没有权限
@@ -84,6 +90,9 @@ public class FortunePermissionService {
     }
 
     public Boolean groupActorPermission(@NotNull(message = "分组不能为空") @Positive(message = "分组必须是正数") Long groupId) {
+        if (groupId == null || groupId <= 0) {
+            return Boolean.FALSE;
+        }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
         List<FortuneUserGroupRelationEntity> userGroupRelation = fortuneUserGroupRelationRepo.getByGroupId(groupId);
         // 未根据分组id查到分组关系，说明没有权限

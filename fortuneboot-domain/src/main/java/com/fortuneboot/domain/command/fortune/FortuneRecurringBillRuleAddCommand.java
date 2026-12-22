@@ -1,9 +1,11 @@
 package com.fortuneboot.domain.command.fortune;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -37,6 +39,7 @@ public class FortuneRecurringBillRuleAddCommand {
      * cron表达式
      */
     @NotBlank(message = "cron表达式不能为空")
+    @Size(max = 100, message = "cron表达式长度不能超过100个字符")
     private String cronExpression;
 
     /**
@@ -64,6 +67,7 @@ public class FortuneRecurringBillRuleAddCommand {
     /**
      * 最大执行次数
      */
+    @PositiveOrZero(message = "最大执行次数不能为负数")
     private Long maxExecutions;
 
     /**
@@ -94,6 +98,8 @@ public class FortuneRecurringBillRuleAddCommand {
     /**
      * 最大补偿次数
      */
+    @PositiveOrZero(message = "最大补偿次数不能为负数")
+    @Max(value = Integer.MAX_VALUE, message = "最大补偿次数超出上限")
     private Long maxRecoveryCount;
 
     /**

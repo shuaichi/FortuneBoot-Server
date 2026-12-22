@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fortuneboot.common.core.page.AbstractLambdaPageQuery;
 import com.fortuneboot.common.utils.mybatis.WrapperUtil;
 import com.fortuneboot.domain.entity.fortune.FortuneRecurringBillRuleEntity;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.lang3.StringUtils;
@@ -21,6 +23,8 @@ public class FortuneRecurringBillRuleQuery extends AbstractLambdaPageQuery<Fortu
     /**
      * 账本id
      */
+    @NotNull(message = "账本id不能为空")
+    @Positive(message = "账本id必须是正整数")
     private Long bookId;
 
     /**

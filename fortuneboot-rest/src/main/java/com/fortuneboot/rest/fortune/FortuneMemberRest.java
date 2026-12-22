@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.BusinessTypeEnum;
@@ -24,6 +25,7 @@ import java.util.List;
  * @author zhangchi118
  * @date 2026/3/19 09:40
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/member")
@@ -42,7 +44,7 @@ public class FortuneMemberRest {
     @Operation(summary = "查询启用的成员列表")
     @GetMapping("/{bookId}/getEnableList")
     @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
-    public ResponseDTO<List<FortuneMemberVo>> getEnableList(@PathVariable Long bookId) {
+    public ResponseDTO<List<FortuneMemberVo>> getEnableList(@PathVariable @Positive Long bookId) {
         return ResponseDTO.ok(fortuneMemberService.getEnableList(bookId));
     }
 
@@ -95,7 +97,7 @@ public class FortuneMemberRest {
     @PatchMapping("/{bookId}/{memberId}/enable")
     @AccessLog(title = "好记-成员管理", businessType = BusinessTypeEnum.ENABLE)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
-    public ResponseDTO<Void> enable(@PathVariable Long bookId, @PathVariable @Positive Long memberId) {
+    public ResponseDTO<Void> enable(@PathVariable @Positive Long bookId, @PathVariable @Positive Long memberId) {
         fortuneMemberService.enable(bookId, memberId);
         return ResponseDTO.ok();
     }
@@ -104,7 +106,7 @@ public class FortuneMemberRest {
     @PatchMapping("/{bookId}/{memberId}/disable")
     @AccessLog(title = "好记-成员管理", businessType = BusinessTypeEnum.DISABLE)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
-    public ResponseDTO<Void> disable(@PathVariable Long bookId, @PathVariable @Positive Long memberId) {
+    public ResponseDTO<Void> disable(@PathVariable @Positive Long bookId, @PathVariable @Positive Long memberId) {
         fortuneMemberService.disable(bookId, memberId);
         return ResponseDTO.ok();
     }

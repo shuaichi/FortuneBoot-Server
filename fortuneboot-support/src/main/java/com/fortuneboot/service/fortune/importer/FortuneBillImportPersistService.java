@@ -1,21 +1,37 @@
 package com.fortuneboot.service.fortune.importer;
 
+import com.fortuneboot.common.enums.fortune.BillExtraTypeEnum;
+import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
+import com.fortuneboot.domain.command.fortune.FortuneBillExtraAddCommand;
+import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
+import com.fortuneboot.domain.entity.fortune.FortuneAccountEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneCategoryEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneMemberEntity;
+import com.fortuneboot.domain.entity.fortune.FortunePayeeEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneTagEntity;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportResultVo;
 import com.fortuneboot.service.fortune.FortuneBalanceSnapshotService;
 import com.fortuneboot.service.fortune.order.FinanceOrderScopeLock;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.collections4.CollectionUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * 账单批量导入持久化服务
@@ -94,7 +110,8 @@ public class FortuneBillImportPersistService {
     }
 
     /**
-     * 获锁后刷新账本与账户快照，防止解析大文件期间并发删账户、改账户币种或停用账本导致空写余额与汇率错账
+     * 获锁后刷新账本、账户及全部分类/标签/交易对象/成员快照，
+     * 防止解析大文件期间并发删改停用关联主数据导致空写余额、汇率错账或悬空关联 ID
      */
     private void refreshAndVerifyLockedContext(List<FortuneBillImportRow> rows, FortuneBillImportContext importContext) {
         if (fortuneBookFactory == null || contextLoader == null || importContext == null || importContext.getBookModel() == null) {
@@ -104,6 +121,21 @@ public class FortuneBillImportPersistService {
         latestBook.checkUsable();
         var oldAccountIdMap = importContext.getAccountIdMap();
         FortuneBillImportContext latestContext = contextLoader.load(latestBook);
+
+        Map<Integer, Set<Long>> enabledCategoryIdsByType = collectIdsByBillType(
+                latestContext.getCategoryMap(), FortuneCategoryEntity::getCategoryId);
+        Map<Integer, Set<Long>> enabledTagIdsByType = collectIdsByBillType(
+                latestContext.getTagMap(), FortuneTagEntity::getTagId);
+        Map<Integer, Set<Long>> enabledPayeeIdsByType = collectIdsByBillType(
+                latestContext.getPayeeMap(), FortunePayeeEntity::getPayeeId);
+        Set<Long> enabledMemberIds = latestContext.getMemberMap() == null
+                ? Set.of()
+                : latestContext.getMemberMap().values().stream()
+                        .filter(Objects::nonNull)
+                        .map(FortuneMemberEntity::getMemberId)
+                        .filter(Objects::nonNull)
+                        .collect(Collectors.toSet());
+
         if (rows != null) {
             for (FortuneBillImportRow row : rows) {
                 FortuneBillAddCommand cmd = row.getCommand();
@@ -112,18 +144,95 @@ public class FortuneBillImportPersistService {
                 }
                 verifyLockedAccountUnchanged(cmd.getAccountId(), oldAccountIdMap, latestContext.getAccountIdMap());
                 verifyLockedAccountUnchanged(cmd.getToAccountId(), oldAccountIdMap, latestContext.getAccountIdMap());
+                verifyLockedReferencesUsable(cmd, enabledCategoryIdsByType, enabledTagIdsByType,
+                        enabledPayeeIdsByType, enabledMemberIds);
             }
         }
         importContext.setBookModel(latestBook);
         importContext.setAccountMap(latestContext.getAccountMap());
         importContext.setAccountIdMap(latestContext.getAccountIdMap());
         importContext.setOrderMap(latestContext.getOrderMap());
+        importContext.setCategoryMap(latestContext.getCategoryMap());
+        importContext.setTagMap(latestContext.getTagMap());
+        importContext.setPayeeMap(latestContext.getPayeeMap());
+        importContext.setMemberMap(latestContext.getMemberMap());
+    }
+
+    private <T> Map<Integer, Set<Long>> collectIdsByBillType(Map<Integer, Map<String, T>> source,
+                                                             Function<T, Long> idExtractor) {
+        if (source == null || source.isEmpty()) {
+            return Map.of();
+        }
+        Map<Integer, Set<Long>> result = new HashMap<>();
+        for (Map.Entry<Integer, Map<String, T>> entry : source.entrySet()) {
+            Map<String, T> byName = entry.getValue();
+            if (byName == null || byName.isEmpty()) {
+                result.put(entry.getKey(), Set.of());
+                continue;
+            }
+            Set<Long> ids = byName.values().stream()
+                    .filter(Objects::nonNull)
+                    .map(idExtractor)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            result.put(entry.getKey(), ids);
+        }
+        return result;
+    }
+
+    private void verifyLockedReferencesUsable(FortuneBillAddCommand cmd,
+                                              Map<Integer, Set<Long>> enabledCategoryIdsByType,
+                                              Map<Integer, Set<Long>> enabledTagIdsByType,
+                                              Map<Integer, Set<Long>> enabledPayeeIdsByType,
+                                              Set<Long> enabledMemberIds) {
+        Integer billType = cmd.getBillType();
+        if (cmd.getPayeeId() != null
+                && !enabledPayeeIdsByType.getOrDefault(billType, Set.of()).contains(cmd.getPayeeId())) {
+            throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "导入关联交易对象已被停用或删除，请刷新重试");
+        }
+        if (CollectionUtils.isNotEmpty(cmd.getCategoryAmountPair())) {
+            Set<Long> validCatIds = enabledCategoryIdsByType.getOrDefault(billType, Set.of());
+            for (CategoryAmountDTO pair : cmd.getCategoryAmountPair()) {
+                if (pair == null || pair.getCategoryId() == null || !validCatIds.contains(pair.getCategoryId())) {
+                    throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "导入关联分类已被停用或删除，请刷新重试");
+                }
+            }
+        }
+        if (CollectionUtils.isNotEmpty(cmd.getTagIdList())) {
+            Set<Long> validTagIds = enabledTagIdsByType.getOrDefault(billType, Set.of());
+            for (Long tagId : cmd.getTagIdList()) {
+                if (tagId == null || !validTagIds.contains(tagId)) {
+                    throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "导入关联标签已被停用或删除，请刷新重试");
+                }
+            }
+        }
+        if (CollectionUtils.isNotEmpty(cmd.getMemberIdList())) {
+            for (Long memberId : cmd.getMemberIdList()) {
+                if (memberId == null || !enabledMemberIds.contains(memberId)) {
+                    throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "导入关联成员已被停用或删除，请刷新重试");
+                }
+            }
+        }
+        if (CollectionUtils.isNotEmpty(cmd.getExtras())) {
+            for (FortuneBillExtraAddCommand extra : cmd.getExtras()) {
+                if (extra != null && extra.getCategoryId() != null) {
+                    Integer categoryLookupBillType = Objects.equals(billType, BillTypeEnum.TRANSFER.getValue())
+                            ? (Objects.equals(extra.getExtraType(), BillExtraTypeEnum.DISCOUNT.getValue())
+                                    ? BillTypeEnum.INCOME.getValue()
+                                    : BillTypeEnum.EXPENSE.getValue())
+                            : billType;
+                    if (!enabledCategoryIdsByType.getOrDefault(categoryLookupBillType, Set.of()).contains(extra.getCategoryId())) {
+                        throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "导入附加费用分类已被停用或删除，请刷新重试");
+                    }
+                }
+            }
+        }
     }
 
     private void verifyLockedAccountUnchanged(
             Long accountId,
-            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneAccountEntity> beforeMap,
-            java.util.Map<Long, com.fortuneboot.domain.entity.fortune.FortuneAccountEntity> afterMap) {
+            Map<Long, FortuneAccountEntity> beforeMap,
+            Map<Long, FortuneAccountEntity> afterMap) {
         if (accountId == null) {
             return;
         }
@@ -132,7 +241,7 @@ public class FortuneBillImportPersistService {
             throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "导入目标账户已被停用或删除，请刷新重试");
         }
         var before = beforeMap == null ? null : beforeMap.get(accountId);
-        if (before != null && !org.apache.commons.lang3.StringUtils.equalsIgnoreCase(
+        if (before != null && !StringUtils.equalsIgnoreCase(
                 before.getCurrencyCode(), latest.getCurrencyCode())) {
             throw new ApiException(ErrorCode.Business.UPLOAD_IMPORT_EXCEL_FAILED, "导入期间账户币种发生变更，请刷新重试");
         }

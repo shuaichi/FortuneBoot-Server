@@ -48,10 +48,17 @@ public class FinanceOrderRequestHasher {
     }
 
     public String hashTransition(String operation, Long bookId, Long orderId) {
+        return hashTransition(operation, bookId, orderId, null);
+    }
+
+    public String hashTransition(String operation, Long bookId, Long orderId, Long expectedVersion) {
         Map<String, Object> value = new TreeMap<>();
         value.put("operation", operation);
         value.put("bookId", bookId);
         value.put("orderId", orderId);
+        if (expectedVersion != null) {
+            value.put("expectedVersion", expectedVersion);
+        }
         value.put("operator", operator());
         return digest(value);
     }

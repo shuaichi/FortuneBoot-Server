@@ -37,6 +37,7 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class FinanceOrderSafeBackfillService {
 
+    private final FinanceOrderReconciliationScanner scanner;
     private final FortuneFinanceOrderRepo orderRepo;
     private final FortuneBillRepo billRepo;
     private final FortuneFinanceOrderAuditRepo auditRepo;
@@ -62,12 +63,17 @@ public class FinanceOrderSafeBackfillService {
                 || !FinanceOrderReconciliationStatusEnum.isReviewRequiredValue(order.getReconciliationStatus())) {
             return;
         }
+        // 在持有分组锁后重新扫描该单据关联流水与账本快照，防止锁外预扫描期间流水被并发修改导致回写陈旧汇总或覆盖最新流水字段
+        FinanceOrderReconciliationOrderScan liveScan = scanner.scanSingleOrder(order.getBookId(), order.getOrderId());
+        if (liveScan == null || !liveScan.isSafe()) {
+            throw new ApiException(ErrorCode.Business.ORDER_RECONCILIATION_REQUIRED);
+        }
         long expectedVersion = order.getVersion();
+        Map<String, Object> beforeJson = auditSnapshot(order);
         if (orderRepo.compareAndIncrementVersion(order.getOrderId(), order.getBookId(), expectedVersion) != 1) {
             throw new ApiException(ErrorCode.Business.ORDER_VERSION_CONFLICT);
         }
         order.setVersion(expectedVersion + 1);
-        Map<String, Object> beforeJson = auditSnapshot(order);
 
         if (order.getCurrencyCode() == null) {
             order.setCurrencyCode(accessGuard.loadBook(order.getBookId()).getDefaultCurrency());
@@ -75,17 +81,20 @@ public class FinanceOrderSafeBackfillService {
         if (order.getCounterpartyName() == null || order.getCounterpartyName().isBlank()) {
             order.setCounterpartyName(FinanceOrderFieldRule.DEFAULT_COUNTERPARTY_NAME);
         }
-        FinanceOrderLedgerSnapshot snapshot = orderScan.getSnapshot();
+        FinanceOrderLedgerSnapshot snapshot = liveScan.getSnapshot();
         if (snapshot != null) {
             order.setOutAmount(snapshot.outAmount());
             order.setInAmount(snapshot.inAmount());
             order.setAdjustedAmount(snapshot.adjustedAmount());
-            for (FortuneBillEntity bill : orderScan.getBills()) {
+            for (FortuneBillEntity bill : liveScan.getBills()) {
                 if (FinanceOrderLedgerVersionEnum.isLegacyValue(bill.getOrderLedgerVersion())
                         && BillTypeEnum.isClaimValue(bill.getBillType())) {
-                    bill.setOrderComponent(FinanceOrderComponentEnum.PRINCIPAL.getValue());
-                    bill.setOrderLedgerVersion(FinanceOrderLedgerVersionEnum.CURRENT.getValue());
-                    billRepo.updateById(bill);
+                    billRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
+                            .eq(FortuneBillEntity::getBillId, bill.getBillId())
+                            .eq(FortuneBillEntity::getOrderId, order.getOrderId())
+                            .eq(FortuneBillEntity::getOrderLedgerVersion, FinanceOrderLedgerVersionEnum.LEGACY.getValue())
+                            .set(FortuneBillEntity::getOrderComponent, FinanceOrderComponentEnum.PRINCIPAL.getValue())
+                            .set(FortuneBillEntity::getOrderLedgerVersion, FinanceOrderLedgerVersionEnum.CURRENT.getValue()));
                 }
             }
         }

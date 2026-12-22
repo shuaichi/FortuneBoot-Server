@@ -1,10 +1,10 @@
 package com.fortuneboot.infrastructure.user.base;
 
-import cn.hutool.extra.servlet.JakartaServletUtil;
 import cn.hutool.http.useragent.UserAgent;
 import cn.hutool.http.useragent.UserAgentUtil;
 import com.fortuneboot.common.utils.ServletHolderUtil;
 import com.fortuneboot.common.utils.ip.IpRegionUtil;
+import com.fortuneboot.common.utils.ip.IpUtil;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -50,16 +50,15 @@ public class BaseLoginUser implements UserDetails {
     }
 
     /**
-     * 设置用户代理信息
-     *
+     * 设置用户代理信息（严格使用纯本地离线 IP 库解析与可信代理客户端 IP 提取，严禁在同步登录 HTTP 线程发起外部网络请求）
      */
     public void fillLoginInfo() {
         jakarta.servlet.http.HttpServletRequest request = ServletHolderUtil.getRequest();
         UserAgent userAgent = UserAgentUtil.parse(request != null ? request.getHeader("User-Agent") : "");
-        String ip = request != null ? JakartaServletUtil.getClientIP(request) : "127.0.0.1";
+        String ip = IpUtil.getSafeClientIp(request);
 
         this.getLoginInfo().setIpAddress(ip);
-        this.getLoginInfo().setLocation(IpRegionUtil.getBriefLocationByIp(ip));
+        this.getLoginInfo().setLocation(IpRegionUtil.getBriefLocationByIpOffline(ip));
         this.getLoginInfo().setBrowser(userAgent != null && userAgent.getBrowser() != null
                 ? userAgent.getBrowser().getName() : "Unknown");
         this.getLoginInfo().setOperationSystem(userAgent != null && userAgent.getOs() != null

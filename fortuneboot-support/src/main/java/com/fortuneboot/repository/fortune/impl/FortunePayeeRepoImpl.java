@@ -66,9 +66,18 @@ public class FortunePayeeRepoImpl extends ServiceImpl<FortunePayeeMapper, Fortun
         if (CollectionUtils.isEmpty(payeeIdList)) {
             return List.of();
         }
-        LambdaQueryWrapper<FortunePayeeEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortunePayeeEntity.class);
-        queryWrapper.in(FortunePayeeEntity::getPayeeId,payeeIdList);
-        return this.list(queryWrapper);
+        List<Long> cleanIds = payeeIdList.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return List.of();
+        }
+        List<FortunePayeeEntity> result = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<FortunePayeeEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortunePayeeEntity.class);
+            queryWrapper.in(FortunePayeeEntity::getPayeeId, chunk);
+            result.addAll(this.list(queryWrapper));
+        }
+        return result;
     }
 
     @Override
@@ -80,7 +89,9 @@ public class FortunePayeeRepoImpl extends ServiceImpl<FortunePayeeMapper, Fortun
             return;
         }
         List<Long> ids = list.stream().map(FortunePayeeEntity::getPayeeId).toList();
-        fortunePayeeMapper.deleteByIds(ids);
+        for (int start = 0; start < ids.size(); start += 500) {
+            fortunePayeeMapper.deleteByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+        }
     }
 
     @Override
@@ -88,13 +99,23 @@ public class FortunePayeeRepoImpl extends ServiceImpl<FortunePayeeMapper, Fortun
         if (CollectionUtils.isEmpty(bookIds)) {
             return;
         }
-        LambdaQueryWrapper<FortunePayeeEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortunePayeeEntity.class);
-        queryWrapper.in(FortunePayeeEntity::getBookId,bookIds);
-        List<FortunePayeeEntity> list = this.list(queryWrapper);
+        List<Long> cleanBookIds = bookIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (cleanBookIds.isEmpty()) {
+            return;
+        }
+        List<FortunePayeeEntity> list = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanBookIds.size(); start += 500) {
+            List<Long> chunk = cleanBookIds.subList(start, Math.min(start + 500, cleanBookIds.size()));
+            LambdaQueryWrapper<FortunePayeeEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortunePayeeEntity.class);
+            queryWrapper.in(FortunePayeeEntity::getBookId, chunk);
+            list.addAll(this.list(queryWrapper));
+        }
         if (CollectionUtils.isEmpty(list)) {
             return;
         }
         List<Long> ids = list.stream().map(FortunePayeeEntity::getPayeeId).toList();
-        fortunePayeeMapper.deleteByIds(ids);
+        for (int start = 0; start < ids.size(); start += 500) {
+            fortunePayeeMapper.deleteByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+        }
     }
 }

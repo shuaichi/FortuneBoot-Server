@@ -4,6 +4,7 @@ import com.fortuneboot.common.annotation.ExcelColumn;
 import com.fortuneboot.common.core.validation.AddValidation;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 /**
@@ -44,6 +45,7 @@ public class AddUserCommand {
     private Long roleId;
 
     @ExcelColumn(name = "备注")
+    @Size(max = 512, message = "备注长度不能超过512个字符")
     private String remark;
 
     /**

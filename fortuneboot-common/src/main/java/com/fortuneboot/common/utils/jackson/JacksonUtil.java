@@ -536,7 +536,7 @@ public class JacksonUtil {
 
 
     private static final Pattern SENSITIVE_FIELD_PATTERN =
-            Pattern.compile("(?i).*(password|passwd|pwd|secret|token|cachedKey).*");
+            Pattern.compile("(?i).*(password|passwd|pwd|secret|token|cachedKey|privateKey|apiKey|sessionId|authorization|jwt).*");
 
     /**
      * 序列化对象为脱敏后的 JSON 字符串，用于安全日志输出

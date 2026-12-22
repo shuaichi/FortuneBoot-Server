@@ -64,7 +64,7 @@ public class FortuneRecurringBillExecutor {
         if (ruleId == null || executionTime == null) {
             return null;
         }
-        // 事务外快速预检：避免在 startDate 之前或账本/分组停用期间每次定时触发都开启写事务并刷入虚假 FAILURE 执行日志
+        // 事务外快速预检：避免在 startDate 之前或账本/分组停用或并发软删期间每次定时触发都开启写事务并刷入虚假 FAILURE 执行日志
         FortuneRecurringBillRuleEntity preCheck = fortuneRecurringBillRuleRepo.getById(ruleId);
         if (preCheck == null || !Boolean.TRUE.equals(preCheck.getEnable())) {
             return null;
@@ -75,15 +75,15 @@ public class FortuneRecurringBillExecutor {
         }
         Long preGroupId = null;
         if (fortuneBookFactory != null && preCheck.getBookId() != null) {
-            FortuneBookModel preBook = fortuneBookFactory.loadById(preCheck.getBookId());
             try {
+                FortuneBookModel preBook = fortuneBookFactory.loadById(preCheck.getBookId());
                 preBook.checkUsable();
-            } catch (ApiException disabledEx) {
-                log.info("规则所属账本或分组当前处于停用/回收站状态，静默跳过本次调度触发，规则ID: {}, bookId: {}",
+                preGroupId = preBook.getGroupId();
+            } catch (ApiException disabledOrDeletedEx) {
+                log.info("规则所属账本或分组当前处于不存在/停用/回收站状态，静默跳过本次调度触发，规则ID: {}, bookId: {}",
                         ruleId, preCheck.getBookId());
                 return null;
             }
-            preGroupId = preBook.getGroupId();
         }
         Long resolvedGroupId = preGroupId;
         if (transactionTemplate != null) {
@@ -96,10 +96,19 @@ public class FortuneRecurringBillExecutor {
         if (financeOrderScopeLock != null && preGroupId != null) {
             financeOrderScopeLock.lockGroup(preGroupId);
         }
-        // 在持有 groupLock 后读取占槽前的原 lastExecutedTime，供日期/参数边界拦截回退时完整还原占槽现场
+        // 在持有 groupLock 后读取占槽前的原 lastExecutedTime，并二次校验账本/分组可用状态，封堵事务外预检至加锁前的并发停用/软删窗口
         FortuneRecurringBillRuleEntity beforeSlot = fortuneRecurringBillRuleRepo.getById(ruleId);
         if (beforeSlot == null || !Boolean.TRUE.equals(beforeSlot.getEnable())) {
             return null;
+        }
+        if (fortuneBookFactory != null && beforeSlot.getBookId() != null) {
+            try {
+                fortuneBookFactory.loadById(beforeSlot.getBookId()).checkUsable();
+            } catch (ApiException disabledOrDeletedEx) {
+                log.info("规则所属账本或分组在加锁前已并发变更为不存在/停用/回收站状态，静默跳过本次调度触发，规则ID: {}, bookId: {}",
+                        ruleId, beforeSlot.getBookId());
+                return null;
+            }
         }
         LocalDateTime previousLastExecutedTime = beforeSlot.getLastExecutedTime();
 

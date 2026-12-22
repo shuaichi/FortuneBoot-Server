@@ -176,13 +176,28 @@ public class TokenService {
         if (loginUser == null) {
             return;
         }
+        boolean shouldRefresh = false;
+        Long previousRefreshTime = null;
         synchronized (loginUser) {
             long currentTime = System.currentTimeMillis();
-            Long refreshTime = loginUser.getAutoRefreshCacheTime();
-            if (refreshTime == null || currentTime > refreshTime) {
+            previousRefreshTime = loginUser.getAutoRefreshCacheTime();
+            if (previousRefreshTime == null || currentTime > previousRefreshTime) {
                 loginUser.setAutoRefreshCacheTime(currentTime + TimeUnit.MINUTES.toMillis(autoRefreshTime));
-                // 仅原地刷新仍存在的会话记录，避免已登出/被强制下线的会话被重新写回复活
-                cacheService.refreshLoginUser(loginUser.getCachedKey(), loginUser);
+                shouldRefresh = true;
+            }
+        }
+        if (shouldRefresh) {
+            // 在 loginUser 监视器锁外执行 DB 与缓存会话续期，避免持对象锁跨 JDBC I/O 阻塞同一会话并发请求；
+            // 若底层 DB 续期异常（refreshLoginUser 返回 false 或抛异常），回退 autoRefreshCacheTime 以便后续请求自动重试，避免 15 天静默失刷新。
+            boolean refreshed = false;
+            try {
+                refreshed = cacheService.refreshLoginUser(loginUser.getCachedKey(), loginUser);
+            } finally {
+                if (!refreshed) {
+                    synchronized (loginUser) {
+                        loginUser.setAutoRefreshCacheTime(previousRefreshTime);
+                    }
+                }
             }
         }
     }

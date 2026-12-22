@@ -42,10 +42,18 @@ public class FortuneBillExtraRepoImpl extends ServiceImpl<FortuneBillExtraMapper
         if (CollectionUtils.isEmpty(billIdList)) {
             return Collections.emptyMap();
         }
-        LambdaQueryWrapper<FortuneBillExtraEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillExtraEntity.class);
-        wrapper.in(FortuneBillExtraEntity::getBillId, billIdList);
-        List<FortuneBillExtraEntity> list = this.list(wrapper);
-        return list.stream().collect(Collectors.groupingBy(FortuneBillExtraEntity::getBillId));
+        List<Long> cleanIds = billIdList.stream().filter(Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<FortuneBillExtraEntity> all = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<FortuneBillExtraEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillExtraEntity.class);
+            wrapper.in(FortuneBillExtraEntity::getBillId, chunk);
+            all.addAll(this.list(wrapper));
+        }
+        return all.stream().collect(Collectors.groupingBy(FortuneBillExtraEntity::getBillId));
     }
 
     @Override
@@ -58,7 +66,9 @@ public class FortuneBillExtraRepoImpl extends ServiceImpl<FortuneBillExtraMapper
             return;
         }
         List<Long> ids = list.stream().map(FortuneBillExtraEntity::getExtraId).toList();
-        fortuneBillExtraMapper.phyDeleteByIds(ids);
+        for (int start = 0; start < ids.size(); start += 500) {
+            fortuneBillExtraMapper.phyDeleteByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+        }
     }
 
     @Override
@@ -66,8 +76,9 @@ public class FortuneBillExtraRepoImpl extends ServiceImpl<FortuneBillExtraMapper
         if (CollectionUtils.isEmpty(billIds)) {
             return;
         }
-        for (int start = 0; start < billIds.size(); start += 500) {
-            List<Long> chunk = billIds.subList(start, Math.min(start + 500, billIds.size()));
+        List<Long> cleanIds = billIds.stream().filter(Objects::nonNull).distinct().toList();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
             LambdaQueryWrapper<FortuneBillExtraEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillExtraEntity.class);
             wrapper.in(FortuneBillExtraEntity::getBillId, chunk);
             this.remove(wrapper);

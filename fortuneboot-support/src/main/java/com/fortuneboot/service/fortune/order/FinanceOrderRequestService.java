@@ -70,7 +70,7 @@ public class FinanceOrderRequestService {
     public FinanceOrderMutationVo transition(FinanceOrderTransitionCommand command) {
         normalizeRequestId(command);
         String requestHash = requestHasher.hashTransition(command.getAction().name(),
-                command.getBookId(), command.getOrderId());
+                command.getBookId(), command.getOrderId(), command.getExpectedVersion());
         return executeWithIdempotency(command.getBookId(), command.getRequestId(), requestHash,
                 () -> mutationService.executeTransition(command, requestHash));
     }
@@ -184,7 +184,9 @@ public class FinanceOrderRequestService {
                 if (pair == null || pair.getAmount() == null) {
                     throw new ApiException(ErrorCode.Business.ORDER_AMOUNT_INVALID, "null");
                 }
-                amount = amount.add(scale(pair.getAmount()));
+                BigDecimal scaledPairAmount = scale(pair.getAmount());
+                pair.setAmount(scaledPairAmount);
+                amount = amount.add(scaledPairAmount);
             }
             entryCommand.setAmount(scale(amount));
         }

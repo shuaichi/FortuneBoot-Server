@@ -140,8 +140,22 @@ public class FortuneGroupService {
         }
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void add(FortuneGroupAddCommand groupAddCommand, Long userId) {
+        Long targetUserId = Objects.isNull(userId) ? AuthenticationUtils.getSystemLoginUser().getUserId() : userId;
+        // 【并发安全边界说明 / 防误报】：严格遵守 userLock -> JDBC Connection(事务) -> groupLock 全局锁序。
+        // SQLite 模式下连接池为单连接（maximum-pool-size=1）；若外层先通过 @Transactional 占用唯一 JDBC 连接再进入
+        // fortuneUserGroupRelationService.add 争抢 userLock，会与先持 userLock 再取连接的 inviteUser/removeGroupUser/setDefaultGroup 产生环路死锁。
+        synchronized (fortuneUserGroupRelationService.lockForUser(targetUserId)) {
+            Runnable action = () -> addInTransaction(groupAddCommand, targetUserId);
+            if (transactionTemplate != null) {
+                transactionTemplate.executeWithoutResult(status -> action.run());
+            } else {
+                action.run();
+            }
+        }
+    }
+
+    private void addInTransaction(FortuneGroupAddCommand groupAddCommand, Long targetUserId) {
         groupAddCommand.setDefaultCurrency(
                 FortuneCurrencyValidator.normalizeAndValidate(groupAddCommand.getDefaultCurrency(), applicationScopeBo));
         FortuneGroupModel fortuneGroupModel = fortuneGroupFactory.create();
@@ -150,7 +164,7 @@ public class FortuneGroupService {
         // 设置权限
         FortuneUserGroupRelationAddCommand fortuneUserGroupRelationAddCommand = new FortuneUserGroupRelationAddCommand();
         fortuneUserGroupRelationAddCommand.setGroupId(fortuneGroupModel.getGroupId());
-        fortuneUserGroupRelationAddCommand.setUserId(Objects.isNull(userId) ? AuthenticationUtils.getSystemLoginUser().getUserId() : userId);
+        fortuneUserGroupRelationAddCommand.setUserId(targetUserId);
         fortuneUserGroupRelationAddCommand.setRoleType(RoleTypeEnum.OWNER.getValue());
         fortuneUserGroupRelationService.add(fortuneUserGroupRelationAddCommand);
         // 新增账本
@@ -237,15 +251,18 @@ public class FortuneGroupService {
         if (checkOrderHistory) {
             financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
         } else if (CollectionUtils.isNotEmpty(bookIds)) {
-            fortuneFinanceOrderAuditRepo.remove(
-                    new LambdaQueryWrapper<FortuneFinanceOrderAuditEntity>()
-                            .in(FortuneFinanceOrderAuditEntity::getBookId, bookIds));
-            fortuneFinanceOrderRequestRepo.remove(
-                    new LambdaQueryWrapper<FortuneFinanceOrderRequestEntity>()
-                            .in(FortuneFinanceOrderRequestEntity::getBookId, bookIds));
-            fortuneFinanceOrderRepo.remove(
-                    new LambdaQueryWrapper<FortuneFinanceOrderEntity>()
-                            .in(FortuneFinanceOrderEntity::getBookId, bookIds));
+            for (int start = 0; start < bookIds.size(); start += 500) {
+                List<Long> chunk = bookIds.subList(start, Math.min(start + 500, bookIds.size()));
+                fortuneFinanceOrderAuditRepo.remove(
+                        new LambdaQueryWrapper<FortuneFinanceOrderAuditEntity>()
+                                .in(FortuneFinanceOrderAuditEntity::getBookId, chunk));
+                fortuneFinanceOrderRequestRepo.remove(
+                        new LambdaQueryWrapper<FortuneFinanceOrderRequestEntity>()
+                                .in(FortuneFinanceOrderRequestEntity::getBookId, chunk));
+                fortuneFinanceOrderRepo.remove(
+                        new LambdaQueryWrapper<FortuneFinanceOrderEntity>()
+                                .in(FortuneFinanceOrderEntity::getBookId, chunk));
+            }
         }
         if (checkOrderHistory) {
             fortuneBookService.removeByGroupId(groupId);

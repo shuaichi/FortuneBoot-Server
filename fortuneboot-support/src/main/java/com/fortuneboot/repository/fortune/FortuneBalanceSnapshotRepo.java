@@ -23,11 +23,11 @@ public interface FortuneBalanceSnapshotRepo extends IService<FortuneBalanceSnaps
 
     void removeByGroupIdsAndDateBetween(List<Long> groupIds, LocalDate startDate, LocalDate endDate);
 
+    void removeByGroupIds(List<Long> groupIds);
+
     void removeAllSnapshots();
 
-    boolean tryLock(String lockName, int timeoutSeconds);
-
-    void releaseLock(String lockName);
+    void removeAllSnapshotsExceptGroups(List<Long> excludedGroupIds);
 
     List<FortuneLineVo> getNetAssetsTrend(Long groupId, Integer periodType);
 

@@ -14,6 +14,9 @@ import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.domain.common.dto.UploadDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
@@ -61,21 +64,21 @@ public class FileRest {
                         jsonHeaders, HttpStatus.FORBIDDEN);
             }
 
-            java.nio.file.Path baseDir = FileUploadUtils.getNormalizedBaseDir();
+            Path baseDir = FileUploadUtils.getNormalizedBaseDir();
             String cleanName = fileName.startsWith("/") ? fileName.substring(1) : fileName;
             String resourcePrefix = com.fortuneboot.common.constant.Constants.RESOURCE_PREFIX + "/";
             if (cleanName.startsWith(resourcePrefix)) {
                 cleanName = cleanName.substring(resourcePrefix.length());
             }
-            java.nio.file.Path directCandidate = baseDir.resolve(cleanName).normalize();
-            java.nio.file.Path downloadCandidate = baseDir.resolve(UploadSubDir.DOWNLOAD_PATH).resolve(cleanName).normalize();
-            java.nio.file.Path uploadCandidate = baseDir.resolve(UploadSubDir.UPLOAD_PATH).resolve(cleanName).normalize();
-            java.nio.file.Path targetPath = java.nio.file.Files.isRegularFile(directCandidate)
+            Path directCandidate = baseDir.resolve(cleanName).normalize();
+            Path downloadCandidate = baseDir.resolve(UploadSubDir.DOWNLOAD_PATH).resolve(cleanName).normalize();
+            Path uploadCandidate = baseDir.resolve(UploadSubDir.UPLOAD_PATH).resolve(cleanName).normalize();
+            Path targetPath = isSafeRegularFile(baseDir, directCandidate)
                     ? directCandidate
-                    : (java.nio.file.Files.isRegularFile(downloadCandidate) ? downloadCandidate : uploadCandidate);
+                    : (isSafeRegularFile(baseDir, downloadCandidate) ? downloadCandidate : uploadCandidate);
 
-            if (!targetPath.startsWith(baseDir) || !java.nio.file.Files.isRegularFile(targetPath)) {
-                log.warn("[文件下载] 目标文件不存在, fileName={}", fileName);
+            if (!isSafeRegularFile(baseDir, targetPath)) {
+                log.warn("[文件下载] 目标文件不存在或路径不安全, fileName={}", fileName);
                 ResponseDTO<Object> notFound = ResponseDTO.fail(
                         new ApiException(Business.COMMON_OBJECT_NOT_FOUND, fileName, "文件"));
                 HttpHeaders jsonHeaders = new HttpHeaders();
@@ -84,7 +87,20 @@ public class FileRest {
                         jsonHeaders, HttpStatus.NOT_FOUND);
             }
 
+            long fileSize = Files.size(targetPath);
+            if (fileSize > FileUploadUtils.MAX_FILE_SIZE) {
+                log.warn("[文件下载] 目标文件超出最大下载限制, fileName={}, size={}", cleanName, fileSize);
+                ResponseDTO<Object> tooLarge = ResponseDTO.fail(
+                        new ApiException(Business.UPLOAD_FILE_SIZE_EXCEED_MAX_SIZE,
+                                FileUploadUtils.MAX_FILE_SIZE / com.fortuneboot.common.constant.Constants.MB));
+                HttpHeaders jsonHeaders = new HttpHeaders();
+                jsonHeaders.setContentType(MediaType.APPLICATION_JSON);
+                return new ResponseEntity<>(JacksonUtil.to(tooLarge).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        jsonHeaders, HttpStatus.PAYLOAD_TOO_LARGE);
+            }
+
             HttpHeaders downloadHeader = FileUploadUtils.getDownloadHeader(FileNameUtil.getName(cleanName));
+            downloadHeader.setContentType(MediaType.APPLICATION_OCTET_STREAM);
             if (response != null) {
                 response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);
             }
@@ -100,6 +116,14 @@ public class FileRest {
             return new ResponseEntity<>(JacksonUtil.to(errorDto).getBytes(java.nio.charset.StandardCharsets.UTF_8),
                     jsonHeaders, HttpStatus.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    private static boolean isSafeRegularFile(Path baseDir, Path candidate) {
+        return candidate != null
+                && candidate.startsWith(baseDir)
+                && !Files.isSymbolicLink(candidate)
+                && Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)
+                && FileUploadUtils.isRealPathWithinBaseDir(baseDir, candidate);
     }
 
     /**

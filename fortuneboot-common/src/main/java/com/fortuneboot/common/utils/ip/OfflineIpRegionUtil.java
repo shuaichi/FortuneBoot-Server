@@ -31,7 +31,7 @@ public class OfflineIpRegionUtil {
 
     public static IpRegion getIpRegion(String ip) {
         try {
-            if (StrUtil.isBlank(ip) || IpUtil.isValidIpv6(ip)
+            if (searcher == null || StrUtil.isBlank(ip) || IpUtil.isValidIpv6(ip)
                 || !IpUtil.isValidIpv4(ip)) {
                 return null;
             }
@@ -42,7 +42,10 @@ public class OfflineIpRegionUtil {
                 return null;
             }
 
-            String[] split = rawRegion.split("\\|");
+            String[] split = rawRegion.split("\\|", -1);
+            if (split.length < 5) {
+                return null;
+            }
             return new IpRegion(split[0], split[1], split[2], split[3], split[4]);
 
         } catch (Exception e) {

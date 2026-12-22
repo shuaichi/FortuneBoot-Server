@@ -579,11 +579,18 @@ public class FortuneIncludeService {
         if (StringUtils.isBlank(text)) {
             return text;
         }
-        String trimmed = text.stripLeading();
-        if (trimmed.startsWith("=") || trimmed.startsWith("+") || trimmed.startsWith("-") || trimmed.startsWith("@")) {
-            return "'" + text;
+        String sanitized = text.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", StringUtils.EMPTY);
+        if (sanitized.isEmpty()) {
+            return sanitized;
         }
-        return text.replaceAll("[\\p{Cntrl}&&[^\\r\\n\\t]]", StringUtils.EMPTY);
+        char first = sanitized.charAt(0);
+        String trimmed = CustomExcelUtil.stripLeadingFormulaIgnorable(sanitized);
+        if (first == '\t' || first == '\r' || first == '\n'
+                || trimmed.startsWith("=") || trimmed.startsWith("+")
+                || trimmed.startsWith("-") || trimmed.startsWith("@")) {
+            return "'" + sanitized;
+        }
+        return sanitized;
     }
 
     private ReportExportRowVo row(String section, String name, BigDecimal income, BigDecimal expense, BigDecimal amount, BigDecimal percent) {

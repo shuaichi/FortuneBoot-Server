@@ -23,9 +23,10 @@ import java.util.stream.Collectors;
 public class FortuneBillDownloadVo {
 
     public FortuneBillDownloadVo(FortuneBillBo bo) {
-        if (Objects.nonNull(bo)) {
-            BeanUtils.copyProperties(bo, this);
+        if (Objects.isNull(bo)) {
+            return;
         }
+        BeanUtils.copyProperties(bo, this);
         this.billTypeDesc = BillTypeEnum.getDescByValue(bo.getBillType());
         this.categories = Optional.ofNullable(bo.getCategoryAmountPair())
                 .orElse(new ArrayList<>()).stream()

@@ -149,7 +149,15 @@ public class UserApplicationService {
         UserModel userModel = userModelFactory.loadById(loginUser.getUserId());
 
         // 客户端与登录一致使用 RSA 加密传输密码 服务端解密后再校验
-        String rawPassword = loginService.decryptPassword(command.getPassword());
+        String rawPassword;
+        try {
+            rawPassword = loginService.decryptPassword(command.getPassword());
+        } catch (Exception e) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "密码RSA解密失败");
+        }
+        if (StrUtil.isBlank(rawPassword)) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "密码不能为空");
+        }
         userModel.checkPassword(rawPassword);
         userModel.checkSelfDeletionAllowed();
 
@@ -485,6 +493,12 @@ public class UserApplicationService {
     }
 
     public Boolean checkRepeat(String userName) {
+        if (this.getCurrentLoginUserOrNull() == null) {
+            String configValue = sysConfigRepo.getConfigValueByKey(ConfigKeyEnum.REGISTER.getValue());
+            if (!Boolean.parseBoolean(configValue)) {
+                throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION);
+            }
+        }
         SysUserEntity user = userRepository.getUserByUserName(userName);
         return Objects.nonNull(user);
     }

@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -27,6 +28,7 @@ import java.util.List;
  * @Author work.chi.zhang@gmail.com
  * @Date 2025/2/12 23:50
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/payee")
@@ -47,7 +49,7 @@ public class FortunePayeeRest {
     @Operation(summary = "查询启用的交易对象")
     @GetMapping("/{bookId}/getEnableList")
     @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
-    public ResponseDTO<List<FortunePayeeVo>> getEnableList(@PathVariable Long bookId, @RequestParam(required = false) Integer billType) {
+    public ResponseDTO<List<FortunePayeeVo>> getEnableList(@PathVariable @Positive Long bookId, @RequestParam(required = false) Integer billType) {
         List<FortunePayeeEntity> list = fortunePayeeService.getEnableList(bookId, billType);
         List<FortunePayeeVo> result = list.stream().map(FortunePayeeVo::new).toList();
         return ResponseDTO.ok(result);
@@ -138,7 +140,7 @@ public class FortunePayeeRest {
     @PatchMapping("/{bookId}/{payeeId}/enable")
     @AccessLog(title = "好记-交易对象", businessType = BusinessTypeEnum.ENABLE)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
-    public ResponseDTO<Void> enable(@PathVariable Long bookId, @PathVariable @Positive Long payeeId) {
+    public ResponseDTO<Void> enable(@PathVariable @Positive Long bookId, @PathVariable @Positive Long payeeId) {
         fortunePayeeService.enable(bookId, payeeId);
         return ResponseDTO.ok();
     }
@@ -147,7 +149,7 @@ public class FortunePayeeRest {
     @PatchMapping("/{bookId}/{payeeId}/disable")
     @AccessLog(title = "好记-交易对象", businessType = BusinessTypeEnum.DISABLE)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
-    public ResponseDTO<Void> disable(@PathVariable Long bookId, @PathVariable @Positive Long payeeId) {
+    public ResponseDTO<Void> disable(@PathVariable @Positive Long bookId, @PathVariable @Positive Long payeeId) {
         fortunePayeeService.disable(bookId, payeeId);
         return ResponseDTO.ok();
     }

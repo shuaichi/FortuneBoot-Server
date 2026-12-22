@@ -10,6 +10,7 @@ import com.fortuneboot.factory.system.factory.NoticeModelFactory;
 import com.fortuneboot.domain.query.system.NoticeQuery;
 import com.fortuneboot.domain.entity.system.SysNoticeEntity;
 import com.fortuneboot.repository.system.SysNoticeRepo;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -61,7 +62,15 @@ public class NoticeApplicationService {
     }
 
     public void deleteNotice(BulkOperationCommand<Integer> deleteCommand) {
-        noticeRepository.removeBatchByIds(deleteCommand.getIds());
+        if (deleteCommand == null || deleteCommand.getIds() == null || deleteCommand.getIds().isEmpty()) {
+            return;
+        }
+        List<Integer> ids = deleteCommand.getIds().stream().filter(java.util.Objects::nonNull).toList();
+        for (int start = 0; start < ids.size(); start += 500) {
+            QueryWrapper<SysNoticeEntity> queryWrapper = new QueryWrapper<>();
+            queryWrapper.in("notice_id", ids.subList(start, Math.min(start + 500, ids.size())));
+            noticeRepository.remove(queryWrapper);
+        }
     }
 
 

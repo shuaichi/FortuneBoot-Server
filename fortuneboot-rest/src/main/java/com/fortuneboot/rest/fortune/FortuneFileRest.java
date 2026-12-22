@@ -13,6 +13,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.List;
  * @Author work.chi.zhang@gmail.com
  * @Date 2025/2/27 22:01
  */
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/bill/file")

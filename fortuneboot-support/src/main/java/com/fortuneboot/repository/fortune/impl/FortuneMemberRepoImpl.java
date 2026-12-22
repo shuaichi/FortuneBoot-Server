@@ -42,13 +42,41 @@ public class FortuneMemberRepoImpl extends ServiceImpl<FortuneMemberMapper, Fort
     }
 
     @Override
+    public List<FortuneMemberEntity> listByIds(java.util.Collection<? extends java.io.Serializable> idList) {
+        if (CollectionUtils.isEmpty(idList)) {
+            return List.of();
+        }
+        List<java.io.Serializable> ids = idList.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .collect(java.util.stream.Collectors.toList());
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<FortuneMemberEntity> result = new java.util.ArrayList<>();
+        for (int start = 0; start < ids.size(); start += 500) {
+            result.addAll(super.listByIds(ids.subList(start, Math.min(start + 500, ids.size()))));
+        }
+        return result;
+    }
+
+    @Override
     public List<FortuneMemberEntity> getByIds(List<Long> memberIds) {
         if (CollectionUtils.isEmpty(memberIds)) {
             return List.of();
         }
-        LambdaQueryWrapper<FortuneMemberEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneMemberEntity.class);
-        wrapper.in(FortuneMemberEntity::getMemberId, memberIds);
-        return this.list(wrapper);
+        List<Long> cleanIds = memberIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return List.of();
+        }
+        List<FortuneMemberEntity> result = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<FortuneMemberEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneMemberEntity.class);
+            wrapper.in(FortuneMemberEntity::getMemberId, chunk);
+            result.addAll(this.list(wrapper));
+        }
+        return result;
     }
 
     @Override
@@ -57,7 +85,10 @@ public class FortuneMemberRepoImpl extends ServiceImpl<FortuneMemberMapper, Fort
         wrapper.eq(FortuneMemberEntity::getBookId, bookId);
         List<FortuneMemberEntity> list = this.list(wrapper);
         if (CollectionUtils.isNotEmpty(list)) {
-            fortuneMemberMapper.deleteByIds(list.stream().map(FortuneMemberEntity::getMemberId).toList());
+            List<Long> ids = list.stream().map(FortuneMemberEntity::getMemberId).toList();
+            for (int start = 0; start < ids.size(); start += 500) {
+                fortuneMemberMapper.deleteByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+            }
         }
     }
 
@@ -66,11 +97,22 @@ public class FortuneMemberRepoImpl extends ServiceImpl<FortuneMemberMapper, Fort
         if (CollectionUtils.isEmpty(bookIds)) {
             return;
         }
-        LambdaQueryWrapper<FortuneMemberEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneMemberEntity.class);
-        wrapper.in(FortuneMemberEntity::getBookId, bookIds);
-        List<FortuneMemberEntity> list = this.list(wrapper);
+        List<Long> cleanBookIds = bookIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (cleanBookIds.isEmpty()) {
+            return;
+        }
+        List<FortuneMemberEntity> list = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanBookIds.size(); start += 500) {
+            List<Long> chunk = cleanBookIds.subList(start, Math.min(start + 500, cleanBookIds.size()));
+            LambdaQueryWrapper<FortuneMemberEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneMemberEntity.class);
+            wrapper.in(FortuneMemberEntity::getBookId, chunk);
+            list.addAll(this.list(wrapper));
+        }
         if (CollectionUtils.isNotEmpty(list)) {
-            fortuneMemberMapper.deleteByIds(list.stream().map(FortuneMemberEntity::getMemberId).toList());
+            List<Long> ids = list.stream().map(FortuneMemberEntity::getMemberId).toList();
+            for (int start = 0; start < ids.size(); start += 500) {
+                fortuneMemberMapper.deleteByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+            }
         }
     }
 }

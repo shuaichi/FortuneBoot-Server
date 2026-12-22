@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.BusinessTypeEnum;
@@ -38,6 +39,7 @@ import java.util.stream.Collectors;
  * @Author work.chi.zhang@gmail.com
  * @Date 2024/6/9 17:12
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/group")
@@ -165,7 +167,7 @@ public class FortuneGroupRest {
 
     @Operation(summary = "删除用户")
     @DeleteMapping("/{relationId}/removeGroupUser")
-    @AccessLog(title = "好记-分组管理-邀请用户", businessType = BusinessTypeEnum.DELETE)
+    @AccessLog(title = "好记-分组管理-移除用户", businessType = BusinessTypeEnum.DELETE)
     @PreAuthorize("@fortune.groupOwnerPermissionByRelationId(#relationId)")
     public ResponseDTO<Void> removeGroupUser(@PathVariable @NotNull(message = "被删除的分组用户id不能为空") @Positive Long relationId) {
         fortuneUserGroupRelationService.removeGroupUser(relationId);

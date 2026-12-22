@@ -95,8 +95,8 @@ public class FortuneAccountQuery extends AbstractLambdaPageQuery<FortuneAccountE
     @Override
     public LambdaQueryWrapper<FortuneAccountEntity> addQueryCondition() {
         LambdaQueryWrapper<FortuneAccountEntity> lambdaQueryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneAccountEntity.class);
-        lambdaQueryWrapper.eq(FortuneAccountEntity::getGroupId,groupId)
-                .eq(FortuneAccountEntity::getRecycleBin,recycleBin)
+        lambdaQueryWrapper.eq(FortuneAccountEntity::getGroupId, groupId)
+                .eq(Objects.nonNull(recycleBin), FortuneAccountEntity::getRecycleBin, recycleBin)
                 .eq(Objects.nonNull(accountType),FortuneAccountEntity::getAccountType, accountType)
                 .like(StringUtils.isNotBlank(accountName), FortuneAccountEntity::getAccountName, accountName)
                 .ge(Objects.nonNull(lowerBalance), FortuneAccountEntity::getBalance, lowerBalance)

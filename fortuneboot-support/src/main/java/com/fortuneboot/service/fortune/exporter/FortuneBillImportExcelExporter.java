@@ -74,7 +74,13 @@ public class FortuneBillImportExcelExporter {
             return Collections.emptyMap();
         }
         return fortuneCategoryRepo.getByIds(categoryIds).stream()
-                .collect(Collectors.toMap(FortuneCategoryEntity::getCategoryId, FortuneCategoryEntity::getCategoryName));
+                .filter(cat -> Objects.nonNull(cat)
+                        && Objects.nonNull(cat.getCategoryId())
+                        && Objects.nonNull(cat.getCategoryName()))
+                .collect(Collectors.toMap(
+                        FortuneCategoryEntity::getCategoryId,
+                        FortuneCategoryEntity::getCategoryName,
+                        (first, second) -> first));
     }
 
     private FortuneBillImportExcelVo toImportExcelVo(FortuneBillBo bo, Map<Long, String> extraCategoryNameMap) {

@@ -135,11 +135,37 @@ public class FortuneFinanceOrderRepoImpl
     }
 
     @Override
+    public List<FortuneFinanceOrderEntity> listByIds(Collection<? extends java.io.Serializable> idList) {
+        if (idList == null || idList.isEmpty()) {
+            return List.of();
+        }
+        List<java.io.Serializable> ids = idList.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .collect(java.util.stream.Collectors.toList());
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<FortuneFinanceOrderEntity> result = new java.util.ArrayList<>();
+        for (int start = 0; start < ids.size(); start += 500) {
+            result.addAll(super.listByIds(ids.subList(start, Math.min(start + 500, ids.size()))));
+        }
+        return result;
+    }
+
+    @Override
     public boolean existAnyByBookIdsIncludeDeleted(Collection<Long> bookIds) {
         if (bookIds == null || bookIds.isEmpty()) {
             return false;
         }
-        return baseMapper.countByBookIdsIncludeDeleted(bookIds) > 0;
+        List<Long> idList = bookIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        for (int start = 0; start < idList.size(); start += 500) {
+            List<Long> chunk = idList.subList(start, Math.min(start + 500, idList.size()));
+            if (baseMapper.countByBookIdsIncludeDeleted(chunk) > 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

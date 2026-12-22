@@ -37,9 +37,15 @@ public class LogApplicationService {
     }
 
     public void deleteLoginInfo(BulkOperationCommand<Long> deleteCommand) {
-        QueryWrapper<SysLoginInfoEntity> queryWrapper = new QueryWrapper<>();
-        queryWrapper.in("info_id", deleteCommand.getIds());
-        loginInfoRepository.remove(queryWrapper);
+        if (deleteCommand == null || deleteCommand.getIds() == null || deleteCommand.getIds().isEmpty()) {
+            return;
+        }
+        List<Long> ids = deleteCommand.getIds().stream().filter(java.util.Objects::nonNull).toList();
+        for (int start = 0; start < ids.size(); start += 500) {
+            QueryWrapper<SysLoginInfoEntity> queryWrapper = new QueryWrapper<>();
+            queryWrapper.in("info_id", ids.subList(start, Math.min(start + 500, ids.size())));
+            loginInfoRepository.remove(queryWrapper);
+        }
     }
 
     public PageDTO<OperationLogDTO> getOperationLogList(OperationLogQuery query) {
@@ -49,7 +55,15 @@ public class LogApplicationService {
     }
 
     public void deleteOperationLog(BulkOperationCommand<Long> deleteCommand) {
-        operationLogRepository.removeBatchByIds(deleteCommand.getIds());
+        if (deleteCommand == null || deleteCommand.getIds() == null || deleteCommand.getIds().isEmpty()) {
+            return;
+        }
+        List<Long> ids = deleteCommand.getIds().stream().filter(java.util.Objects::nonNull).toList();
+        for (int start = 0; start < ids.size(); start += 500) {
+            QueryWrapper<SysOperationLogEntity> queryWrapper = new QueryWrapper<>();
+            queryWrapper.in("operation_id", ids.subList(start, Math.min(start + 500, ids.size())));
+            operationLogRepository.remove(queryWrapper);
+        }
     }
 
 }

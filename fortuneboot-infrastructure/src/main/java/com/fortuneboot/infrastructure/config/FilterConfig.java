@@ -59,7 +59,8 @@ public class FilterConfig {
         registration.setFilter(new GlobalExceptionFilter());
         registration.addUrlPatterns("/*");
         registration.setName("exceptionFilter");
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        // 严格排在 TraceIdFilter(HIGHEST_PRECEDENCE) 之后，确保过滤器链兜底异常响应始终携带 MDC traceId
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 
@@ -73,8 +74,8 @@ public class FilterConfig {
         registration.setFilter(new ApiPrefixRewriteFilter(apiPrefix));
         registration.addUrlPatterns("/*");
         registration.setName("apiPrefixRewriteFilter");
-        // 在 TraceIdFilter 之后、业务 Filter 之前执行
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
+        // 在 TraceIdFilter 与 GlobalExceptionFilter 之后、业务 Filter 之前执行
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
         return registration;
     }
 

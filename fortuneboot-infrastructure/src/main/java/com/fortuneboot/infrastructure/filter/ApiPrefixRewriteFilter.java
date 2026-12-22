@@ -33,8 +33,6 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ApiPrefixRewriteFilter implements Filter {
 
-    private static final String DRUID_PATH_PREFIX = "/druid";
-
     private final String apiPrefix;
 
     @Override

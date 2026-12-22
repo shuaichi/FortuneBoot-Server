@@ -18,7 +18,9 @@ import org.apache.commons.collections4.CollectionUtils;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -31,6 +33,16 @@ import java.util.Objects;
 public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneBillEntity> implements FortuneBillRepo {
 
     private final FortuneBillMapper fortuneBillMapper;
+
+    private static List<Long> sanitizeIds(Collection<Long> rawIds) {
+        if (CollectionUtils.isEmpty(rawIds)) {
+            return List.of();
+        }
+        return rawIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+    }
 
     @Override
     public IPage<FortuneBillEntity> getPage(Page<FortuneBillEntity> page, LambdaQueryWrapper<FortuneBillEntity> wrapper) {
@@ -46,12 +58,18 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
 
     @Override
     public List<FortuneBillEntity> getByBookIds(List<Long> bookIds) {
-        if (CollectionUtils.isEmpty(bookIds)) {
+        List<Long> cleanBookIds = sanitizeIds(bookIds);
+        if (cleanBookIds.isEmpty()) {
             return List.of();
         }
-        LambdaQueryWrapper<FortuneBillEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillEntity.class);
-        queryWrapper.in(FortuneBillEntity::getBookId, bookIds);
-        return this.list(queryWrapper);
+        List<FortuneBillEntity> result = new ArrayList<>();
+        for (int start = 0; start < cleanBookIds.size(); start += 500) {
+            List<Long> chunk = cleanBookIds.subList(start, Math.min(start + 500, cleanBookIds.size()));
+            LambdaQueryWrapper<FortuneBillEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillEntity.class);
+            queryWrapper.in(FortuneBillEntity::getBookId, chunk);
+            result.addAll(this.list(queryWrapper));
+        }
+        return result;
     }
 
     @Override
@@ -133,10 +151,19 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
 
     @Override
     public List<Long> listOrderIdsWithAnyBillIncludeDeleted(List<Long> orderIds) {
-        if (CollectionUtils.isEmpty(orderIds)) {
+        List<Long> cleanOrderIds = sanitizeIds(orderIds);
+        if (cleanOrderIds.isEmpty()) {
             return List.of();
         }
-        return fortuneBillMapper.listOrderIdsWithAnyBillIncludeDeleted(orderIds);
+        LinkedHashSet<Long> matched = new LinkedHashSet<>();
+        for (int start = 0; start < cleanOrderIds.size(); start += 500) {
+            List<Long> chunk = cleanOrderIds.subList(start, Math.min(start + 500, cleanOrderIds.size()));
+            List<Long> chunkResult = fortuneBillMapper.listOrderIdsWithAnyBillIncludeDeleted(chunk);
+            if (CollectionUtils.isNotEmpty(chunkResult)) {
+                matched.addAll(chunkResult);
+            }
+        }
+        return new ArrayList<>(matched);
     }
 
     @Override
@@ -165,12 +192,18 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
 
     @Override
     public List<FortuneBillEntity> listByOrderIds(Collection<Long> orderIds) {
-        if (CollectionUtils.isEmpty(orderIds)) {
+        List<Long> idList = sanitizeIds(orderIds);
+        if (idList.isEmpty()) {
             return List.of();
         }
-        LambdaQueryWrapper<FortuneBillEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillEntity.class);
-        wrapper.in(FortuneBillEntity::getOrderId, orderIds);
-        return this.list(wrapper);
+        List<FortuneBillEntity> result = new ArrayList<>();
+        for (int start = 0; start < idList.size(); start += 500) {
+            List<Long> chunk = idList.subList(start, Math.min(start + 500, idList.size()));
+            LambdaQueryWrapper<FortuneBillEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillEntity.class);
+            wrapper.in(FortuneBillEntity::getOrderId, chunk);
+            result.addAll(this.list(wrapper));
+        }
+        return result;
     }
 
     @Override

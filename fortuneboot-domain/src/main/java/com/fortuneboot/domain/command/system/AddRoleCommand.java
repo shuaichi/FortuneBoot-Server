@@ -43,11 +43,13 @@ public class AddRoleCommand {
     private String status;
 
     @NotNull
+    @Size(max = 1000, message = "菜单权限数量不能超过1000")
     private List<Long> menuIds;
 
     @NotNull
     private Boolean allowRegister;
 
+    @Size(max = 512, message = "备注长度不能超过512个字符")
     private String remark;
 
 }

@@ -32,10 +32,12 @@ public class MonitorApplicationService {
     private final SysLoginTokenRepo loginTokenRepo;
     private final CacheService cacheService;
 
-    public List<OnlineUserDTO> getOnlineUserList(String username, String ipAddress) {
-        List<SysLoginTokenEntity> tokens = loginTokenRepo.listValidTokens();
+    private static final int MAX_ONLINE_USER_SCAN_ROWS = 1000;
 
-        List<OnlineUserDTO> onlineUsers = tokens.stream()
+    public List<OnlineUserDTO> getOnlineUserList(String username, String ipAddress) {
+        List<SysLoginTokenEntity> tokens = loginTokenRepo.listValidTokens(username, ipAddress, MAX_ONLINE_USER_SCAN_ROWS);
+
+        return tokens.stream()
                 .map(token -> {
                     try {
                         SystemLoginUser loginUser = JacksonUtil.from(token.getLoginUserJson(), SystemLoginUser.class);
@@ -49,9 +51,6 @@ public class MonitorApplicationService {
                 .filter(o -> StrUtil.isEmpty(username) || username.equals(o.getUsername()))
                 .filter(o -> StrUtil.isEmpty(ipAddress) || ipAddress.equals(o.getIpAddress()))
                 .collect(Collectors.toList());
-
-        Collections.reverse(onlineUsers);
-        return onlineUsers;
     }
 
     public void forceLogout(String sessionId) {

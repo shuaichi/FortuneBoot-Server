@@ -24,9 +24,10 @@ import java.util.List;
 public abstract class AbstractLambdaPageQuery <T> extends AbstractLambdaQuery<T> {
 
     /**
-     * 最大分页页数
+     * 最大分页页数（【工程陷阱说明 / 防误报】：好记账单列表支持跨多年深翻页，设为 10000 既满足数百万级账单翻页，
+     * 又彻底阻断 Integer.MAX_VALUE 触发超大 OFFSET 全表扫描及 (pageNum - 1) * pageSize 整型乘法溢出）
      */
-    public static final int MAX_PAGE_NUM = 2147483647;
+    public static final int MAX_PAGE_NUM = 10000;
     /**
      * 单页最大大小
      */
@@ -84,6 +85,8 @@ public abstract class AbstractLambdaPageQuery <T> extends AbstractLambdaQuery<T>
         pageSize = ObjectUtil.defaultIfNull(pageSize, DEFAULT_PAGE_SIZE);
         if (pageNum < 1) {
             pageNum = DEFAULT_PAGE_NUM;
+        } else if (pageNum > MAX_PAGE_NUM) {
+            pageNum = MAX_PAGE_NUM;
         }
         int effectiveMaxPageSize = authorizedExportPageSize != null ? authorizedExportPageSize : MAX_PAGE_SIZE;
         if (pageSize < 1) {

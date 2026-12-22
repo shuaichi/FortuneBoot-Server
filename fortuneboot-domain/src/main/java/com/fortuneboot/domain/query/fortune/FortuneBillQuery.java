@@ -60,6 +60,7 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     /**
      * 账单类型多选集合（v1.8.2-compat P4：若非空则优先走 IN 条件并忽略单值 billType）
      */
+    @jakarta.validation.constraints.Size(max = 500, message = "筛选集合元素数量不能超过500")
     private List<Integer> billTypes;
 
     /**
@@ -97,16 +98,19 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     /**
      * 分类id
      */
+    @jakarta.validation.constraints.Size(max = 500, message = "筛选集合元素数量不能超过500")
     private List<Integer> categoryIds;
 
     /**
      * 标签id
      */
+    @jakarta.validation.constraints.Size(max = 500, message = "筛选集合元素数量不能超过500")
     private List<Integer> tagIds;
 
     /**
      * 成员id
      */
+    @jakarta.validation.constraints.Size(max = 500, message = "筛选集合元素数量不能超过500")
     private List<Long> memberIds;
 
     /**
@@ -257,20 +261,28 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                 FinanceOrderReconciliationStatusEnum.READY.getValue());
     }
 
+    private static final java.time.format.DateTimeFormatter SQL_DATETIME_FORMATTER =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     private String normalizeStartDateParam(String rawStart) {
         if (StringUtils.isBlank(rawStart)) {
             return null;
         }
         String trimmed = rawStart.trim();
-        if (trimmed.length() < 10) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易开始日期格式非法，需为 yyyy-MM-dd");
-        }
         try {
-            LocalDate.parse(trimmed.substring(0, 10));
+            if (trimmed.length() == 10) {
+                return LocalDate.parse(trimmed).toString();
+            }
+            // SQLite 通过 SqliteLocalDateTimeTypeHandler 以空格分隔（yyyy-MM-dd HH:mm:ss）落盘并走字典序比较；
+            // 全串严格解析本地时间戳或带时区偏移的 ISO-8601 时间戳（拒绝尾部脏字符），统一归一化为本地空格分隔格式。
+            java.time.LocalDateTime parsed = parseStrictDateTimeParam(trimmed, "交易开始日期格式非法，需为 yyyy-MM-dd");
+            if (parsed.getNano() > 0) {
+                parsed = parsed.truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusSeconds(1);
+            }
+            return SQL_DATETIME_FORMATTER.format(parsed);
         } catch (DateTimeParseException ex) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易开始日期格式非法，需为 yyyy-MM-dd");
         }
-        return trimmed;
     }
 
     private String parseExclusiveEndDateParam(String rawEnd) {
@@ -278,14 +290,55 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
             return null;
         }
         String trimmed = rawEnd.trim();
-        if (trimmed.length() < 10) {
-            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易结束日期格式非法，需为 yyyy-MM-dd");
-        }
         try {
-            return LocalDate.parse(trimmed.substring(0, 10)).plusDays(1).toString();
+            if (trimmed.length() == 10) {
+                return LocalDate.parse(trimmed).plusDays(1).toString();
+            }
+            java.time.LocalDateTime parsed = parseStrictDateTimeParam(trimmed, "交易结束日期格式非法，需为 yyyy-MM-dd");
+            java.time.LocalDateTime exclusiveEnd = hasExplicitSecondsInTimePart(trimmed)
+                    ? parsed.truncatedTo(java.time.temporal.ChronoUnit.SECONDS).plusSeconds(1)
+                    : parsed.truncatedTo(java.time.temporal.ChronoUnit.MINUTES).plusMinutes(1);
+            return SQL_DATETIME_FORMATTER.format(exclusiveEnd);
         } catch (DateTimeParseException ex) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "交易结束日期格式非法，需为 yyyy-MM-dd");
         }
+    }
+
+    private java.time.LocalDateTime parseStrictDateTimeParam(String trimmed, String errorMessage) {
+        if (trimmed.length() < 16) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, errorMessage);
+        }
+        char sep = trimmed.charAt(10);
+        if (sep != ' ' && sep != 'T' && sep != 't') {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, errorMessage);
+        }
+        String isoCandidate = trimmed.substring(0, 10) + 'T' + trimmed.substring(11);
+        try {
+            return java.time.LocalDateTime.parse(isoCandidate, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE_TIME);
+        } catch (DateTimeParseException localEx) {
+            try {
+                return java.time.OffsetDateTime.parse(isoCandidate, java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+                        .atZoneSameInstant(java.time.ZoneId.systemDefault())
+                        .toLocalDateTime();
+            } catch (DateTimeParseException offsetEx) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, errorMessage);
+            }
+        }
+    }
+
+    private boolean hasExplicitSecondsInTimePart(String trimmed) {
+        String timeAndZone = trimmed.substring(11);
+        int zonePos = timeAndZone.length();
+        for (int i = 0; i < timeAndZone.length(); i++) {
+            char c = timeAndZone.charAt(i);
+            if (c == 'Z' || c == 'z' || c == '+' || c == '-') {
+                zonePos = i;
+                break;
+            }
+        }
+        String timeOnly = timeAndZone.substring(0, zonePos);
+        int firstColon = timeOnly.indexOf(':');
+        return firstColon >= 0 && timeOnly.indexOf(':', firstColon + 1) > firstColon;
     }
 
     /**

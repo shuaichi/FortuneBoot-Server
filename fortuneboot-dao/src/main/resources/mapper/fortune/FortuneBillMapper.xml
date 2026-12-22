@@ -133,7 +133,7 @@
             AND b.bill_type = #{billType}
             AND b.deleted = 0
             <include refid="categoryIncludeFilter"/>
-            <if test='query.title != null'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
+            <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
             <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')</if>
           </where>
         ),
@@ -142,7 +142,7 @@
                  c.category_name AS name,
                  SUM(CASE
                        WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.book_converted_amount IS NOT NULL
-                       THEN cr.amount * (fb.book_converted_amount / fb.amount)
+                       THEN (cr.amount * fb.book_converted_amount) / fb.amount
                        ELSE cr.amount
                      END) AS value
           FROM filtered_bills fb
@@ -175,7 +175,7 @@
             AND b.bill_type = #{billType}
             AND b.deleted = 0
             <include refid="categoryIncludeFilter"/>
-            <if test='query.title != null'> AND b.title LIKE '%' || #{query.title} || '%'</if>
+            <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
             <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
           </where>
         ),
@@ -184,7 +184,7 @@
                  c.category_name AS name,
                  SUM(CASE
                        WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.book_converted_amount IS NOT NULL
-                       THEN CAST(cr.amount AS REAL) * (CAST(fb.book_converted_amount AS REAL) / CAST(fb.amount AS REAL))
+                       THEN (CAST(cr.amount AS REAL) * CAST(fb.book_converted_amount AS REAL)) / CAST(fb.amount AS REAL)
                        ELSE cr.amount
                      END) AS value
           FROM filtered_bills fb
@@ -248,7 +248,7 @@
             AND btr.tag_id IN
             <foreach collection='query.tagIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
           </if>
-          <if test='query.title != null'> AND b.title LIKE CONCAT('%', #{query.title}, '%') </if>
+          <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%') </if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59') </if>
         GROUP BY ft.tag_id, ft.tag_name
     </select>
@@ -269,7 +269,7 @@
             AND btr.tag_id IN
             <foreach collection='query.tagIds' item='item' open='(' separator=',' close=')'>#{item}</foreach>
           </if>
-          <if test='query.title != null'> AND b.title LIKE '%' || #{query.title} || '%' </if>
+          <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%' </if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day') </if>
         GROUP BY ft.tag_id, ft.tag_name
     </select>

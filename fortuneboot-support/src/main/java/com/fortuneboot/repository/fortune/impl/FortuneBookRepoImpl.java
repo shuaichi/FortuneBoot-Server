@@ -20,6 +20,25 @@ import java.util.List;
 public class FortuneBookRepoImpl extends ServiceImpl<FortuneBookMapper, FortuneBookEntity> implements FortuneBookRepo {
 
     @Override
+    public List<FortuneBookEntity> listByIds(java.util.Collection<? extends java.io.Serializable> idList) {
+        if (idList == null || idList.isEmpty()) {
+            return List.of();
+        }
+        List<java.io.Serializable> ids = idList.stream()
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .collect(java.util.stream.Collectors.toList());
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<FortuneBookEntity> result = new java.util.ArrayList<>();
+        for (int start = 0; start < ids.size(); start += 500) {
+            result.addAll(super.listByIds(ids.subList(start, Math.min(start + 500, ids.size()))));
+        }
+        return result;
+    }
+
+    @Override
     public List<FortuneBookEntity> getByGroupId(Long groupId) {
         LambdaQueryWrapper<FortuneBookEntity> lambdaQueryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBookEntity.class);
         lambdaQueryWrapper.eq(FortuneBookEntity::getGroupId, groupId);

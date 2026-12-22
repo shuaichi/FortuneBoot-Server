@@ -72,6 +72,8 @@ public class FinanceOrderEntryPersistence {
                     .set(bill.getPayeeId() == null, FortuneBillEntity::getPayeeId, null)
                     .set(bill.getRemark() == null, FortuneBillEntity::getRemark, ""));
         }
+        // 【工程陷阱说明 / 防误报】：V2 单据分录修改与 V1 FortuneBillService.modify 遵循同一全量替换契约——
+        // 前端编辑保存 multipart 表单时会一并回传保留后的全量附件列表，故此处必须先清空旧关联再按本次提交的 files 重建（传空代表清空附件）。
         categoryRelationRepo.phyRemoveByBillId(bill.getBillId());
         tagRelationRepo.phyRemoveByBillId(bill.getBillId());
         memberRelationRepo.phyRemoveByBillId(bill.getBillId());

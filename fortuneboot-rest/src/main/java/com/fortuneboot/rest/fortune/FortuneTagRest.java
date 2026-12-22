@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -28,6 +29,7 @@ import java.util.List;
  * @Author work.chi.zhang@gmail.com
  * @Date 2025/2/12 23:50
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/tag")
@@ -65,7 +67,7 @@ public class FortuneTagRest {
     @Operation(summary = "查询启用的标签")
     @GetMapping("/{bookId}/getEnableList")
     @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
-    public ResponseDTO<List<FortuneTagVo>> getEnableList(@PathVariable Long bookId, @RequestParam(required = false) Integer billType) {
+    public ResponseDTO<List<FortuneTagVo>> getEnableList(@PathVariable @Positive Long bookId, @RequestParam(required = false) Integer billType) {
         List<FortuneTagEntity> list = fortuneTagService.getEnableList(bookId, billType);
         List<FortuneTagVo> result = list.stream().map(FortuneTagVo::new).toList();
         List<FortuneTagVo> treeNodes = TreeUtil.buildForest(result, FortuneTagVo.class);

@@ -1,5 +1,6 @@
 package com.fortuneboot.rest.fortune;
 
+import org.springframework.validation.annotation.Validated;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
@@ -26,6 +27,7 @@ import java.util.List;
  * @author work.chi.zhang@gmail.com
  * @date 2025/8/16 18:19
  **/
+@Validated
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/fortune/finance/order")
@@ -46,7 +48,7 @@ public class FortuneFinanceOrderRest {
     @Operation(summary = "查询使用中的单据")
     @GetMapping("/{bookId}/getUsingFinanceOrderList")
     @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
-    public ResponseDTO<List<FortuneFinanceOrderVo>> getUsingFinanceOrderList(@PathVariable Long bookId) {
+    public ResponseDTO<List<FortuneFinanceOrderVo>> getUsingFinanceOrderList(@PathVariable @Positive Long bookId) {
         List<FortuneFinanceOrderEntity> list = fortuneFinanceOrderService.getUsingFinanceOrderList(bookId);
         List<FortuneFinanceOrderVo> result = list.stream().map(FortuneFinanceOrderVo::new).toList();
         return ResponseDTO.ok(result);
@@ -72,7 +74,7 @@ public class FortuneFinanceOrderRest {
 
     @Operation(summary = "删除单据")
     @DeleteMapping("/{bookId}/{orderId}/remove")
-    @AccessLog(title = "好记-单据管理", businessType = BusinessTypeEnum.MODIFY)
+    @AccessLog(title = "好记-单据管理", businessType = BusinessTypeEnum.DELETE)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
     public ResponseDTO<Boolean> remove(@PathVariable @Positive Long bookId, @PathVariable @Positive Long orderId) {
         fortuneFinanceOrderService.remove(bookId, orderId);

@@ -18,16 +18,21 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fortuneboot.domain.entity.fortune.FortuneBillExtraEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
 import com.fortuneboot.repository.fortune.FortuneBillExtraRepo;
+import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
 import com.fortuneboot.repository.fortune.FortuneGoodsKeeperRepo;
+import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
 import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillReferenceGuard;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -51,6 +56,15 @@ public class FortuneCategoryService {
     private final FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
 
     private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
+
+    @Autowired(required = false)
+    private FortuneBookRepo fortuneBookRepo;
+
+    @Autowired(required = false)
+    private FinanceOrderReferenceGuard financeOrderReferenceGuard;
+
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
 
     public FortuneCategoryService(FortuneCategoryRepo fortuneCategoryRepo,
                                   FortuneCategoryFactory fortuneCategoryFactory,
@@ -109,11 +123,8 @@ public class FortuneCategoryService {
                 return PageDTO.empty();
             }
 
-            Page<FortuneCategoryEntity> result = fortuneCategoryRepo.page(
-                    query.toPage(),
-                    query.addQueryCondition()
-                            .in(FortuneCategoryEntity::getCategoryId, rootIdSet)
-            );
+            IPage<FortuneCategoryEntity> result = pageByCandidateCategoryIds(
+                    query.toPage(), query.addQueryCondition(), rootIdSet);
 
             List<FortuneCategoryVo> forest = this.buildForestWithCache(
                     result.getRecords(),
@@ -206,11 +217,8 @@ public class FortuneCategoryService {
             return PageDTO.empty();
         }
 
-        IPage<FortuneCategoryEntity> rootPage = fortuneCategoryRepo.page(
-                query.toPage(),
-                query.addQueryCondition(Boolean.FALSE)
-                        .in(FortuneCategoryEntity::getCategoryId, topRecycledRootIds)
-        );
+        IPage<FortuneCategoryEntity> rootPage = pageByCandidateCategoryIds(
+                query.toPage(), query.addQueryCondition(Boolean.FALSE), topRecycledRootIds);
         List<FortuneCategoryVo> forest = this.buildForestWithCache(
                 rootPage.getRecords(),
                 new ArrayList<>(visibleNodesById.values())
@@ -348,8 +356,12 @@ public class FortuneCategoryService {
         return fortuneCategoryModel;
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void modify(FortuneCategoryModifyCommand modifyCommand) {
+        Long preGroupId = resolveGroupId(modifyCommand.getBookId());
+        executeWithOptionalGroupLock(preGroupId, () -> doModify(modifyCommand));
+    }
+
+    private void doModify(FortuneCategoryModifyCommand modifyCommand) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(modifyCommand.getCategoryId());
         fortuneCategoryModel.checkBookId(modifyCommand.getBookId());
         fortuneCategoryModel.checkParentId(modifyCommand.getParentId());
@@ -390,10 +402,7 @@ public class FortuneCategoryService {
         if (Boolean.FALSE.equals(modifyCommand.getEnable()) && !Boolean.FALSE.equals(previousEnable)) {
             List<Long> cascadeIds = collectSameBookSubtreeIds(
                     fortuneCategoryModel.getBookId(), fortuneCategoryModel.getCategoryId());
-            fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
-                    .eq(FortuneCategoryEntity::getBookId, fortuneCategoryModel.getBookId())
-                    .in(FortuneCategoryEntity::getCategoryId, cascadeIds)
-                    .set(FortuneCategoryEntity::getEnable, Boolean.FALSE));
+            updateCategoryEnableInBatches(fortuneCategoryModel.getBookId(), cascadeIds, Boolean.FALSE);
         }
     }
 
@@ -402,10 +411,13 @@ public class FortuneCategoryService {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
         List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, categoryId);
-        fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
-                .eq(FortuneCategoryEntity::getBookId, bookId)
-                .in(FortuneCategoryEntity::getCategoryId, cascadeIds)
-                .set(FortuneCategoryEntity::getRecycleBin, Boolean.TRUE));
+        for (int start = 0; start < cascadeIds.size(); start += 500) {
+            List<Long> chunk = cascadeIds.subList(start, Math.min(start + 500, cascadeIds.size()));
+            fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
+                    .eq(FortuneCategoryEntity::getBookId, bookId)
+                    .in(FortuneCategoryEntity::getCategoryId, chunk)
+                    .set(FortuneCategoryEntity::getRecycleBin, Boolean.TRUE));
+        }
         log.info("[分类管理] 分类移入回收站（含子孙级联）, bookId={}, rootCategoryId={}, cascadedIds={}",
                 bookId, categoryId, cascadeIds);
     }
@@ -429,8 +441,13 @@ public class FortuneCategoryService {
         return new ArrayList<>(visited);
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void remove(Long bookId, Long categoryId) {
+        // 事务外预读 groupId，写事务首条 SQL 先锁分组，消除与并发记账/归物绑定分类之间的引用悬空竞态
+        Long preGroupId = resolveGroupId(bookId);
+        executeWithOptionalGroupLock(preGroupId, () -> removeSubtreeLocked(bookId, categoryId));
+    }
+
+    private void removeSubtreeLocked(Long bookId, Long categoryId) {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
         this.ensureCategoryNotReferenced(bookId, categoryId);
@@ -438,8 +455,30 @@ public class FortuneCategoryService {
         List<FortuneCategoryEntity> children = fortuneCategoryRepo.getByParentId(categoryId);
         for (FortuneCategoryEntity child : children) {
             if (Objects.equals(child.getBookId(), bookId)) {
-                this.remove(bookId, child.getCategoryId());
+                this.removeSubtreeLocked(bookId, child.getCategoryId());
             }
+        }
+    }
+
+    private Long resolveGroupId(Long bookId) {
+        if (fortuneBookRepo == null || bookId == null) {
+            return null;
+        }
+        FortuneBookEntity book = fortuneBookRepo.getById(bookId);
+        return book == null ? null : book.getGroupId();
+    }
+
+    private void executeWithOptionalGroupLock(Long preGroupId, Runnable action) {
+        Runnable guarded = () -> {
+            if (financeOrderReferenceGuard != null && preGroupId != null) {
+                financeOrderReferenceGuard.lockGroupScope(preGroupId);
+            }
+            action.run();
+        };
+        if (transactionTemplate != null && !TransactionSynchronizationManager.isActualTransactionActive()) {
+            transactionTemplate.executeWithoutResult(status -> guarded.run());
+        } else {
+            guarded.run();
         }
     }
 
@@ -467,11 +506,39 @@ public class FortuneCategoryService {
         FortuneCategoryModel fortuneCategoryModel = fortuneCategoryFactory.loadById(categoryId);
         fortuneCategoryModel.checkBookId(bookId);
         List<Long> cascadeIds = collectSameBookSubtreeIds(bookId, categoryId);
-        fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
-                .eq(FortuneCategoryEntity::getBookId, bookId)
-                .in(FortuneCategoryEntity::getCategoryId, cascadeIds)
-                .set(FortuneCategoryEntity::getEnable, Boolean.FALSE));
+        updateCategoryEnableInBatches(bookId, cascadeIds, Boolean.FALSE);
         log.info("[分类管理] 停用分类（含子孙级联）, bookId={}, rootCategoryId={}, cascadedIds={}",
                 bookId, categoryId, cascadeIds);
+    }
+
+    private void updateCategoryEnableInBatches(Long bookId, List<Long> categoryIds, Boolean enable) {
+        for (int start = 0; start < categoryIds.size(); start += 500) {
+            List<Long> chunk = categoryIds.subList(start, Math.min(start + 500, categoryIds.size()));
+            fortuneCategoryRepo.update(null, new LambdaUpdateWrapper<FortuneCategoryEntity>()
+                    .eq(FortuneCategoryEntity::getBookId, bookId)
+                    .in(FortuneCategoryEntity::getCategoryId, chunk)
+                    .set(FortuneCategoryEntity::getEnable, enable));
+        }
+    }
+
+    private IPage<FortuneCategoryEntity> pageByCandidateCategoryIds(Page<FortuneCategoryEntity> page,
+                                                                    LambdaQueryWrapper<FortuneCategoryEntity> baseQuery,
+                                                                    Set<Long> candidateIds) {
+        if (candidateIds.size() <= 500) {
+            return fortuneCategoryRepo.page(page, baseQuery.in(FortuneCategoryEntity::getCategoryId, candidateIds));
+        }
+        List<FortuneCategoryEntity> matched = fortuneCategoryRepo.list(baseQuery).stream()
+                .filter(item -> candidateIds.contains(item.getCategoryId()))
+                .toList();
+        page.setTotal(matched.size());
+        long offset = Math.max(0L, (page.getCurrent() - 1L) * page.getSize());
+        if (offset >= matched.size()) {
+            page.setRecords(List.of());
+            return page;
+        }
+        int fromIndex = (int) offset;
+        int toIndex = (int) Math.min(matched.size(), offset + page.getSize());
+        page.setRecords(matched.subList(fromIndex, toIndex));
+        return page;
     }
 }

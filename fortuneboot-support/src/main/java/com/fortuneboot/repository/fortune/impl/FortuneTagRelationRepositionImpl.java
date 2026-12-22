@@ -39,10 +39,18 @@ public class FortuneTagRelationRepositionImpl extends ServiceImpl<FortuneTagRela
         if (CollectionUtils.isEmpty(billIdList)) {
             return Map.of();
         }
-        LambdaQueryWrapper<FortuneTagRelationEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneTagRelationEntity.class);
-        wrapper.in(FortuneTagRelationEntity::getBillId, billIdList);
-        List<FortuneTagRelationEntity> list = this.list(wrapper);
-        return list.stream().collect(Collectors.groupingBy(FortuneTagRelationEntity::getBillId));
+        List<Long> cleanIds = billIdList.stream().filter(Objects::nonNull).distinct().toList();
+        if (cleanIds.isEmpty()) {
+            return Map.of();
+        }
+        List<FortuneTagRelationEntity> all = new java.util.ArrayList<>();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
+            LambdaQueryWrapper<FortuneTagRelationEntity> wrapper = WrapperUtil.getLambdaQueryWrapper(FortuneTagRelationEntity.class);
+            wrapper.in(FortuneTagRelationEntity::getBillId, chunk);
+            all.addAll(this.list(wrapper));
+        }
+        return all.stream().collect(Collectors.groupingBy(FortuneTagRelationEntity::getBillId));
     }
 
     @Override
@@ -55,7 +63,9 @@ public class FortuneTagRelationRepositionImpl extends ServiceImpl<FortuneTagRela
             return;
         }
         List<Long> ids = list.stream().map(FortuneTagRelationEntity::getTagRelationId).toList();
-        fortuneTagRelationMapper.deleteByIds(ids);
+        for (int start = 0; start < ids.size(); start += 500) {
+            fortuneTagRelationMapper.deleteByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+        }
     }
 
     @Override
@@ -68,7 +78,9 @@ public class FortuneTagRelationRepositionImpl extends ServiceImpl<FortuneTagRela
             return;
         }
         List<Long> ids = list.stream().map(FortuneTagRelationEntity::getTagRelationId).toList();
-        fortuneTagRelationMapper.phyDeleteByIds(ids);
+        for (int start = 0; start < ids.size(); start += 500) {
+            fortuneTagRelationMapper.phyDeleteByIds(ids.subList(start, Math.min(start + 500, ids.size())));
+        }
     }
 
     @Override
@@ -76,8 +88,9 @@ public class FortuneTagRelationRepositionImpl extends ServiceImpl<FortuneTagRela
         if (CollectionUtils.isEmpty(billIds)) {
             return;
         }
-        for (int start = 0; start < billIds.size(); start += 500) {
-            List<Long> chunk = billIds.subList(start, Math.min(start + 500, billIds.size()));
+        List<Long> cleanIds = billIds.stream().filter(Objects::nonNull).distinct().toList();
+        for (int start = 0; start < cleanIds.size(); start += 500) {
+            List<Long> chunk = cleanIds.subList(start, Math.min(start + 500, cleanIds.size()));
             LambdaQueryWrapper<FortuneTagRelationEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneTagRelationEntity.class);
             queryWrapper.in(FortuneTagRelationEntity::getBillId, chunk);
             this.remove(queryWrapper);

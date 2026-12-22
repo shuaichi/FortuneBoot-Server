@@ -332,17 +332,24 @@ public class FortuneBookService {
         if (CollectionUtils.isEmpty(bookIds)) {
             return;
         }
-        List<FortuneGoodsKeeperEntity> keepers = fortuneGoodsKeeperRepo.list(
-                new LambdaQueryWrapper<FortuneGoodsKeeperEntity>()
-                        .select(FortuneGoodsKeeperEntity::getGoodsKeeperId)
-                        .in(FortuneGoodsKeeperEntity::getBookId, bookIds));
+        List<FortuneGoodsKeeperEntity> keepers = new java.util.ArrayList<>();
+        for (int start = 0; start < bookIds.size(); start += 500) {
+            List<Long> chunk = bookIds.subList(start, Math.min(start + 500, bookIds.size()));
+            keepers.addAll(fortuneGoodsKeeperRepo.list(
+                    new LambdaQueryWrapper<FortuneGoodsKeeperEntity>()
+                            .select(FortuneGoodsKeeperEntity::getGoodsKeeperId)
+                            .in(FortuneGoodsKeeperEntity::getBookId, chunk)));
+        }
         if (CollectionUtils.isNotEmpty(keepers)) {
             List<Long> keeperIds = keepers.stream()
                     .map(FortuneGoodsKeeperEntity::getGoodsKeeperId)
                     .filter(Objects::nonNull)
                     .toList();
             fortuneFileRepo.removeByGoodsKeeperIds(keeperIds);
-            fortuneGoodsKeeperRepo.removeBatchByIds(keeperIds);
+            for (int start = 0; start < keeperIds.size(); start += 500) {
+                fortuneGoodsKeeperRepo.removeBatchByIds(
+                        keeperIds.subList(start, Math.min(start + 500, keeperIds.size())));
+            }
         }
     }
 
@@ -456,7 +463,9 @@ public class FortuneBookService {
         } else {
             fortuneBillService.removeByBookIds(bookIds);
         }
-        fortuneBookRepo.removeBatchByIds(bookIds);
+        for (int start = 0; start < bookIds.size(); start += 500) {
+            fortuneBookRepo.removeBatchByIds(bookIds.subList(start, Math.min(start + 500, bookIds.size())));
+        }
         fortuneTagRepo.removeByBookIds(bookIds);
         fortuneCategoryRepo.removeByBookIds(bookIds);
         fortunePayeeRepo.removeByBookIds(bookIds);
