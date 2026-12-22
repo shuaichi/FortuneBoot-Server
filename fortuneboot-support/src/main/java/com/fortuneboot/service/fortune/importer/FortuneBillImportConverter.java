@@ -264,7 +264,7 @@ public class FortuneBillImportConverter {
         }
         List<FortuneBillExtraAddCommand> extras = new ArrayList<>();
         for (String item : splitItems(text)) {
-            String[] parts = item.split("[:：]", -1);
+            String[] parts = item.split("[:：]", 5);
             if (parts.length < 2) {
                 row.addError("第" + row.getRowNum() + "行：附加费用【" + item + "】格式错误，正确格式为 类型:金额:账户方向:分类:备注");
                 continue;

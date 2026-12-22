@@ -44,8 +44,11 @@ public class FortunePermissionService {
      * @return 用户是否是登录用户
      */
     public Boolean has(Long userId) {
+        if (userId == null || userId <= 0) {
+            return Boolean.FALSE;
+        }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
-        return ObjectUtil.equals(loginUser.getUserId(), userId);
+        return loginUser != null && ObjectUtil.equals(loginUser.getUserId(), userId);
     }
 
     public Boolean groupVisitorPermission(Long groupId) {
@@ -112,6 +115,9 @@ public class FortunePermissionService {
     }
 
     public Boolean groupOwnerPermissionByRelationId(Long relationId) {
+        if (relationId == null || relationId <= 0) {
+            return Boolean.FALSE;
+        }
         FortuneUserGroupRelationEntity userGroupRelation = fortuneUserGroupRelationRepo.getById(relationId);
         if (Objects.isNull(userGroupRelation)) {
             return Boolean.FALSE;
@@ -120,6 +126,9 @@ public class FortunePermissionService {
     }
 
     public Boolean bookOwnerPermission(@NotNull(message = "账本不能为空") @Positive(message = "账本必须是正数") Long bookId) {
+        if (bookId == null || bookId <= 0) {
+            return Boolean.FALSE;
+        }
         FortuneBookEntity book = fortuneBookRepo.getById(bookId);
         // 未查找账本，则说明没权限
         if (ObjectUtil.isEmpty(book)) {
@@ -129,6 +138,9 @@ public class FortunePermissionService {
     }
 
     public Boolean bookActorPermission(@NotNull(message = "账本不能为空") @Positive(message = "账本必须是正数") Long bookId) {
+        if (bookId == null || bookId <= 0) {
+            return Boolean.FALSE;
+        }
         FortuneBookEntity book = fortuneBookRepo.getById(bookId);
         // 未查找账本，则说明没权限
         if (ObjectUtil.isEmpty(book)) {
@@ -138,6 +150,9 @@ public class FortunePermissionService {
     }
 
     public Boolean bookVisitorPermission(@NotNull(message = "账本不能为空") @Positive(message = "账本必须是正数") Long bookId) {
+        if (bookId == null || bookId <= 0) {
+            return Boolean.FALSE;
+        }
         FortuneBookEntity book = fortuneBookRepo.getById(bookId);
         // 未查找账本，则说明没权限
         if (ObjectUtil.isEmpty(book)) {
@@ -147,6 +162,9 @@ public class FortunePermissionService {
     }
 
     public Boolean billVisitorPermission(@NotNull(message = "账单不能为空") @Positive(message = "账单必须是正数") Long billId) {
+        if (billId == null || billId <= 0) {
+            return Boolean.FALSE;
+        }
         FortuneBillEntity billEntity = fortuneBillRepo.getById(billId);
         if (ObjectUtil.isEmpty(billEntity)) {
             return Boolean.FALSE;
@@ -155,6 +173,9 @@ public class FortunePermissionService {
     }
 
     public Boolean accountVisitorPermission(@NotNull(message = "账户不能为空") @Positive(message = "账户必须是正数") Long accountId) {
+        if (accountId == null || accountId <= 0) {
+            return Boolean.FALSE;
+        }
         FortuneAccountEntity account = fortuneAccountRepo.getById(accountId);
         if (ObjectUtil.isEmpty(account)) {
             return Boolean.FALSE;
@@ -163,6 +184,9 @@ public class FortunePermissionService {
     }
 
     public Boolean goodsKeeperVisitorPermission(@NotNull(message = "物品不能为空") @Positive(message = "物品ID必须是正数") Long keeperId) {
+        if (keeperId == null || keeperId <= 0) {
+            return Boolean.FALSE;
+        }
         FortuneGoodsKeeperEntity keeper = fortuneGoodsKeeperRepo.getById(keeperId);
         if (ObjectUtil.isEmpty(keeper)) {
             return Boolean.FALSE;

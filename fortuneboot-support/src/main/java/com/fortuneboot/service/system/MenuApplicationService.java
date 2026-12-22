@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 菜单应用服务
@@ -99,6 +100,7 @@ public class MenuApplicationService {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void addMenu(AddMenuCommand addCommand) {
         this.requireAdminForMenuMutation();
         MenuModel model = menuModelFactory.create();
@@ -116,6 +118,7 @@ public class MenuApplicationService {
                 model.getMenuId(), model.getMenuName(), model.getParentId(), model.getPermission());
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void updateMenu(UpdateMenuCommand updateCommand) {
         this.requireAdminForMenuMutation();
         MenuModel model = menuModelFactory.loadById(updateCommand.getMenuId());
@@ -130,6 +133,12 @@ public class MenuApplicationService {
         model.checkParentIdConflict();
 
         model.updateById();
+        // 显式同步可空/可清空列（permission、path 及非空默认空串的 router_name），防止清空权限标识时 DB 旧权限静默残留
+        menuRepository.update(null, Wrappers.<SysMenuEntity>lambdaUpdate()
+                .eq(SysMenuEntity::getMenuId, model.getMenuId())
+                .set(SysMenuEntity::getRouterName, Objects.requireNonNullElse(model.getRouterName(), ""))
+                .set(SysMenuEntity::getPath, model.getPath())
+                .set(SysMenuEntity::getPermission, model.getPermission()));
         boolean privilegeAffected = !Objects.equals(oldPermission, model.getPermission())
                 || !Objects.equals(oldStatus, model.getStatus());
         if (privilegeAffected) {
@@ -140,6 +149,7 @@ public class MenuApplicationService {
     }
 
 
+    @Transactional(rollbackFor = Exception.class)
     public void remove(Long menuId) {
         this.requireAdminForMenuMutation();
         MenuModel menuModel = menuModelFactory.loadById(menuId);
@@ -221,7 +231,7 @@ public class MenuApplicationService {
 
         // 传给前端的路由排除掉按钮和停用的菜单
         List<SysMenuEntity> noButtonMenus = allMenus.stream()
-            .filter(menu -> !menu.getIsButton())
+            .filter(menu -> !Boolean.TRUE.equals(menu.getIsButton()))
             .filter(menu-> StatusEnum.ENABLE.getValue().equals(menu.getStatus()))
             .collect(Collectors.toList());
 

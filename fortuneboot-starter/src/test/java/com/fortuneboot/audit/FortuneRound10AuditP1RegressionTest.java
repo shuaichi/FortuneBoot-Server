@@ -160,7 +160,7 @@ class FortuneRound10AuditP1RegressionTest extends AbstractSqliteIntegrationTest 
     @Test
     @DisplayName("P1-1：全量快照重算期间若新发现分组 groupId 小于已锁最大 groupId，必须自动回滚并以严格升序锁序列重试，绝不逆序加锁")
     void p1_1_rebuildDailySnapshotsEnforcesStrictlyAscendingGroupLockOrderViaRetry() {
-        LocalDate today = LocalDate.of(2026, 12, 21);
+        LocalDate today = LocalDate.now();
 
         FortuneGroupEntity lowerGroup = new FortuneGroupEntity();
         lowerGroup.setGroupName("R10-低序号分组");

@@ -13,7 +13,9 @@ import com.fortuneboot.repository.system.SysRoleMenuRepo;
 import com.fortuneboot.repository.system.SysRoleRepo;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -111,17 +113,19 @@ public class RoleModel extends SysRoleEntity {
     }
 
     private boolean saveMenus() {
+        if (getMenuIds() == null) {
+            return false;
+        }
         List<SysRoleMenuEntity> list = new ArrayList<>();
-        if (getMenuIds() != null) {
-            for (Long menuId : getMenuIds()) {
+        for (Long menuId : new LinkedHashSet<>(getMenuIds())) {
+            if (Objects.nonNull(menuId)) {
                 SysRoleMenuEntity rm = new SysRoleMenuEntity();
                 rm.setRoleId(getRoleId());
                 rm.setMenuId(menuId);
                 list.add(rm);
             }
-            return roleMenuRepository.saveBatch(list);
         }
-        return false;
+        return list.isEmpty() || roleMenuRepository.saveBatch(list);
     }
 
 }

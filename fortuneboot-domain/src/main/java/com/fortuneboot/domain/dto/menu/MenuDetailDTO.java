@@ -18,7 +18,7 @@ public class MenuDetailDTO extends MenuDTO {
         if (entity == null) {
             return;
         }
-        if (StrUtil.isNotEmpty(entity.getMetaInfo()) && JacksonUtil.isJson(entity.getMetaInfo())) {
+        if (StrUtil.isNotBlank(entity.getMetaInfo()) && JacksonUtil.isJson(entity.getMetaInfo())) {
             this.meta = JacksonUtil.from(entity.getMetaInfo(), MetaDTO.class);
         }
         this.permission = entity.getPermission();

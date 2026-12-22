@@ -31,17 +31,19 @@ public class MenuDTO {
             this.isButton = entity.getIsButton();
             this.statusStr = BasicEnumUtil.getDescriptionByValue(StatusEnum.class, entity.getStatus());
 
-            if (!entity.getIsButton()) {
+            if (!Boolean.TRUE.equals(entity.getIsButton())) {
                 this.menuType = entity.getMenuType();
                 this.menuTypeStr = BasicEnumUtil.getDescriptionByValue(MenuTypeEnum.class, entity.getMenuType());
             } else {
                 this.menuType = 0;
             }
 
-            if (StrUtil.isNotEmpty(entity.getMetaInfo()) && JacksonUtil.isJson(entity.getMetaInfo())) {
+            if (StrUtil.isNotBlank(entity.getMetaInfo()) && JacksonUtil.isJson(entity.getMetaInfo())) {
                 MetaDTO meta = JacksonUtil.from(entity.getMetaInfo(), MetaDTO.class);
-                this.rank = meta.getRank();
-                this.icon = meta.getIcon();
+                if (meta != null) {
+                    this.rank = meta.getRank();
+                    this.icon = meta.getIcon();
+                }
             }
             this.createTime = entity.getCreateTime();
         }

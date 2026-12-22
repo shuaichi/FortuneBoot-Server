@@ -605,6 +605,7 @@ public class FortuneBillService {
         extraCategoryValidator.validate(modifyCommand);
         extraCategoryValidator.validateCommandSemantics(modifyCommand);
         originalBill.checkBookId(modifyCommand.getBookId());
+        originalBill.checkNotInRecycleBin();
         this.validatePublicBillType(originalBill.getBillType());
         if (orderPipelineAdapter.isOrderBill(originalBill)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
@@ -830,8 +831,8 @@ public class FortuneBillService {
 
     @Transactional(rollbackFor = Exception.class)
     public void refundBalance(FortuneBillModel bill) {
-        // 验证退款基本条件
-        if (!(Boolean.TRUE.equals(bill.getConfirm()) && Objects.nonNull(bill.getAccountId()) && Objects.nonNull(bill.getAmount()))) {
+        // 验证退款基本条件（回收站记录已脱离在用口径，与 removeByBookId 保持对称不重复回退余额）
+        if (!(Boolean.TRUE.equals(bill.getConfirm()) && !Boolean.TRUE.equals(bill.getRecycleBin()) && Objects.nonNull(bill.getAccountId()) && Objects.nonNull(bill.getAmount()))) {
             log.warn("Invalid refund request for bill: {}", bill.getBillId());
             return;
         }
@@ -930,6 +931,7 @@ public class FortuneBillService {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
+        fortuneBillModel.checkNotInRecycleBin();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
@@ -965,6 +967,7 @@ public class FortuneBillService {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
+        fortuneBillModel.checkNotInRecycleBin();
         fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
@@ -1009,6 +1012,7 @@ public class FortuneBillService {
         this.lockBillOrThrow(billId);
         FortuneBillModel fortuneBillModel = fortuneBillFactory.loadById(billId);
         fortuneBillModel.checkBookId(bookId);
+        fortuneBillModel.checkNotInRecycleBin();
         fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);

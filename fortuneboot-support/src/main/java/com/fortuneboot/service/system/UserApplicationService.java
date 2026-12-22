@@ -46,6 +46,7 @@ import com.fortuneboot.domain.entity.system.SysRoleEntity;
 import com.fortuneboot.domain.entity.system.SysUserEntity;
 import com.fortuneboot.repository.system.SysUserRepo;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.annotation.Transactional;
@@ -125,6 +126,7 @@ public class UserApplicationService {
     }
 
 
+    @Transactional(rollbackFor = Exception.class)
     public void updateUserProfile(UpdateProfileCommand command) {
         UserModel userModel = userModelFactory.loadById(command.getUserId());
         userModel.loadUpdateProfileCommand(command);
@@ -133,8 +135,17 @@ public class UserApplicationService {
         userModel.checkEmailIsUnique();
 
         userModel.updateById();
+        // 【工程陷阱说明 / 防误报】：SysUserEntity 必须维持默认 FieldStrategy.NOT_NULL，以保护 LoginService.recordLoginInfo()
+        // 及改密/改状态等局部 ActiveRecord updateById 不误清空其它列；此处通过 LambdaUpdateWrapper 显式同步个人资料可空字段。
+        userRepository.update(null, Wrappers.<SysUserEntity>lambdaUpdate()
+                .eq(SysUserEntity::getUserId, userModel.getUserId())
+                .set(SysUserEntity::getEmail, command.getEmail())
+                .set(SysUserEntity::getPhoneNumber, command.getPhoneNumber())
+                .set(SysUserEntity::getSex, command.getSex()));
 
-        CacheCenter.userCache.delete(userModel.getUserId());
+        if (CacheCenter.userCache != null) {
+            CacheCenter.userCache.delete(userModel.getUserId());
+        }
     }
 
     /**
@@ -358,6 +369,7 @@ public class UserApplicationService {
                 model.getUserId(), model.getUsername(), model.getRoleId(), model.getSource());
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void updateUser(UpdateUserCommand command) {
         SysRoleEntity role = roleRepository.getById(command.getRoleId());
         this.checkCanAssignRole(role);
@@ -379,6 +391,14 @@ public class UserApplicationService {
         model.checkEmailIsUnique();
         model.checkModifyFieldRelatedEntityExist();
         model.updateById();
+        // 显式写回可空可选字段，解决 MyBatis-Plus updateById 默认 NOT_NULL 策略无法清空邮箱/手机/性别/头像/备注的问题
+        userRepository.update(null, Wrappers.<SysUserEntity>lambdaUpdate()
+                .eq(SysUserEntity::getUserId, model.getUserId())
+                .set(SysUserEntity::getEmail, command.getEmail())
+                .set(SysUserEntity::getPhoneNumber, command.getPhoneNumber())
+                .set(SysUserEntity::getSex, command.getSex())
+                .set(SysUserEntity::getAvatar, command.getAvatar())
+                .set(SysUserEntity::getRemark, command.getRemark()));
 
         if (CacheCenter.userCache != null) {
             CacheCenter.userCache.delete(model.getUserId());

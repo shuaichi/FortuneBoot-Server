@@ -27,7 +27,7 @@ public class MenuPermissionService {
             return false;
         }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
-        if (loginUser == null || CollUtil.isEmpty(loginUser.getRoleInfo().getMenuPermissions())) {
+        if (loginUser == null || loginUser.getRoleInfo() == null || CollUtil.isEmpty(loginUser.getRoleInfo().getMenuPermissions())) {
             return false;
         }
         return has(loginUser.getRoleInfo().getMenuPermissions(), permission);

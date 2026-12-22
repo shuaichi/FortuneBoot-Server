@@ -27,11 +27,11 @@ public class RouterDTO {
 //            this.component = entity.getComponent();
 //            this.rank = entity.getRank();
 //            this.redirect = entity.getRedirect();
-            if (JacksonUtil.isJson(entity.getMetaInfo())) {
-                this.meta = JacksonUtil.from(entity.getMetaInfo(), MetaDTO.class);
-            } else {
-                this.meta = new MetaDTO();
+            MetaDTO parsedMeta = null;
+            if (cn.hutool.core.util.StrUtil.isNotBlank(entity.getMetaInfo()) && JacksonUtil.isJson(entity.getMetaInfo())) {
+                parsedMeta = JacksonUtil.from(entity.getMetaInfo(), MetaDTO.class);
             }
+            this.meta = parsedMeta != null ? parsedMeta : new MetaDTO();
             this.meta.setAuths(Lists.newArrayList(entity.getPermission()));
         }
     }

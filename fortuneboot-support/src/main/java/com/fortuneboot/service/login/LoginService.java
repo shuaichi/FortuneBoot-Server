@@ -84,6 +84,9 @@ public class LoginService {
      * @return 结果
      */
     public String login(LoginCommand loginCommand) {
+        if (loginCommand == null || StrUtil.isBlank(loginCommand.getUsername()) || StrUtil.isBlank(loginCommand.getPassword())) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "用户名或密码不能为空");
+        }
         String normalizedUsername = normalizeUsername(loginCommand.getUsername());
         checkAccountNotLocked(loginCommand.getUsername(), normalizedUsername);
 

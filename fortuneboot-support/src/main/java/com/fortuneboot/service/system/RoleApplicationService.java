@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * @author valarchie
@@ -134,6 +135,7 @@ public class RoleApplicationService {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void addRole(AddRoleCommand addCommand) {
         this.checkMenuPrivilegeCeiling(addCommand.getMenuIds());
         this.checkDataScopeCeiling(addCommand.getDataScope());
@@ -149,6 +151,7 @@ public class RoleApplicationService {
         CacheCenter.roleCache.delete(roleModel.getRoleId());
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void deleteRoleByBulk(List<Long> roleIds) {
         if (roleIds != null) {
             for (Long roleId : roleIds) {
@@ -164,6 +167,7 @@ public class RoleApplicationService {
     }
 
 
+    @Transactional(rollbackFor = Exception.class)
     public void updateRole(UpdateRoleCommand updateCommand) {
         RoleModel roleModel = roleModelFactory.loadById(updateCommand.getRoleId());
         this.checkCanModifyTargetRole(roleModel);
@@ -176,6 +180,10 @@ public class RoleApplicationService {
         roleModel.checkRoleNameUnique();
 
         roleModel.updateById();
+        // 显式写回可空 remark，避免 MyBatis-Plus updateById 默认 NOT_NULL 策略无法清空角色备注
+        roleRepository.update(null, Wrappers.<SysRoleEntity>lambdaUpdate()
+                .eq(SysRoleEntity::getRoleId, roleModel.getRoleId())
+                .set(SysRoleEntity::getRemark, updateCommand.getRemark()));
         CacheCenter.roleCache.delete(updateCommand.getRoleId());
         // 角色权限变更，踢出所有使用该角色的用户会话
         invalidateLoginCacheByRoleId(updateCommand.getRoleId());
@@ -250,6 +258,7 @@ public class RoleApplicationService {
         this.checkMenuPrivilegeCeiling(existingMenuIds);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void deleteRoleOfUserByBulk(List<Long> userIds) {
         if (CollUtil.isEmpty(userIds)) {
             return;
@@ -275,6 +284,7 @@ public class RoleApplicationService {
         }
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void addRoleOfUserByBulk(Long roleId, List<Long> userIds) {
         if (CollUtil.isEmpty(userIds)) {
             return;

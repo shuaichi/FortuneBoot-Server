@@ -36,15 +36,23 @@ public class MenuModel extends SysMenuEntity {
     public void loadAddCommand(AddMenuCommand command) {
         if (command != null) {
             BeanUtil.copyProperties(command, this, "menuId");
-
-            String metaInfoStr = JacksonUtil.to(command.getMeta());
+            if (this.getParentId() == null) {
+                this.setParentId(0L);
+            }
+            if (this.getIsButton() == null) {
+                this.setIsButton(Boolean.FALSE);
+            }
+            this.setRouterName(Objects.requireNonNullElse(command.getRouterName(), ""));
+            // 【工程陷阱说明 / 防误报】：command.getMeta() 为空时严禁直接调用 JacksonUtil.to(null) 写入字面量 "null"，
+            // 否则 JacksonUtil.isJson("null") 为 true 且反序列化返回 null，会导致 /getRouters 与菜单列表 NPE 崩溃。
+            String metaInfoStr = command.getMeta() == null ? "{}" : JacksonUtil.to(command.getMeta());
             this.setMetaInfo(metaInfoStr);
         }
     }
 
     public void loadUpdateCommand(UpdateMenuCommand command) {
         if (command != null) {
-            if (!Objects.equals(this.getMenuType(), command.getMenuType()) && !this.getIsButton()) {
+            if (!Objects.equals(this.getMenuType(), command.getMenuType()) && !Boolean.TRUE.equals(this.getIsButton())) {
                 throw new ApiException(ErrorCode.Business.MENU_CAN_NOT_CHANGE_MENU_TYPE);
             }
             loadAddCommand(command);
@@ -64,7 +72,7 @@ public class MenuModel extends SysMenuEntity {
     public void checkAddButtonInIframeOrOutLink() {
         SysMenuEntity parentMenu = menuRepository.getById(getParentId());
 
-        if (parentMenu != null && getIsButton() && (
+        if (parentMenu != null && Boolean.TRUE.equals(getIsButton()) && (
             Objects.equals(parentMenu.getMenuType(), MenuTypeEnum.IFRAME.getValue())
                 || Objects.equals(parentMenu.getMenuType(),MenuTypeEnum.OUTSIDE_LINK_REDIRECT.getValue())
         )) {
@@ -78,7 +86,7 @@ public class MenuModel extends SysMenuEntity {
     public void checkAddMenuNotInCatalog() {
         SysMenuEntity parentMenu = menuRepository.getById(getParentId());
 
-        if (parentMenu != null && !getIsButton() && (
+        if (parentMenu != null && !Boolean.TRUE.equals(getIsButton()) && (
             !Objects.equals(parentMenu.getMenuType(), MenuTypeEnum.CATALOG.getValue())
         )) {
             throw new ApiException(ErrorCode.Business.MENU_ONLY_ALLOWED_TO_CREATE_SUB_MENU_IN_CATALOG);
@@ -96,7 +104,7 @@ public class MenuModel extends SysMenuEntity {
 
 
     public void checkParentIdConflict() {
-        if (getMenuId().equals(getParentId())) {
+        if (Objects.equals(getMenuId(), getParentId())) {
             throw new ApiException(ErrorCode.Business.MENU_PARENT_ID_NOT_ALLOW_SELF);
         }
     }

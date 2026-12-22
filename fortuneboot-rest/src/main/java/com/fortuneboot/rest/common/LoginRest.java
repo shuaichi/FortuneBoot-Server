@@ -117,7 +117,7 @@ public class LoginRest {
     @Operation(summary = "登录")
     @RateLimit(key = "login:", time = 60, maxCount = 20, limitType = RateLimit.LimitType.IP)
     @PostMapping("/login")
-    public ResponseDTO<TokenDTO> login(@RequestBody LoginCommand loginCommand) {
+    public ResponseDTO<TokenDTO> login(@jakarta.validation.Valid @RequestBody LoginCommand loginCommand) {
         // 生成令牌
         String token = loginService.login(loginCommand);
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();

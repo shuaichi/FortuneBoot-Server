@@ -232,7 +232,7 @@ class FortuneRound11AuditP1RegressionTest extends AbstractSqliteIntegrationTest 
     @Test
     @DisplayName("P2-2：全量快照重算连续两轮发现逆序低序号分组时，既维持严格单调加锁，又在主事务提交后立即独立补算该分组快照")
     void p2_2_rebuildDailySnapshotsPreservesAndRebuildsDeferredOutOfOrderGroupPostCommit() {
-        LocalDate today = LocalDate.of(2026, 12, 21);
+        LocalDate today = LocalDate.now();
 
         FortuneGroupEntity lowestGroup = new FortuneGroupEntity();
         lowestGroup.setGroupName("R11-最低序号分组");

@@ -62,6 +62,12 @@ public class FortuneBillModel extends FortuneBillEntity {
         }
     }
 
+    public void checkNotInRecycleBin() {
+        if (Boolean.TRUE.equals(this.getRecycleBin())) {
+            throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "回收站中的账单不允许直接修改或变更状态");
+        }
+    }
+
     public void checkPayeeExist(FortunePayeeModel fortunePayeeModel) {
         if (Objects.isNull(fortunePayeeModel)) {
             throw new ApiException(ErrorCode.Business.BILL_PAYEE_NOT_EXIST);

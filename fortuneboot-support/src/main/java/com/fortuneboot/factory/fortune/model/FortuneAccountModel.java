@@ -82,25 +82,25 @@ public class FortuneAccountModel extends FortuneAccountEntity {
     }
 
     public void checkCanExpense() {
-        if (!this.getCanExpense()) {
+        if (!Boolean.TRUE.equals(this.getCanExpense())) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_CANNOT_EXPENSE, this.getAccountName());
         }
     }
 
     public void checkCanIncome() {
-        if (!this.getCanIncome()) {
+        if (!Boolean.TRUE.equals(this.getCanIncome())) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_CANNOT_INCOME, this.getAccountName());
         }
     }
 
     public void checkCanTransferIn() {
-        if (!this.getCanTransferIn()) {
+        if (!Boolean.TRUE.equals(this.getCanTransferIn())) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_CANNOT_TRANSFER_IN, this.getAccountName());
         }
     }
 
     public void checkCanTransferOut() {
-        if (!this.getCanTransferOut()) {
+        if (!Boolean.TRUE.equals(this.getCanTransferOut())) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_CANNOT_TRANSFER_OUT, this.getAccountName());
         }
     }

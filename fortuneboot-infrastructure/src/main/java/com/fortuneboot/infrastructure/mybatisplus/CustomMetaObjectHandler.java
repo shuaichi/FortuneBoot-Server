@@ -29,7 +29,7 @@ public class CustomMetaObjectHandler implements MetaObjectHandler {
 
     @Override
     public void insertFill(MetaObject metaObject) {
-        if (metaObject.hasSetter(CREATE_TIME_FIELD)) {
+        if (metaObject.hasSetter(CREATE_TIME_FIELD) && this.getFieldValByName(CREATE_TIME_FIELD, metaObject) == null) {
             this.setFieldValByName(CREATE_TIME_FIELD, LocalDateTime.now(), metaObject);
         }
 

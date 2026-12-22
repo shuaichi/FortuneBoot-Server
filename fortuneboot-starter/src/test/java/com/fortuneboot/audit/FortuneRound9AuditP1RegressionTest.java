@@ -182,7 +182,7 @@ class FortuneRound9AuditP1RegressionTest extends AbstractSqliteIntegrationTest {
     @Test
     @DisplayName("P1-2：全量快照重算预读 preGroupIds 后并发新建分组、且该分组在加锁前又被并发软删时，跳过该分组而非抛异常回滚全系统快照")
     void p1_2_rebuildDailySnapshotsSkipsNewlyDiscoveredThenDeletedGroupWithoutAborting() {
-        LocalDate today = LocalDate.of(2026, 12, 21);
+        LocalDate today = LocalDate.now();
 
         FortuneGroupEntity stableGroup = new FortuneGroupEntity();
         stableGroup.setGroupName("R9-稳定分组");
