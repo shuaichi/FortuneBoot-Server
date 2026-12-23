@@ -11,9 +11,12 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermission;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.EnumSet;
+import java.util.HexFormat;
 import java.util.Properties;
 import java.util.Set;
 
@@ -92,6 +95,63 @@ public final class LocalSecretBootstrap {
             cachedBundle = new SecretBundle(tokenSecret, rsaPrivate, rsaPublic, persisted);
             return cachedBundle;
         }
+    }
+
+    /**
+     * 计算 X.509 RSA 公钥 DER Base64 的 64 位小写十六进制 SHA-256 摘要（支持清理空白与可选 PEM 头尾；严禁传入或打印任何私钥内容）。
+     */
+    public static String computeRsaPublicKeySha256Hex(String base64PublicKey) {
+        if (base64PublicKey == null || base64PublicKey.isBlank()) {
+            throw new IllegalArgumentException("RSA 公钥内容不能为空");
+        }
+        String cleaned = stripPemArmorAndWhitespace(base64PublicKey);
+        if (cleaned.isEmpty()) {
+            throw new IllegalArgumentException("清理 PEM 头尾后的 RSA 公钥内容为空");
+        }
+        byte[] derBytes = Base64.getDecoder().decode(cleaned);
+        if (derBytes.length == 0) {
+            throw new IllegalArgumentException("RSA 公钥 DER Base64 解码结果为空");
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(derBytes));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("初始化 SHA-256 MessageDigest 失败", e);
+        }
+    }
+
+    private static String stripPemArmorAndWhitespace(String input) {
+        String s = input;
+        while (true) {
+            int start = s.indexOf("-----BEGIN ");
+            if (start < 0) {
+                break;
+            }
+            int end = s.indexOf("-----", start + 11);
+            if (end < 0) {
+                break;
+            }
+            s = s.substring(0, start) + s.substring(end + 5);
+        }
+        while (true) {
+            int start = s.indexOf("-----END ");
+            if (start < 0) {
+                break;
+            }
+            int end = s.indexOf("-----", start + 9);
+            if (end < 0) {
+                break;
+            }
+            s = s.substring(0, start) + s.substring(end + 5);
+        }
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (!Character.isWhitespace(c)) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     private static Path resolveSecretFilePath(String configuredSecretFile, String sqliteDbPath) {

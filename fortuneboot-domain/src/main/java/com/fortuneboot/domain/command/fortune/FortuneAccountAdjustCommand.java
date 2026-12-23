@@ -2,6 +2,7 @@ package com.fortuneboot.domain.command.fortune;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -31,6 +32,7 @@ public class FortuneAccountAdjustCommand {
     /**
      * 标题
      */
+    @Size(max = 50, message = "调平标题长度不能超过50个字符")
     private String title;
 
     /**

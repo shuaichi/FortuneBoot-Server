@@ -18,6 +18,7 @@ import com.fortuneboot.common.utils.mybatis.WrapperUtil;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import lombok.AccessLevel;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -46,6 +47,12 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     @NotNull(message = "账本id不能为空")
     @Positive
     private Long bookId;
+
+    /**
+     * 账单ID批量筛选集合（M0-S6：单次上限 500）
+     */
+    @Size(max = 500, message = "单次批量查询账单ID数量不能超过500条")
+    private List<Long> billIds;
 
     /**
      * 账户id
@@ -183,6 +190,12 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
 
         QueryWrapper<FortuneBillEntity> queryWrapper = WrapperUtil.getQueryWrapper(FortuneBillEntity.class, Boolean.FALSE);
         queryWrapper.eq(Objects.nonNull(bookId), "bill.book_id", bookId);
+        if (CollectionUtils.isNotEmpty(billIds)) {
+            if (billIds.stream().anyMatch(id -> id == null || id <= 0L)) {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "账单ID筛选列表包含非法值");
+            }
+            queryWrapper.in("bill.bill_id", billIds.stream().distinct().toList());
+        }
         if (CollectionUtils.isNotEmpty(resolvedBillTypes)) {
             queryWrapper.in("bill.bill_type", resolvedBillTypes);
         } else {

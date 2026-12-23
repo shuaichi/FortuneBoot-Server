@@ -19,6 +19,8 @@ fortuneboot:
   # 是否检查 i18n 资源文件（messages.properties）是否都有对应的键值对
   checkI18nKey: false
   traceRequestIdKey: AG-RequestId
+  # 实例标准时区（只读暴露于 /getConfig，非法配置安全回退至 Asia/Shanghai）
+  timezone: ${SERVER_TIMEZONE:Asia/Shanghai}
 
 
 

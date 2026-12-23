@@ -1,5 +1,6 @@
 package com.fortuneboot.infrastructure.config;
 
+import com.fortuneboot.common.config.FortuneBootConfig;
 import io.swagger.v3.oas.models.ExternalDocumentation;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
@@ -14,12 +15,18 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class SpringDocConfig {
 
+    private static final String DEFAULT_API_VERSION = "1.8.2";
+
     @Bean
-    public OpenAPI fortuneBootApi() {
+    public OpenAPI fortuneBootApi(FortuneBootConfig fortuneBootConfig) {
+        String configuredVersion = fortuneBootConfig != null ? fortuneBootConfig.getVersion() : null;
+        String resolvedVersion = (configuredVersion != null && !configuredVersion.isBlank())
+                ? configuredVersion.trim()
+                : DEFAULT_API_VERSION;
         return new OpenAPI()
                 .info(new Info().title("好记")
                         .description("好记记账管理系统演示")
-                        .version("v1.8.2")
+                        .version(resolvedVersion)
                         .license(new License()
                                 .name("MIT 3.0")
                                 .url("https://demo.fortuneboot.com/")

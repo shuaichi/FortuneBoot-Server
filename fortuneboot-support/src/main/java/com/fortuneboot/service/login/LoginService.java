@@ -64,6 +64,12 @@ public class LoginService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.fortuneboot.repository.system.SysConfigRepo sysConfigRepo;
 
+    /**
+     * 【工程约束 / 防误报】：保持非 final @Autowired(required = false) 字段注入，严禁改动 @RequiredArgsConstructor 构造参数签名以免破坏既有单元测试。
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private FortuneBootConfig fortuneBootConfig;
+
     public static final int MAX_LOGIN_FAILURES = 5;
     public static final long LOCKOUT_DURATION_MINUTES = 15L;
 
@@ -166,6 +172,10 @@ public class LoginService {
                 : guavaCache.configCache.get(ConfigKeyEnum.REGISTER.getValue());
         configDTO.setRegisterEnabled(Boolean.parseBoolean(registerConfig));
         configDTO.setDictionary(MapCache.dictionaryCache());
+        configDTO.setPasswordRsaTransportSupported(Boolean.TRUE);
+        configDTO.setServerTimezone(fortuneBootConfig != null
+                ? fortuneBootConfig.resolveEffectiveTimezone()
+                : FortuneBootConfig.DEFAULT_SERVER_TIMEZONE);
         return configDTO;
     }
 

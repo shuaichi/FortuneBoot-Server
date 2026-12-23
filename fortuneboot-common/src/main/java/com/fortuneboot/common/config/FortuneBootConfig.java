@@ -2,6 +2,7 @@ package com.fortuneboot.common.config;
 
 import com.fortuneboot.common.constant.Constants;
 import java.io.File;
+import java.time.ZoneId;
 import jakarta.annotation.PostConstruct;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
@@ -21,6 +22,8 @@ import org.springframework.beans.factory.annotation.Value;
 @Data
 public class FortuneBootConfig {
 
+    public static final String DEFAULT_SERVER_TIMEZONE = "Asia/Shanghai";
+
     @Value("${db.sqlite.path:./data/fortuneboot.db}")
     private String sqliteDbPath;
 
@@ -32,17 +35,24 @@ public class FortuneBootConfig {
 
     @PostConstruct
     public void initEphemeralRsaKeysIfAbsent() {
+        String source;
         if ((rsaPrivateKey == null || rsaPrivateKey.isBlank()) || (rsaPublicKey == null || rsaPublicKey.isBlank())) {
             LocalSecretBootstrap.SecretBundle bundle =
                     LocalSecretBootstrap.resolveOrGenerate(secretFile, sqliteDbPath, secretPersistEnabled);
             rsaPrivateKey = bundle.rsaPrivateKey();
             rsaPublicKey = bundle.rsaPublicKey();
             if (bundle.persisted()) {
+                source = "PERSISTED_SECRET_FILE";
                 log.info("未显式注入 RSA_PRIVATE_KEY / RSA_PUBLIC_KEY，已加载数据目录持久化的实例专属 RSA 密钥对");
             } else {
+                source = "EPHEMERAL_MEMORY";
                 log.warn("未配置 RSA_PRIVATE_KEY / RSA_PUBLIC_KEY，已生成本次启动专用的临时 2048 位 RSA 密钥对");
             }
+        } else {
+            source = "ENV_OR_CONFIG";
         }
+        String rsaPublicKeySha256 = LocalSecretBootstrap.computeRsaPublicKeySha256Hex(rsaPublicKey);
+        log.info("[RSA-KEY-AUDIT] source={} rsaPublicKeySha256={}", source, rsaPublicKeySha256);
     }
 
     public static void restoreRawFileBaseDir(String rawFileBaseDir) {
@@ -63,6 +73,28 @@ public class FortuneBootConfig {
      * 版权年份
      */
     private String copyrightYear;
+
+    /**
+     * 实例标准时区（默认 Asia/Shanghai）
+     */
+    private String timezone = DEFAULT_SERVER_TIMEZONE;
+
+    /**
+     * 解析规范化服务端标准时区：空白返回 Asia/Shanghai；非法时区打印 warn 日志并安全回退至 Asia/Shanghai，绝不抛异常阻塞启动。
+     */
+    public String resolveEffectiveTimezone() {
+        if (timezone == null || timezone.isBlank()) {
+            return DEFAULT_SERVER_TIMEZONE;
+        }
+        String candidate = timezone.trim();
+        try {
+            return ZoneId.of(candidate).getId();
+        } catch (Exception e) {
+            log.warn("检测到非法的服务端时区配置 fortuneboot.timezone='{}'，已安全回退至默认时区 {}: {}",
+                    timezone, DEFAULT_SERVER_TIMEZONE, e.getMessage());
+            return DEFAULT_SERVER_TIMEZONE;
+        }
+    }
 
     /**
      * 实例演示开关

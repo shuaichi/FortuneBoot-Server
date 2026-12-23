@@ -17,4 +17,8 @@ public class ConfigDTO {
 
     private Map<String, List<DictionaryData>> dictionary;
 
+    private Boolean passwordRsaTransportSupported;
+
+    private String serverTimezone;
+
 }
