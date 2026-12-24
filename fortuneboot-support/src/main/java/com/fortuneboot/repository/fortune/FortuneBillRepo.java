@@ -29,6 +29,25 @@ public interface FortuneBillRepo extends IService<FortuneBillEntity> {
      */
     IPage<FortuneBillEntity> getPage(Page<FortuneBillEntity> page, LambdaQueryWrapper<FortuneBillEntity> wrapper);
 
+    /**
+     * 基于不含游标切片谓词的基础筛选条件统计去重流水总数（M0-S4）
+     */
+    Long countDistinctBills(LambdaQueryWrapper<FortuneBillEntity> filterOnlyWrapper);
+
+    /**
+     * 绕过逻辑删除过滤查询账单三态生命周期字段（M0-S7）
+     */
+    FortuneBillEntity selectLifecycleByIdIncludeDeleted(Long billId);
+
+    /**
+     * 探测指定账本是否存在 book_converted_amount 为空的有效流水（M0-S4）
+     */
+    boolean existsNullBookConvertedAmount(Long bookId);
+
+    /**
+     * 探测指定账本是否存在 trade_time 为空的有效流水（M0-S4）
+     */
+    boolean existsNullTradeTime(Long bookId);
 
     /**
      * 根据账本id查询账单

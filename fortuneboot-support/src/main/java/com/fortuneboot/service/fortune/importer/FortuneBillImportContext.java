@@ -4,8 +4,8 @@ import com.fortuneboot.domain.entity.fortune.*;
 import com.fortuneboot.factory.fortune.model.FortuneBookModel;
 import lombok.Data;
 
+import java.time.LocalDateTime;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 
 /**
@@ -29,6 +29,11 @@ class FortuneBillImportContext {
     private Map<Long, FortuneAccountEntity> accountIdMap = new HashMap<>();
 
     private Map<Long, FortuneFinanceOrderEntity> orderMap = new HashMap<>();
+
+    /**
+     * 同批次无日期导入行的统一服务端标准时区秒级默认时间（M0-S4）
+     */
+    private LocalDateTime batchDefaultTradeTime;
 
     FortuneCategoryEntity getCategory(Integer billType, String name) {
         return categoryMap.getOrDefault(billType, Map.of()).get(name);

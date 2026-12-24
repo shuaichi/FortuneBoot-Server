@@ -67,4 +67,8 @@ public class FortuneBookEntity extends BaseEntity<FortuneBookEntity> {
     @Schema(description = "回收站")
     @TableField("recycle_bin")
     private Boolean recycleBin;
+
+    @Schema(description = "账本流水单调修订水位号")
+    @TableField("bill_revision")
+    private Long billRevision;
 }

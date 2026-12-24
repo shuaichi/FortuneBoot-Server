@@ -37,6 +37,23 @@ class FortuneBillImportConverterTest {
     }
 
     @Test
+    @DisplayName("交易时间为空时自动兜底补齐整秒默认时间且不报错")
+    void convert_nullTradeTime_fillsDefaultSecondPrecisionTimestamp() {
+        FortuneBillImportExcelVo source = baseExpense();
+        source.setTradeTime(null);
+        FortuneBillImportRow row = new FortuneBillImportRow(2, source);
+        FortuneBillImportContext ctx = context();
+        LocalDateTime expectedDefault = LocalDateTime.of(2026, 6, 24, 18, 30, 45);
+        ctx.setBatchDefaultTradeTime(expectedDefault);
+
+        converter.convert(row, ctx);
+
+        assertThat(row.getErrors()).isEmpty();
+        assertThat(row.getCommand().getTradeTime()).isEqualTo(expectedDefault);
+        assertThat(row.getCommand().getTradeTime().getNano()).isZero();
+    }
+
+    @Test
     @DisplayName("预留流水类型不允许导入并聚合错误")
     void convert_reservedBillType_addsError() {
         FortuneBillImportExcelVo source = baseExpense();

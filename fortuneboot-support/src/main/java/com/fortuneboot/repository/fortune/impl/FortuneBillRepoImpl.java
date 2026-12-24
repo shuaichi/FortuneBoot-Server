@@ -50,6 +50,35 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     }
 
     @Override
+    public Long countDistinctBills(LambdaQueryWrapper<FortuneBillEntity> filterOnlyWrapper) {
+        return fortuneBillMapper.countDistinctBills(filterOnlyWrapper);
+    }
+
+    @Override
+    public FortuneBillEntity selectLifecycleByIdIncludeDeleted(Long billId) {
+        if (billId == null) {
+            return null;
+        }
+        return fortuneBillMapper.selectLifecycleByIdIncludeDeleted(billId);
+    }
+
+    @Override
+    public boolean existsNullBookConvertedAmount(Long bookId) {
+        if (bookId == null) {
+            return false;
+        }
+        return fortuneBillMapper.existsNullBookConvertedAmount(bookId) > 0;
+    }
+
+    @Override
+    public boolean existsNullTradeTime(Long bookId) {
+        if (bookId == null) {
+            return false;
+        }
+        return fortuneBillMapper.existsNullTradeTime(bookId) > 0;
+    }
+
+    @Override
     public List<FortuneBillEntity> getByBookId(Long bookId) {
         LambdaQueryWrapper<FortuneBillEntity> queryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBillEntity.class);
         queryWrapper.eq(FortuneBillEntity::getBookId, bookId);
@@ -113,8 +142,12 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     }
 
     @Override
-    public List<FortunePieVo> getPayeeInclude(CategoryTypeEnum typeEnum, PayeeIncludeQuery query) {
-        return fortuneBillMapper.getPayeeInclude(typeEnum.getValue(), query);
+    public List<FortunePieVo> getPayeeInclude(CategoryTypeEnum categoryTypeEnum, PayeeIncludeQuery query) {
+        return fortuneBillMapper.getPayeeInclude(typeEnumValue(categoryTypeEnum), query);
+    }
+
+    private Integer typeEnumValue(CategoryTypeEnum categoryTypeEnum) {
+        return categoryTypeEnum.getValue();
     }
 
     @Override

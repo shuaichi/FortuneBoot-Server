@@ -3,20 +3,23 @@ package com.fortuneboot.service.fortune;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fortuneboot.common.config.FortuneBootConfig;
 import com.fortuneboot.common.core.page.PageDTO;
-import com.fortuneboot.common.exception.ApiException;
-import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
+import com.fortuneboot.common.enums.fortune.CategoryTypeEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderReconciliationStatusEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderStatusEnum;
 import com.fortuneboot.common.enums.fortune.FinanceOrderTypeEnum;
-import com.fortuneboot.common.enums.fortune.CategoryTypeEnum;
+import com.fortuneboot.common.exception.ApiException;
+import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.dao.fortune.FortuneBillRequestMapper;
 import com.fortuneboot.domain.bo.fortune.FortuneBillBo;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneBillModifyCommand;
-import com.fortuneboot.domain.command.fortune.order.FinanceOrderEntryMutation;
 import com.fortuneboot.domain.command.fortune.FortuneCategoryRelationAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneTagRelationAddCommand;
+import com.fortuneboot.domain.command.fortune.order.FinanceOrderEntryMutation;
 import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.domain.entity.fortune.*;
 import com.fortuneboot.domain.query.fortune.FortuneBillQuery;
@@ -25,34 +28,53 @@ import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportExcelVo;
 import com.fortuneboot.domain.vo.fortune.include.*;
 import com.fortuneboot.factory.fortune.factory.*;
 import com.fortuneboot.factory.fortune.model.*;
+import com.fortuneboot.infrastructure.user.app.AppLoginUser;
+import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.repository.fortune.*;
 import com.fortuneboot.service.fortune.exporter.FortuneBillImportExcelExporter;
+import com.fortuneboot.service.fortune.idempotency.FortuneBillRequestHasher;
 import com.fortuneboot.service.fortune.migration.BookMigrationQuarantineRegistry;
 import com.fortuneboot.service.fortune.order.FinanceOrderScopeLock;
 import com.fortuneboot.service.fortune.order.FortuneBillOrderPipelineAdapter;
-import org.springframework.beans.factory.annotation.Autowired;
 import com.fortuneboot.strategy.bill.BillProcessStrategy;
 import com.fortuneboot.strategy.bill.BillStrategyContext;
 import com.fortuneboot.strategy.bill.BillStrategyFactory;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Year;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -66,6 +88,20 @@ import java.util.stream.IntStream;
 @Service
 @RequiredArgsConstructor
 public class FortuneBillService {
+
+    public static final String HEADER_IDEMPOTENT_REPLAYED = "X-Fortune-Idempotent-Replayed";
+    public static final String HEADER_BILL_LIFECYCLE = "X-Fortune-Bill-Lifecycle";
+    public static final String LIFECYCLE_ACTIVE = "ACTIVE";
+    public static final String LIFECYCLE_RECYCLED = "RECYCLED";
+    public static final String LIFECYCLE_DELETED = "DELETED";
+
+    private static final int BILL_TX_TIMEOUT_SECONDS = 30;
+    private static final int MYSQL_LOCK_WAIT_TIMEOUT_SECONDS = 15;
+    private static final int SNAPSHOT_READ_MAX_RETRIES = 2;
+    private static final int IDEMPOTENCY_RECEIPT_TTL_DAYS = 90;
+    private static final Pattern REQUEST_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._:-]{1,64}$");
+    private static final DateTimeFormatter CURSOR_DATETIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private final FortuneBillRepo fortuneBillRepo;
 
@@ -134,6 +170,44 @@ public class FortuneBillService {
     @Autowired(required = false)
     private BookMigrationQuarantineRegistry bookMigrationQuarantineRegistry;
 
+    @Autowired(required = false)
+    private PlatformTransactionManager platformTransactionManager;
+
+    @Autowired(required = false)
+    private DataSource dataSource;
+
+    @Autowired(required = false)
+    private FortuneBootConfig fortuneBootConfig;
+
+    @Autowired(required = false)
+    private FortuneBillRequestMapper fortuneBillRequestMapper;
+
+    @Autowired(required = false)
+    private FortuneBillRequestHasher fortuneBillRequestHasher;
+
+    private volatile TransactionTemplate cachedWriteTxTemplate;
+    private volatile TransactionTemplate cachedReadOnlyTxTemplate;
+    private volatile Boolean cachedIsMysql;
+
+    private final DateTimeFormatter DAY_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
+    private final DateTimeFormatter YEAR_FORMATTER = DateTimeFormatter.ofPattern("yyyy");
+
+    private record SnapshotAttemptResult(
+            PageDTO<FortuneBillBo> page,
+            Long revisionBefore,
+            Long revisionAfter,
+            boolean consistent
+    ) {
+    }
+
+    private record IdempotentWriteAttempt(
+            Long billId,
+            FortuneBillRequestEntity replayedReceipt,
+            boolean replayed
+    ) {
+    }
+
     private Long preResolveGroupId(Long bookId) {
         return bookId == null ? null : fortuneBookFactory.loadById(bookId).getGroupId();
     }
@@ -144,10 +218,114 @@ public class FortuneBillService {
         }
     }
 
-    private final DateTimeFormatter DAY_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-    private final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM");
-    private final DateTimeFormatter YEAR_FORMATTER = DateTimeFormatter.ofPattern("yyyy");
+    private void incrementBookBillRevision(Long bookId) {
+        if (fortuneBookRepo != null && bookId != null) {
+            fortuneBookRepo.incrementBillRevision(bookId);
+        }
+    }
 
+    private ZoneId resolveServerZone() {
+        String zone = fortuneBootConfig != null
+                ? fortuneBootConfig.resolveEffectiveTimezone()
+                : FortuneBootConfig.DEFAULT_SERVER_TIMEZONE;
+        return ZoneId.of(zone);
+    }
+
+    private LocalDateTime resolveCurrentServerSecond() {
+        return LocalDateTime.now(resolveServerZone()).withNano(0);
+    }
+
+    private FortuneBillRequestHasher resolveRequestHasher() {
+        if (fortuneBillRequestHasher == null) {
+            fortuneBillRequestHasher = new FortuneBillRequestHasher();
+        }
+        return fortuneBillRequestHasher;
+    }
+
+    private TransactionTemplate resolveOrdinaryBillWriteTxTemplate() {
+        if (platformTransactionManager == null) {
+            return this.transactionTemplate;
+        }
+        TransactionTemplate local = cachedWriteTxTemplate;
+        if (local == null) {
+            synchronized (this) {
+                local = cachedWriteTxTemplate;
+                if (local == null) {
+                    TransactionTemplate tpl = new TransactionTemplate(platformTransactionManager);
+                    tpl.setTimeout(BILL_TX_TIMEOUT_SECONDS);
+                    cachedWriteTxTemplate = tpl;
+                    local = tpl;
+                }
+            }
+        }
+        return local;
+    }
+
+    private TransactionTemplate resolveReadOnlySnapshotTxTemplate() {
+        if (platformTransactionManager == null) {
+            return null;
+        }
+        TransactionTemplate local = cachedReadOnlyTxTemplate;
+        if (local == null) {
+            synchronized (this) {
+                local = cachedReadOnlyTxTemplate;
+                if (local == null) {
+                    TransactionTemplate tpl = new TransactionTemplate(platformTransactionManager);
+                    // 【工程约束 / 防误报】使用默认隔离级别（MySQL REPEATABLE READ 一致性 MVCC 快照 / SQLite 一致性读事务）+ readOnly=true；
+                    // 严禁硬设 ISOLATION_REPEATABLE_READ，否则 sqlite-jdbc 会因仅支持 SERIALIZABLE/READ_UNCOMMITTED 抛异常。
+                    tpl.setReadOnly(true);
+                    tpl.setTimeout(BILL_TX_TIMEOUT_SECONDS);
+                    cachedReadOnlyTxTemplate = tpl;
+                    local = tpl;
+                }
+            }
+        }
+        return local;
+    }
+
+    private <T> T executeOrdinaryBillWriteTx(Supplier<T> action) {
+        TransactionTemplate tx = resolveOrdinaryBillWriteTxTemplate();
+        if (tx == null) {
+            return action.get();
+        }
+        return tx.execute(status -> action.get());
+    }
+
+    private void executeOrdinaryBillWriteTxVoid(Runnable action) {
+        TransactionTemplate tx = resolveOrdinaryBillWriteTxTemplate();
+        if (tx == null) {
+            action.run();
+            return;
+        }
+        tx.executeWithoutResult(status -> action.run());
+    }
+
+    /**
+     * M0-S7 多层超时护栏第 3 层：MySQL 写事务进入时将当前会话 innodb_lock_wait_timeout 收敛至 15 秒；SQLite 零开销跳过（维持既有 busy_timeout=5000ms）。
+     */
+    private void applyMysqlLockWaitTimeoutIfNeeded() {
+        if (dataSource == null) {
+            return;
+        }
+        Boolean mysql = cachedIsMysql;
+        Connection conn = DataSourceUtils.getConnection(dataSource);
+        try {
+            if (mysql == null) {
+                String productName = conn.getMetaData().getDatabaseProductName();
+                mysql = productName != null && productName.toLowerCase(Locale.ROOT).contains("mysql");
+                cachedIsMysql = mysql;
+            }
+            if (Boolean.TRUE.equals(mysql)) {
+                try (Statement stmt = conn.createStatement()) {
+                    stmt.execute("SET SESSION innodb_lock_wait_timeout = " + MYSQL_LOCK_WAIT_TIMEOUT_SECONDS);
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("[M0-S7 超时护栏] 设置 MySQL innodb_lock_wait_timeout 跳过: {}", ex.getMessage());
+        } finally {
+            DataSourceUtils.releaseConnection(conn, dataSource);
+        }
+    }
 
     /**
      * 查询账单并转换为与导入模板同构的Excel行，用于「可回导」导出。
@@ -183,24 +361,119 @@ public class FortuneBillService {
         return false;
     }
 
+    /**
+     * M0-S4 单一一致性快照四象限分页查询：
+     * 在只读事务快照内核验 revisionBefore == revisionAfter（遇并发跃迁最多自动重试 2 次），
+     * 确保 rows + total + bookRevision + nextCursor* 严格出自同一代账本快照，绝不出现快照撕裂或空页 total 归零。
+     */
     public PageDTO<FortuneBillBo> getPage(FortuneBillQuery query) {
-        IPage<FortuneBillEntity> page = fortuneBillRepo.getPage(query.toPage(), query.toQueryWrapper());
-        List<FortuneBillBo> list = page.getRecords().stream().map(FortuneBillBo::new).toList();
-        if (CollectionUtils.isEmpty(list)) {
-            return new PageDTO<>(Collections.emptyList());
+        query.validateAndNormalizePaginationParams();
+        TransactionTemplate readOnlyTx = resolveReadOnlySnapshotTxTemplate();
+        for (int attempt = 0; attempt <= SNAPSHOT_READ_MAX_RETRIES; attempt++) {
+            SnapshotAttemptResult attemptResult = readOnlyTx != null
+                    ? Objects.requireNonNull(readOnlyTx.execute(status -> readSinglePageSnapshot(query)))
+                    : readSinglePageSnapshot(query);
+            if (attemptResult.consistent() || attempt == SNAPSHOT_READ_MAX_RETRIES) {
+                return attemptResult.page();
+            }
+            log.debug("[账单分页] 检测到并发修订水位跃迁 ({} -> {})，启动第 {} 次一致性快照重试, bookId={}",
+                    attemptResult.revisionBefore(), attemptResult.revisionAfter(), attempt + 1, query.getBookId());
         }
-        this.fillAccount(list);
-        this.fillBook(list);
-        this.fillCategory(list);
-        this.fillTag(list);
-        this.fillMember(list);
-        this.fillPayee(list);
-        this.fillOrder(list);
-        // 批量填充是否存在附件，避免N+1
-        this.fillHasFiles(list);
-        // 批量填充附加费用（手续费/优惠）
-        this.fillExtras(list);
-        return new PageDTO<>(list, page.getTotal());
+        return readSinglePageSnapshot(query).page();
+    }
+
+    private SnapshotAttemptResult readSinglePageSnapshot(FortuneBillQuery query) {
+        Long bookId = query.getBookId();
+        Long revisionBefore = bookId != null ? fortuneBookRepo.getBillRevision(bookId) : null;
+
+        boolean keysetEligible = isBookTotalOrderEligible(bookId, query.isAmountOrder());
+        String effectiveMode = query.resolveEffectivePaginationMode(keysetEligible);
+
+        final List<FortuneBillEntity> records;
+        final long total;
+        if (FortuneBillQuery.PAGINATION_MODE_KEYSET.equals(effectiveMode)) {
+            int effectivePageSize = query.resolveEffectivePageSize();
+            if (query.hasCursor()) {
+                Long countedTotal = fortuneBillRepo.countDistinctBills(query.buildFilterOnlyWrapper());
+                Page<FortuneBillEntity> cursorPage = new Page<>(1, effectivePageSize, false);
+                IPage<FortuneBillEntity> sliceResult = fortuneBillRepo.getPage(cursorPage, query.buildKeysetSliceWrapper());
+                records = sliceResult != null && sliceResult.getRecords() != null ? sliceResult.getRecords() : List.of();
+                total = countedTotal != null ? countedTotal : (long) records.size();
+            } else {
+                Page<FortuneBillEntity> firstPage = new Page<>(1, effectivePageSize, true);
+                IPage<FortuneBillEntity> pageResult = fortuneBillRepo.getPage(firstPage, query.buildBaseOrderedWrapper());
+                records = pageResult != null && pageResult.getRecords() != null ? pageResult.getRecords() : List.of();
+                total = pageResult != null ? pageResult.getTotal() : 0L;
+            }
+        } else {
+            IPage<FortuneBillEntity> pageResult = fortuneBillRepo.getPage(query.toPage(), query.buildBaseOrderedWrapper());
+            records = pageResult != null && pageResult.getRecords() != null ? pageResult.getRecords() : List.of();
+            total = pageResult != null ? pageResult.getTotal() : 0L;
+        }
+
+        List<FortuneBillBo> list = records.stream().map(FortuneBillBo::new).toList();
+        if (CollectionUtils.isNotEmpty(list)) {
+            this.fillAccount(list);
+            this.fillBook(list);
+            this.fillCategory(list);
+            this.fillTag(list);
+            this.fillMember(list);
+            this.fillPayee(list);
+            this.fillOrder(list);
+            // 批量填充是否存在附件，避免N+1
+            this.fillHasFiles(list);
+            // 批量填充附加费用（手续费/优惠）
+            this.fillExtras(list);
+        }
+
+        Long revisionAfter = bookId != null ? fortuneBookRepo.getBillRevision(bookId) : null;
+        boolean consistent = Objects.equals(revisionBefore, revisionAfter);
+
+        PageDTO<FortuneBillBo> pageDto = new PageDTO<>(
+                CollectionUtils.isEmpty(list) ? Collections.emptyList() : list,
+                total);
+        pageDto.setBookRevision(revisionAfter);
+        pageDto.setPaginationMode(effectiveMode);
+
+        // 四象限游标铁律：仅 KEYSET 且非空页填充对应二元游标；KEYSET 空页与 OFFSET 非空/空页三个游标字段必须全为 null
+        if (FortuneBillQuery.PAGINATION_MODE_KEYSET.equals(effectiveMode) && CollectionUtils.isNotEmpty(list)) {
+            FortuneBillBo tailRow = list.get(list.size() - 1);
+            if (query.isAmountOrder()) {
+                pageDto.setNextCursorTradeTime(null);
+                pageDto.setNextCursorAmount(tailRow.getBookConvertedAmount());
+                pageDto.setNextCursorBillId(tailRow.getBillId());
+            } else {
+                pageDto.setNextCursorTradeTime(tailRow.getTradeTime() != null
+                        ? CURSOR_DATETIME_FORMATTER.format(tailRow.getTradeTime())
+                        : null);
+                pageDto.setNextCursorAmount(null);
+                pageDto.setNextCursorBillId(tailRow.getBillId());
+            }
+        } else {
+            pageDto.setNextCursorTradeTime(null);
+            pageDto.setNextCursorAmount(null);
+            pageDto.setNextCursorBillId(null);
+        }
+
+        return new SnapshotAttemptResult(pageDto, revisionBefore, revisionAfter, consistent);
+    }
+
+    private boolean isBookTotalOrderEligible(Long bookId, boolean amountOrder) {
+        if (bookId == null) {
+            return false;
+        }
+        if (amountOrder) {
+            if (bookMigrationQuarantineRegistry != null
+                    && bookMigrationQuarantineRegistry.getFxQuarantinedCount(bookId) > 0) {
+                return false;
+            }
+            return !fortuneBillRepo.existsNullBookConvertedAmount(bookId);
+        }
+        if (bookMigrationQuarantineRegistry != null
+                && bookMigrationQuarantineRegistry.getMissingTradeTimeCount(bookId) > 0) {
+            return false;
+        }
+        return !fortuneBillRepo.existsNullTradeTime(bookId);
     }
 
     private void fillCategory(List<FortuneBillBo> list) {
@@ -229,6 +502,7 @@ public class FortuneBillService {
             }
         }
     }
+
     private void fillMember(List<FortuneBillBo> list) {
         List<Long> billIdList = list.stream().map(FortuneBillBo::getBillId).filter(Objects::nonNull).toList();
         Map<Long, List<com.fortuneboot.domain.entity.fortune.FortuneMemberRelationEntity>> map = fortuneMemberRelationRepo.getByBillIdList(billIdList);
@@ -375,18 +649,76 @@ public class FortuneBillService {
         }
     }
 
+    /**
+     * 【工程约束 / 防误报】：
+     * 1. 外层故意不加 @Transactional，确保单据管线（orderPipelineAdapter）独立管理其请求幂等事务边界；
+     * 2. 普通流水携带 requestId 时，必须在补齐默认 tradeTime 之前基于原始入参计算双部 SHA-256 摘要，
+     *    并在专属 30 秒超时 TransactionTemplate 同一事务内完成「增改流水 + 账户调账 + bill_revision +1 + 写入幂等收据」。
+     */
     public Long add(FortuneBillAddCommand addCommand) {
         // 单据管道在外部路由，避免外层 @Transactional 破坏 FinanceOrderRequestService 的并发幂等重放
         if (orderPipelineAdapter.isOrderEntry(addCommand)) {
             return orderPipelineAdapter.mutate(FinanceOrderEntryMutation.Operation.ADD, addCommand, null);
         }
-        // 事务外预读 groupId，写事务首行获取分组锁，与删账本/删账户/改币种严格互斥（锁序：group -> bill -> account）
-        Long preGroupId = preResolveGroupId(addCommand.getBookId());
-        return transactionTemplate.execute(status -> {
-            this.lockGroupIfPresent(preGroupId);
-            this.validatePublicBillType(addCommand.getBillType());
-            return this.addInternal(addCommand);
-        });
+
+        boolean idempotent = validateOrdinaryRequestIdIfPresent(addCommand.getRequestId());
+        if (!idempotent || fortuneBillRequestMapper == null) {
+            Long preGroupId = preResolveGroupId(addCommand.getBookId());
+            return executeOrdinaryBillWriteTx(() -> {
+                this.applyMysqlLockWaitTimeoutIfNeeded();
+                this.lockGroupIfPresent(preGroupId);
+                this.validatePublicBillType(addCommand.getBillType());
+                return this.addInternal(addCommand);
+            });
+        }
+
+        // M0-S7：严格在自动填充默认 tradeTime 前计算双部规范化 SHA-256 摘要
+        String payloadSha256 = resolveRequestHasher().hashAdd(addCommand);
+        Long bookId = addCommand.getBookId();
+        Long userId = resolveCurrentOperatorUserId();
+        String requestId = addCommand.getRequestId();
+        LocalDateTime now = resolveCurrentServerSecond();
+
+        FortuneBillRequestEntity preExisting = fortuneBillRequestMapper.findByKey(bookId, userId, requestId);
+        if (isUnexpiredReceipt(preExisting, now)) {
+            return replayAddOrThrowConflict(preExisting, payloadSha256);
+        }
+
+        Long preGroupId = preResolveGroupId(bookId);
+        try {
+            IdempotentWriteAttempt attempt = executeOrdinaryBillWriteTx(() -> {
+                this.applyMysqlLockWaitTimeoutIfNeeded();
+                this.lockGroupIfPresent(preGroupId);
+                LocalDateTime txNow = resolveCurrentServerSecond();
+                FortuneBillRequestEntity inLockExisting = fortuneBillRequestMapper.findByKey(bookId, userId, requestId);
+                if (isUnexpiredReceipt(inLockExisting, txNow)) {
+                    return new IdempotentWriteAttempt(inLockExisting.getBillId(), inLockExisting, true);
+                }
+                if (inLockExisting != null) {
+                    fortuneBillRequestMapper.deleteExpiredByKey(bookId, userId, requestId, txNow);
+                }
+                this.validatePublicBillType(addCommand.getBillType());
+                Long newBillId = this.addInternal(addCommand);
+                insertIdempotencyReceipt(bookId, userId, requestId,
+                        FortuneBillRequestHasher.ACTION_ADD, payloadSha256, newBillId, txNow);
+                return new IdempotentWriteAttempt(newBillId, null, false);
+            });
+            if (attempt.replayed()) {
+                return replayAddOrThrowConflict(attempt.replayedReceipt(), payloadSha256);
+            }
+            writeIdempotencyResponseHeaders(false, LIFECYCLE_ACTIVE);
+            return attempt.billId();
+        } catch (DataAccessException ex) {
+            FortuneBillRequestEntity concurrentReceipt = fortuneBillRequestMapper.findByKey(bookId, userId, requestId);
+            if (isUnexpiredReceipt(concurrentReceipt, resolveCurrentServerSecond())) {
+                return replayAddOrThrowConflict(concurrentReceipt, payloadSha256);
+            }
+            if (ex instanceof DuplicateKeyException
+                    && StringUtils.containsIgnoreCase(ex.getMessage(), "fortune_bill_request")) {
+                throw new ApiException(ErrorCode.Business.BILL_REQUEST_IDEMPOTENT_CONFLICT);
+            }
+            throw ex;
+        }
     }
 
     public Long addAdjustBill(FortuneBillAddCommand addCommand) {
@@ -394,7 +726,8 @@ public class FortuneBillService {
             throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(addCommand.getBillType()));
         }
         Long preGroupId = preResolveGroupId(addCommand.getBookId());
-        return transactionTemplate.execute(status -> {
+        return executeOrdinaryBillWriteTx(() -> {
+            this.applyMysqlLockWaitTimeoutIfNeeded();
             this.lockGroupIfPresent(preGroupId);
             return this.addInternal(addCommand);
         });
@@ -423,6 +756,11 @@ public class FortuneBillService {
         // 主模型操作
         FortuneBillModel fortuneBillModel = fortuneBillFactory.create();
         fortuneBillModel.loadAddCommand(addCommand);
+        // 【工程约束 / 防误报】M0-S4 新增路径空 tradeTime 秒级兜底：
+        // 仅在实体模型上补齐服务端有效时区当前整秒，严禁反向回写 addCommand.setTradeTime(...)，确保幂等重放原始命令不被污染。
+        if (Objects.isNull(fortuneBillModel.getTradeTime())) {
+            fortuneBillModel.setTradeTime(resolveCurrentServerSecond());
+        }
 
         // 收款人校验提前
         if (Objects.nonNull(addCommand.getPayeeId())) {
@@ -474,6 +812,9 @@ public class FortuneBillService {
         // 校验并保存附加费用（手续费/优惠）
         this.validateExtraCategories(addCommand.getExtras(), fortuneBillModel);
         fortuneBillExtraService.batchAdd(fortuneBillModel.getBillId(), addCommand.getExtras());
+
+        // M0-S4：同事务原子自增账本流水修订水位号
+        this.incrementBookBillRevision(fortuneBillModel.getBookId());
 
         log.info("[账单流水] 新增流水成功, bookId={}, billId={}, billType={}, amount={}, convertedAmount={}, bookConvertedAmount={}, accountId={}, toAccountId={}, confirm={}, include={}",
                 fortuneBillModel.getBookId(), fortuneBillModel.getBillId(), fortuneBillModel.getBillType(),
@@ -594,16 +935,90 @@ public class FortuneBillService {
         }
     }
 
+    /**
+     * 【工程约束 / 防误报】：
+     * 1. 外层故意不加 @Transactional，绝不包裹单据管线（orderPipelineAdapter）；
+     * 2. 当携带合法 requestId 时，必须在 fortuneBillFactory.loadById 之前先查 fortune_bill_request 未过期幂等收据，
+     *    否则原账单后续被软删除（deleted=1）或置入回收站时，超时重放会被 loadById 误判抛 10001 而无法回放三态响应头（DELETED/RECYCLED）。
+     */
     public void modify(FortuneBillModifyCommand modifyCommand) {
+        boolean hasExplicitRequestId = modifyCommand.getRequestId() != null;
+        if (hasExplicitRequestId && !BillTypeEnum.isOrderManagedValue(modifyCommand.getBillType())
+                && modifyCommand.getOrderId() == null) {
+            validateOrdinaryRequestIdIfPresent(modifyCommand.getRequestId());
+            if (fortuneBillRequestMapper != null) {
+                Long bookId = modifyCommand.getBookId();
+                Long userId = resolveCurrentOperatorUserId();
+                LocalDateTime now = resolveCurrentServerSecond();
+                FortuneBillRequestEntity preExisting = fortuneBillRequestMapper.findByKey(
+                        bookId, userId, modifyCommand.getRequestId());
+                if (isUnexpiredReceipt(preExisting, now)) {
+                    String payloadSha256 = resolveRequestHasher().hashModify(modifyCommand);
+                    replayModifyOrThrowConflict(preExisting, payloadSha256);
+                    return;
+                }
+            }
+        }
+
         FortuneBillModel preCheckBill = fortuneBillFactory.loadById(modifyCommand.getBillId());
         if (orderPipelineAdapter.isOrderEntry(preCheckBill, modifyCommand)) {
             orderPipelineAdapter.mutate(FinanceOrderEntryMutation.Operation.MODIFY, modifyCommand,
                     modifyCommand.getBillId());
             return;
         }
+
+        boolean idempotent = validateOrdinaryRequestIdIfPresent(modifyCommand.getRequestId());
+        if (!idempotent || fortuneBillRequestMapper == null) {
+            Long preGroupId = preResolveGroupId(preCheckBill.getBookId());
+            executeOrdinaryBillWriteTxVoid(() -> {
+                this.applyMysqlLockWaitTimeoutIfNeeded();
+                this.modifyNonOrderBill(modifyCommand, preGroupId);
+            });
+            refreshQuarantineAfterCommitIfNeeded(preCheckBill.getBookId());
+            return;
+        }
+
+        String payloadSha256 = resolveRequestHasher().hashModify(modifyCommand);
+        Long bookId = modifyCommand.getBookId();
+        Long userId = resolveCurrentOperatorUserId();
+        String requestId = modifyCommand.getRequestId();
         Long preGroupId = preResolveGroupId(preCheckBill.getBookId());
-        transactionTemplate.executeWithoutResult(status -> modifyNonOrderBill(modifyCommand, preGroupId));
-        refreshQuarantineAfterCommitIfNeeded(preCheckBill.getBookId());
+
+        try {
+            IdempotentWriteAttempt attempt = executeOrdinaryBillWriteTx(() -> {
+                this.applyMysqlLockWaitTimeoutIfNeeded();
+                this.lockGroupIfPresent(preGroupId);
+                LocalDateTime txNow = resolveCurrentServerSecond();
+                FortuneBillRequestEntity inLockExisting = fortuneBillRequestMapper.findByKey(bookId, userId, requestId);
+                if (isUnexpiredReceipt(inLockExisting, txNow)) {
+                    return new IdempotentWriteAttempt(inLockExisting.getBillId(), inLockExisting, true);
+                }
+                if (inLockExisting != null) {
+                    fortuneBillRequestMapper.deleteExpiredByKey(bookId, userId, requestId, txNow);
+                }
+                this.modifyNonOrderBill(modifyCommand, preGroupId);
+                insertIdempotencyReceipt(bookId, userId, requestId,
+                        FortuneBillRequestHasher.ACTION_MODIFY, payloadSha256, modifyCommand.getBillId(), txNow);
+                return new IdempotentWriteAttempt(modifyCommand.getBillId(), null, false);
+            });
+            if (attempt.replayed()) {
+                replayModifyOrThrowConflict(attempt.replayedReceipt(), payloadSha256);
+                return;
+            }
+            refreshQuarantineAfterCommitIfNeeded(preCheckBill.getBookId());
+            writeIdempotencyResponseHeaders(false, LIFECYCLE_ACTIVE);
+        } catch (DataAccessException ex) {
+            FortuneBillRequestEntity concurrentReceipt = fortuneBillRequestMapper.findByKey(bookId, userId, requestId);
+            if (isUnexpiredReceipt(concurrentReceipt, resolveCurrentServerSecond())) {
+                replayModifyOrThrowConflict(concurrentReceipt, payloadSha256);
+                return;
+            }
+            if (ex instanceof DuplicateKeyException
+                    && StringUtils.containsIgnoreCase(ex.getMessage(), "fortune_bill_request")) {
+                throw new ApiException(ErrorCode.Business.BILL_REQUEST_IDEMPOTENT_CONFLICT);
+            }
+            throw ex;
+        }
     }
 
     private void modifyNonOrderBill(FortuneBillModifyCommand modifyCommand, Long preGroupId) {
@@ -642,7 +1057,7 @@ public class FortuneBillService {
         Long previousToAccountId = originalBill.getToAccountId();
         BigDecimal previousConvertedAmount = originalBill.getConvertedAmount();
 
-        // 3. 更新账单主体信息
+        // 3. 更新账单主体信息（M0-S4：modifyCommand.getTradeTime() == null 时保留原账单历史 tradeTime）
         originalBill.loadModifyCommand(modifyCommand);
         strategy = strategyFactory.getStrategy(originalBill.getBillType());
 
@@ -738,12 +1153,119 @@ public class FortuneBillService {
         fortuneBillExtraService.phyRemoveByBillId(modifyCommand.getBillId());
         fortuneBillExtraService.batchAdd(modifyCommand.getBillId(), modifyCommand.getExtras());
 
+        // M0-S4：同事务原子自增账本流水修订水位号
+        this.incrementBookBillRevision(originalBill.getBookId());
+
         log.info("[账单流水] 修改流水成功, bookId={}, billId={}, billType={}, amount={}, convertedAmount={}, bookConvertedAmount={}, accountId={}, toAccountId={}, confirm={}, include={}, moneyFactorChanged={}",
                 originalBill.getBookId(), originalBill.getBillId(), originalBill.getBillType(),
                 originalBill.getAmount(), originalBill.getConvertedAmount(),
                 originalBill.getBookConvertedAmount(), originalBill.getAccountId(),
                 originalBill.getToAccountId(), originalBill.getConfirm(), originalBill.getInclude(),
                 moneyFactorChanged);
+    }
+
+    private boolean validateOrdinaryRequestIdIfPresent(String requestId) {
+        if (requestId == null) {
+            return false;
+        }
+        if (requestId.isBlank() || requestId.length() > 64 || !REQUEST_ID_PATTERN.matcher(requestId).matches()) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "requestId 格式非法");
+        }
+        return true;
+    }
+
+    private Long resolveCurrentOperatorUserId() {
+        try {
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            if (authentication == null || authentication.getPrincipal() == null) {
+                return 0L;
+            }
+            Object principal = authentication.getPrincipal();
+            if (principal instanceof SystemLoginUser systemLoginUser && systemLoginUser.getUserId() != null) {
+                return systemLoginUser.getUserId();
+            }
+            if (principal instanceof AppLoginUser appLoginUser && appLoginUser.getUserId() != null) {
+                return appLoginUser.getUserId();
+            }
+            return 0L;
+        } catch (Exception ignored) {
+            return 0L;
+        }
+    }
+
+    private boolean isUnexpiredReceipt(FortuneBillRequestEntity receipt, LocalDateTime now) {
+        return receipt != null
+                && receipt.getExpiresAt() != null
+                && now != null
+                && receipt.getExpiresAt().isAfter(now);
+    }
+
+    private void insertIdempotencyReceipt(Long bookId,
+                                          Long userId,
+                                          String requestId,
+                                          String actionType,
+                                          String payloadSha256,
+                                          Long billId,
+                                          LocalDateTime now) {
+        FortuneBillRequestEntity receipt = new FortuneBillRequestEntity();
+        receipt.setBookId(bookId);
+        receipt.setUserId(userId);
+        receipt.setRequestId(requestId);
+        receipt.setActionType(actionType);
+        receipt.setPayloadSha256(payloadSha256);
+        receipt.setBillId(billId);
+        receipt.setCreatedAt(now);
+        receipt.setExpiresAt(now.plusDays(IDEMPOTENCY_RECEIPT_TTL_DAYS));
+        fortuneBillRequestMapper.insert(receipt);
+    }
+
+    private Long replayAddOrThrowConflict(FortuneBillRequestEntity receipt, String expectedSha256) {
+        if (!Objects.equals(FortuneBillRequestHasher.ACTION_ADD, receipt.getActionType())
+                || !Objects.equals(expectedSha256, receipt.getPayloadSha256())) {
+            log.warn("[M0-S7 普通流水幂等] ADD 请求幂等摘要或动作冲突, bookId={}, userId={}, requestId={}, receiptAction={}",
+                    receipt.getBookId(), receipt.getUserId(), receipt.getRequestId(), receipt.getActionType());
+            throw new ApiException(ErrorCode.Business.BILL_REQUEST_IDEMPOTENT_CONFLICT);
+        }
+        String lifecycle = resolveBillLifecycle(receipt.getBillId());
+        writeIdempotencyResponseHeaders(true, lifecycle);
+        log.info("[M0-S7 普通流水幂等] 命中 ADD 幂等收据无副作用回放, bookId={}, userId={}, requestId={}, billId={}, lifecycle={}",
+                receipt.getBookId(), receipt.getUserId(), receipt.getRequestId(), receipt.getBillId(), lifecycle);
+        return receipt.getBillId();
+    }
+
+    private void replayModifyOrThrowConflict(FortuneBillRequestEntity receipt, String expectedSha256) {
+        if (!Objects.equals(FortuneBillRequestHasher.ACTION_MODIFY, receipt.getActionType())
+                || !Objects.equals(expectedSha256, receipt.getPayloadSha256())) {
+            log.warn("[M0-S7 普通流水幂等] MODIFY 请求幂等摘要或动作冲突, bookId={}, userId={}, requestId={}, receiptAction={}",
+                    receipt.getBookId(), receipt.getUserId(), receipt.getRequestId(), receipt.getActionType());
+            throw new ApiException(ErrorCode.Business.BILL_REQUEST_IDEMPOTENT_CONFLICT);
+        }
+        String lifecycle = resolveBillLifecycle(receipt.getBillId());
+        writeIdempotencyResponseHeaders(true, lifecycle);
+        log.info("[M0-S7 普通流水幂等] 命中 MODIFY 幂等收据无副作用回放, bookId={}, userId={}, requestId={}, billId={}, lifecycle={}",
+                receipt.getBookId(), receipt.getUserId(), receipt.getRequestId(), receipt.getBillId(), lifecycle);
+    }
+
+    private String resolveBillLifecycle(Long billId) {
+        FortuneBillEntity raw = fortuneBillRepo.selectLifecycleByIdIncludeDeleted(billId);
+        if (raw == null || Boolean.TRUE.equals(raw.getDeleted())) {
+            return LIFECYCLE_DELETED;
+        }
+        if (Boolean.TRUE.equals(raw.getRecycleBin())) {
+            return LIFECYCLE_RECYCLED;
+        }
+        return LIFECYCLE_ACTIVE;
+    }
+
+    private void writeIdempotencyResponseHeaders(boolean replayed, String lifecycle) {
+        RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
+        if (requestAttributes instanceof ServletRequestAttributes servletAttributes) {
+            HttpServletResponse response = servletAttributes.getResponse();
+            if (response != null) {
+                response.setHeader(HEADER_IDEMPOTENT_REPLAYED, Boolean.toString(replayed));
+                response.setHeader(HEADER_BILL_LIFECYCLE, lifecycle);
+            }
+        }
     }
 
     public void remove(Long bookId, Long billId) {
@@ -754,7 +1276,10 @@ public class FortuneBillService {
             return;
         }
         Long preGroupId = preResolveGroupId(bookId);
-        transactionTemplate.executeWithoutResult(status -> removeNonOrderBill(bookId, billId, preGroupId));
+        executeOrdinaryBillWriteTxVoid(() -> {
+            this.applyMysqlLockWaitTimeoutIfNeeded();
+            removeNonOrderBill(bookId, billId, preGroupId);
+        });
         refreshQuarantineAfterCommitIfNeeded(bookId);
     }
 
@@ -785,6 +1310,8 @@ public class FortuneBillService {
         }
         // 删除账单附件
         fortuneFileRepo.removeByBillId(billId);
+        // M0-S4：同事务原子自增账本流水修订水位号
+        this.incrementBookBillRevision(bookId);
         log.info("[账单流水] 删除流水并回滚余额成功, bookId={}, billId={}, billType={}, amount={}, wasConfirmed={}",
                 bookId, billId, fortuneBillModel.getBillType(), fortuneBillModel.getAmount(),
                 fortuneBillModel.getConfirm());
@@ -892,9 +1419,11 @@ public class FortuneBillService {
         }
         if (CollectionUtils.isNotEmpty(lockedBillIds)) {
             this.cascadeRemoveBills(lockedBillIds);
+            this.incrementBookBillRevision(bookId);
         }
         if (bookMigrationQuarantineRegistry != null) {
             bookMigrationQuarantineRegistry.updateBookCount(bookId, 0);
+            bookMigrationQuarantineRegistry.updateMissingTradeTimeCount(bookId, 0);
         }
     }
 
@@ -909,8 +1438,16 @@ public class FortuneBillService {
         }
         List<Long> billIds = billList.stream().map(FortuneBillEntity::getBillId).toList();
         this.cascadeRemoveBills(billIds);
+        billList.stream()
+                .map(FortuneBillEntity::getBookId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .forEach(this::incrementBookBillRevision);
         if (bookMigrationQuarantineRegistry != null) {
-            bookIds.forEach(id -> bookMigrationQuarantineRegistry.updateBookCount(id, 0));
+            for (Long id : bookIds) {
+                bookMigrationQuarantineRegistry.updateBookCount(id, 0);
+                bookMigrationQuarantineRegistry.updateMissingTradeTimeCount(id, 0);
+            }
         }
     }
 
@@ -940,7 +1477,10 @@ public class FortuneBillService {
             return;
         }
         Long preGroupId = preResolveGroupId(bookId);
-        transactionTemplate.executeWithoutResult(status -> confirmNonOrderBill(bookId, billId, preGroupId));
+        executeOrdinaryBillWriteTxVoid(() -> {
+            this.applyMysqlLockWaitTimeoutIfNeeded();
+            confirmNonOrderBill(bookId, billId, preGroupId);
+        });
     }
 
     private void confirmNonOrderBill(Long bookId, Long billId, Long preGroupId) {
@@ -966,6 +1506,7 @@ public class FortuneBillService {
         context.getBookModel().checkUsable();
         BillProcessStrategy strategy = strategyFactory.getStrategy(fortuneBillModel.getBillType());
         strategy.confirmBalance(context);
+        this.incrementBookBillRevision(bookId);
     }
 
     public void unConfirm(Long bookId, Long billId) {
@@ -976,7 +1517,10 @@ public class FortuneBillService {
             return;
         }
         Long preGroupId = preResolveGroupId(bookId);
-        transactionTemplate.executeWithoutResult(status -> unConfirmNonOrderBill(bookId, billId, preGroupId));
+        executeOrdinaryBillWriteTxVoid(() -> {
+            this.applyMysqlLockWaitTimeoutIfNeeded();
+            unConfirmNonOrderBill(bookId, billId, preGroupId);
+        });
     }
 
     private void unConfirmNonOrderBill(Long bookId, Long billId, Long preGroupId) {
@@ -998,6 +1542,7 @@ public class FortuneBillService {
         }
         this.refundBalance(fortuneBillModel);
         fortuneBillModel.setConfirm(Boolean.FALSE);
+        this.incrementBookBillRevision(bookId);
     }
 
     public void include(Long bookId, Long billId) {
@@ -1008,8 +1553,10 @@ public class FortuneBillService {
             return;
         }
         Long preGroupId = preResolveGroupId(bookId);
-        transactionTemplate.executeWithoutResult(
-                status -> updateIncludeNonOrderBill(bookId, billId, preGroupId, Boolean.TRUE));
+        executeOrdinaryBillWriteTxVoid(() -> {
+            this.applyMysqlLockWaitTimeoutIfNeeded();
+            updateIncludeNonOrderBill(bookId, billId, preGroupId, Boolean.TRUE);
+        });
     }
 
     public void exclude(Long bookId, Long billId) {
@@ -1020,8 +1567,10 @@ public class FortuneBillService {
             return;
         }
         Long preGroupId = preResolveGroupId(bookId);
-        transactionTemplate.executeWithoutResult(
-                status -> updateIncludeNonOrderBill(bookId, billId, preGroupId, Boolean.FALSE));
+        executeOrdinaryBillWriteTxVoid(() -> {
+            this.applyMysqlLockWaitTimeoutIfNeeded();
+            updateIncludeNonOrderBill(bookId, billId, preGroupId, Boolean.FALSE);
+        });
     }
 
     private void updateIncludeNonOrderBill(Long bookId, Long billId, Long preGroupId, Boolean targetInclude) {
@@ -1039,14 +1588,17 @@ public class FortuneBillService {
                 .eq(FortuneBillEntity::getBillId, billId)
                 .eq(FortuneBillEntity::getBookId, bookId)
                 .set(FortuneBillEntity::getInclude, targetInclude));
+        this.incrementBookBillRevision(bookId);
     }
 
     /**
-     * 【工程约束 / 防误报】仅当当前账本存在未解决缺汇率隔离流水时，在写事务提交后（避免 SQLite 同线程双连接写锁冲突）触发单账本隔离计数收敛；常规无隔离账本零额外 SQL 开销。
+     * 【工程约束 / 防误报】仅当当前账本存在未解决隔离流水（MISSING_FX_RATE 或 MISSING_TRADE_TIME）时，
+     * 在写事务提交后（避免 SQLite 同线程双连接写锁冲突）触发单账本隔离计数收敛；常规无隔离账本零额外 SQL 开销。
      */
     private void refreshQuarantineAfterCommitIfNeeded(Long bookId) {
         if (bookMigrationQuarantineRegistry == null || bookId == null
-                || bookMigrationQuarantineRegistry.getFxQuarantinedCount(bookId) <= 0) {
+                || (bookMigrationQuarantineRegistry.getFxQuarantinedCount(bookId) <= 0
+                && bookMigrationQuarantineRegistry.getMissingTradeTimeCount(bookId) <= 0)) {
             return;
         }
         if (TransactionSynchronizationManager.isSynchronizationActive()

@@ -301,6 +301,8 @@ public enum ErrorCode implements ErrorCodeInterface {
 
         BILL_ORDER_ID_CAN_NOT_NULL(28011,"单据不能为空","Business.BILL_ORDER_ID_CAN_NOT_NULL"),
 
+        BILL_REQUEST_IDEMPOTENT_CONFLICT(28016, "请求幂等ID已使用且请求内容或附件不一致，请核对后重试", "Business.BILL_REQUEST_IDEMPOTENT_CONFLICT"),
+
         // ---------------------------------- RATE -----------------------------------------------,
         APR_NOT_FOUND(28001, "汇率没有找到: {} -> {}", "Business.APR_NOT_FOUND"),
 

@@ -29,7 +29,10 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.time.format.ResolverStyle;
 import java.util.List;
 import java.util.Objects;
 
@@ -40,6 +43,16 @@ import java.util.Objects;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity> {
+
+    public static final String PAGINATION_MODE_KEYSET = "KEYSET";
+    public static final String PAGINATION_MODE_OFFSET = "OFFSET";
+    public static final String ORDER_COLUMN_CONVERTED_AMOUNT = "convertedAmount";
+    public static final String ORDER_COLUMN_TRADE_TIME = "tradeTime";
+
+    private static final DateTimeFormatter SQL_DATETIME_FORMATTER =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter STRICT_CURSOR_DATETIME_FORMATTER =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT);
 
     /**
      * 账本id
@@ -156,6 +169,26 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     private String orderColumn;
 
     /**
+     * 分页模式（M0-S4：可选 KEYSET 或 OFFSET，忽略大小写）
+     */
+    private String paginationMode;
+
+    /**
+     * 时间排序游标（M0-S4：格式 yyyy-MM-dd HH:mm:ss）
+     */
+    private String cursorTradeTime;
+
+    /**
+     * 本币金额排序游标（M0-S4）
+     */
+    private BigDecimal cursorAmount;
+
+    /**
+     * 二级主键游标（M0-S4）
+     */
+    private Long cursorBillId;
+
+    /**
      * 服务端内部标志：仅查询可回导的账单子集（下推至 SQL 层执行，避免先按 LIMIT 10000 截断再内存过滤导致漏导）
      */
     @JsonIgnore
@@ -167,23 +200,155 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
         this.importExportableOnly = true;
     }
 
+    public boolean isExportOrInternalBatchQuery() {
+        return this.hasAuthorizedExportPageSize() || this.importExportableOnly;
+    }
+
+    public boolean isAmountOrder() {
+        return ORDER_COLUMN_CONVERTED_AMOUNT.equals(orderColumn);
+    }
+
+    public boolean isAscendingOrder() {
+        Boolean sortDirection = this.convertSortDirection();
+        return sortDirection != null && sortDirection;
+    }
+
     @Override
     public void addSortCondition(LambdaQueryWrapper<FortuneBillEntity> queryWrapper) {
-        // 排序已在 addQueryCondition 中通过带表前缀的 bill.* 列添加，避免 MySQL 多表 JOIN 下 create_time 歧义（Error 1052）
+        // 排序已在 addQueryCondition 中通过带表前缀的 bill.* 列添加，避免 MySQL 多表 JOIN 下歧义（Error 1052）
     }
 
     @Override
     protected SFunction<FortuneBillEntity, ?> getOrderField() {
-        if ("convertedAmount".equals(orderColumn)) {
-            return FortuneBillEntity::getConvertedAmount;
-        } else if ("tradeTime".equals(orderColumn)) {
-            return FortuneBillEntity::getTradeTime;
+        if (isAmountOrder()) {
+            return FortuneBillEntity::getBookConvertedAmount;
         }
         return FortuneBillEntity::getTradeTime;
     }
 
+    /**
+     * 严格校验分页模式、半游标与跨模式异类游标组合（M0-S4：任何违规一律返回错误码 103）。
+     */
+    public void validateAndNormalizePaginationParams() {
+        String normalizedMode = null;
+        if (paginationMode != null && !paginationMode.isEmpty()) {
+            String trimmedMode = paginationMode.trim();
+            if (PAGINATION_MODE_KEYSET.equalsIgnoreCase(trimmedMode)) {
+                normalizedMode = PAGINATION_MODE_KEYSET;
+            } else if (PAGINATION_MODE_OFFSET.equalsIgnoreCase(trimmedMode)) {
+                normalizedMode = PAGINATION_MODE_OFFSET;
+            } else {
+                throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                        "非法分页模式，仅支持 KEYSET 或 OFFSET");
+            }
+        }
+
+        if (cursorBillId != null && cursorBillId <= 0L) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "游标账单ID必须为正整数");
+        }
+
+        String parsedCursorTime = parseAndNormalizeCursorTradeTime(cursorTradeTime);
+        BigDecimal parsedCursorAmount = normalizeCursorAmountValue(cursorAmount);
+
+        boolean hasTimeCursor = parsedCursorTime != null;
+        boolean hasAmountCursor = parsedCursorAmount != null;
+        boolean hasIdCursor = cursorBillId != null;
+
+        // 1. 仅传了 cursorBillId，缺主排序列游标
+        if (hasIdCursor && !hasTimeCursor && !hasAmountCursor) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "半游标参数非法：传入 cursorBillId 时必须同时传入对应排序列的游标值");
+        }
+        // 2. 传了主排序列游标，缺 cursorBillId
+        if ((hasTimeCursor || hasAmountCursor) && !hasIdCursor) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "半游标参数非法：传入主排序游标时必须同时传入 cursorBillId");
+        }
+        // 3. 同时传了时间游标与金额游标
+        if (hasTimeCursor && hasAmountCursor) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "游标参数冲突：禁止同时传入 cursorTradeTime 与 cursorAmount");
+        }
+        // 4. 时间排序混传 cursorAmount
+        if (!isAmountOrder() && hasAmountCursor) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "跨模式异类游标非法：时间排序模式下禁止传入 cursorAmount");
+        }
+        // 5. 金额排序混传 cursorTradeTime
+        if (isAmountOrder() && hasTimeCursor) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "跨模式异类游标非法：金额排序模式下禁止传入 cursorTradeTime");
+        }
+        // 6. 显式指定 OFFSET 模式却携带任一 cursor* 参数
+        if (PAGINATION_MODE_OFFSET.equals(normalizedMode) && (hasIdCursor || hasTimeCursor || hasAmountCursor)) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "OFFSET 分页模式下禁止携带任何游标参数");
+        }
+    }
+
+    public boolean hasCursor() {
+        return cursorBillId != null
+                && (parseAndNormalizeCursorTradeTime(cursorTradeTime) != null
+                || normalizeCursorAmountValue(cursorAmount) != null);
+    }
+
+    /**
+     * 判定本次查询实际生效分页模式（KEYSET vs OFFSET，含脏账本隔离空值自动安全降级）。
+     */
+    public String resolveEffectivePaginationMode(boolean bookTotalOrderEligible) {
+        validateAndNormalizePaginationParams();
+        if (isExportOrInternalBatchQuery() || bookId == null) {
+            return PAGINATION_MODE_OFFSET;
+        }
+        String trimmedMode = paginationMode == null ? "" : paginationMode.trim();
+        if (PAGINATION_MODE_OFFSET.equalsIgnoreCase(trimmedMode)) {
+            return PAGINATION_MODE_OFFSET;
+        }
+        if (trimmedMode.isEmpty() && !hasCursor() && pageNum != null && pageNum > 1) {
+            return PAGINATION_MODE_OFFSET;
+        }
+        return bookTotalOrderEligible ? PAGINATION_MODE_KEYSET : PAGINATION_MODE_OFFSET;
+    }
+
+    /**
+     * 【工程约束 / 防误报】M0-S4 KEYSET 总数查询与游标切片分离：
+     * 构建不含游标切片谓词、不含 GROUP BY/ORDER BY 的基础筛选条件，专供 COUNT(DISTINCT bill.bill_id) 统计动态 total，
+     * 确保翻至尾行之后的空页时 total 仍返回满足筛选条件的真实总数，绝不归零。
+     */
+    public LambdaQueryWrapper<FortuneBillEntity> buildFilterOnlyWrapper() {
+        validateAndNormalizePaginationParams();
+        return buildBaseFilterQueryWrapper().lambda();
+    }
+
+    /**
+     * 构建含 GROUP BY bill.bill_id 与严格同向双列排序（不含游标切片）的完整查询 Wrapper。
+     */
+    public LambdaQueryWrapper<FortuneBillEntity> buildBaseOrderedWrapper() {
+        validateAndNormalizePaginationParams();
+        QueryWrapper<FortuneBillEntity> queryWrapper = buildBaseFilterQueryWrapper();
+        applyGroupByAndCoDirectionalOrder(queryWrapper);
+        return queryWrapper.lambda();
+    }
+
+    /**
+     * 构建含严格同向二元字典序游标切片谓词的 KEYSET 取数 Wrapper（配合固定 Page(1, pageSize, false) 杜绝双重 OFFSET）。
+     */
+    public LambdaQueryWrapper<FortuneBillEntity> buildKeysetSliceWrapper() {
+        validateAndNormalizePaginationParams();
+        QueryWrapper<FortuneBillEntity> queryWrapper = buildBaseFilterQueryWrapper();
+        if (hasCursor()) {
+            applyKeysetCursorPredicate(queryWrapper);
+        }
+        applyGroupByAndCoDirectionalOrder(queryWrapper);
+        return queryWrapper.lambda();
+    }
+
     @Override
     public LambdaQueryWrapper<FortuneBillEntity> addQueryCondition() {
+        return buildBaseOrderedWrapper();
+    }
+
+    private QueryWrapper<FortuneBillEntity> buildBaseFilterQueryWrapper() {
         String normalizedStart = normalizeStartDateParam(tradeTimeStartTime);
         String exclusiveEnd = parseExclusiveEndDateParam(tradeTimeEndTime);
         List<Integer> resolvedBillTypes = normalizeAndValidateBillTypes(billTypes);
@@ -233,16 +398,80 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
         }
 
         applyOrderPipelineVisibility(queryWrapper);
+        return queryWrapper;
+    }
 
-        // 根据ID进行分组（使用表前缀避免多表 JOIN 时歧义）
+    private void applyGroupByAndCoDirectionalOrder(QueryWrapper<FortuneBillEntity> queryWrapper) {
+        // 根据 ID 进行分组（使用表前缀避免多表 JOIN 时歧义）
         queryWrapper.groupBy("bill.bill_id");
-        // 使用带表前缀的排序列，避免 MySQL 多表 JOIN 时 create_time 报 Error 1052 歧义
-        Boolean sortDirection = this.convertSortDirection();
-        boolean isAsc = sortDirection != null && sortDirection;
-        String orderCol = "convertedAmount".equals(orderColumn) ? "bill.converted_amount" : "bill.trade_time";
-        queryWrapper.orderBy(true, isAsc, orderCol);
-        queryWrapper.orderByDesc("bill.create_time");
-        return queryWrapper.lambda();
+        // M0-S4 严格同向双列排序：(book_converted_amount, bill_id) 或 (trade_time, bill_id) 同为 ASC 或同为 DESC，匹配复合索引消除 filesort
+        boolean isAsc = isAscendingOrder();
+        String primaryOrderCol = isAmountOrder() ? "bill.book_converted_amount" : "bill.trade_time";
+        queryWrapper.orderBy(true, isAsc, primaryOrderCol);
+        queryWrapper.orderBy(true, isAsc, "bill.bill_id");
+    }
+
+    private void applyKeysetCursorPredicate(QueryWrapper<FortuneBillEntity> queryWrapper) {
+        boolean isAsc = isAscendingOrder();
+        if (isAmountOrder()) {
+            BigDecimal normalizedAmt = normalizeCursorAmountValue(cursorAmount);
+            if (isAsc) {
+                queryWrapper.apply(
+                        "(bill.book_converted_amount > {0} OR (bill.book_converted_amount = {1} AND bill.bill_id > {2}))",
+                        normalizedAmt, normalizedAmt, cursorBillId);
+            } else {
+                queryWrapper.apply(
+                        "(bill.book_converted_amount < {0} OR (bill.book_converted_amount = {1} AND bill.bill_id < {2}))",
+                        normalizedAmt, normalizedAmt, cursorBillId);
+            }
+        } else {
+            String normalizedTime = parseAndNormalizeCursorTradeTime(cursorTradeTime);
+            if (isAsc) {
+                queryWrapper.apply(
+                        "(bill.trade_time > {0} OR (bill.trade_time = {1} AND bill.bill_id > {2}))",
+                        normalizedTime, normalizedTime, cursorBillId);
+            } else {
+                queryWrapper.apply(
+                        "(bill.trade_time < {0} OR (bill.trade_time = {1} AND bill.bill_id < {2}))",
+                        normalizedTime, normalizedTime, cursorBillId);
+            }
+        }
+    }
+
+    private String parseAndNormalizeCursorTradeTime(String rawCursorTime) {
+        if (rawCursorTime == null || rawCursorTime.isEmpty()) {
+            return null;
+        }
+        String trimmed = rawCursorTime.trim();
+        if (trimmed.length() != 19) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "cursorTradeTime 格式非法，需为 yyyy-MM-dd HH:mm:ss");
+        }
+        char sep = trimmed.charAt(10);
+        if (sep != ' ' && sep != 'T' && sep != 't') {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "cursorTradeTime 格式非法，需为 yyyy-MM-dd HH:mm:ss");
+        }
+        String candidate = trimmed.substring(0, 10) + ' ' + trimmed.substring(11);
+        try {
+            LocalDateTime parsed = LocalDateTime.parse(candidate, STRICT_CURSOR_DATETIME_FORMATTER);
+            return SQL_DATETIME_FORMATTER.format(parsed);
+        } catch (DateTimeParseException ex) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "cursorTradeTime 格式非法，需为合法日历秒级时间 yyyy-MM-dd HH:mm:ss");
+        }
+    }
+
+    /**
+     * 规范化金额游标 scale >= 0，确保 sqlite-jdbc setBigDecimal -> BigDecimal.toString() 始终输出十进制普通串（无 1E+2 科学计数法），
+     * 配合 SQLite REAL 列亲和性与 MySQL DECIMAL(20,4) 实现双库无损精确比较。
+     */
+    private BigDecimal normalizeCursorAmountValue(BigDecimal rawAmount) {
+        if (rawAmount == null) {
+            return null;
+        }
+        BigDecimal stripped = rawAmount.stripTrailingZeros();
+        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
     }
 
     private List<Integer> normalizeAndValidateBillTypes(List<Integer> rawTypes) {
@@ -273,9 +502,6 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                 FinanceOrderStatusEnum.USING.getValue(),
                 FinanceOrderReconciliationStatusEnum.READY.getValue());
     }
-
-    private static final java.time.format.DateTimeFormatter SQL_DATETIME_FORMATTER =
-            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private String normalizeStartDateParam(String rawStart) {
         if (StringUtils.isBlank(rawStart)) {

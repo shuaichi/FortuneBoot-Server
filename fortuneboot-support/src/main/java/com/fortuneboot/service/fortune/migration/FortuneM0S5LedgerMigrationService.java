@@ -494,7 +494,72 @@ public class FortuneM0S5LedgerMigrationService {
             }
         }
 
+        int[] missingTradeTimeStats = backfillOrQuarantineMissingBillTradeTime(conn);
+        normalizedCount += missingTradeTimeStats[0];
+        quarantinedCount += missingTradeTimeStats[1];
         return new int[]{normalizedCount, quarantinedCount};
+    }
+
+    /**
+     * 【工程约束 / 防误报】M0-S4 历史空 trade_time 安全回填与双空隔离：
+     * 1. 若 create_time 或 update_time 非空，用 COALESCE(create_time, update_time) 回填；
+     * 2. 若回填后仍存在 deleted = 0 AND trade_time IS NULL 的双空记录，严禁伪造当前时间，幂等登记 MISSING_TRADE_TIME 隔离，
+     *    供时间排序键集分页判定自动安全降级至 OFFSET 模式防止漏行。
+     */
+    private int[] backfillOrQuarantineMissingBillTradeTime(Connection conn) throws SQLException {
+        int backfilled = 0;
+        String backfillSql = """
+                UPDATE fortune_bill
+                SET trade_time = COALESCE(create_time, update_time)
+                WHERE trade_time IS NULL
+                  AND (create_time IS NOT NULL OR update_time IS NOT NULL)
+                """;
+        try (PreparedStatement ps = conn.prepareStatement(backfillSql)) {
+            backfilled = ps.executeUpdate();
+        }
+
+        String scanSql = """
+                SELECT b.bill_id, b.book_id, b.deleted, b.trade_time
+                FROM fortune_bill b
+                WHERE b.trade_time IS NULL
+                   OR EXISTS (
+                       SELECT 1 FROM fortune_migration_quarantine q
+                       WHERE q.source_table = 'fortune_bill'
+                         AND q.record_pk = b.bill_id
+                         AND q.column_name = 'trade_time'
+                         AND q.reason_code = 'MISSING_TRADE_TIME'
+                         AND q.resolved = 0
+                   )
+                """;
+        record MissingTimeRow(long billId, Long bookId, int deleted, boolean tradeTimeNull) {
+        }
+        List<MissingTimeRow> candidates = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(scanSql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                long billId = rs.getLong(1);
+                long rawBookId = rs.getLong(2);
+                Long bookId = rs.wasNull() ? null : rawBookId;
+                int deleted = rs.getInt(3);
+                String tradeTime = rs.getString(4);
+                candidates.add(new MissingTimeRow(billId, bookId, deleted, tradeTime == null || tradeTime.isBlank()));
+            }
+        }
+
+        int quarantined = 0;
+        for (MissingTimeRow row : candidates) {
+            if (row.deleted() == 0 && row.tradeTimeNull()) {
+                upsertQuarantine(conn, BookMigrationQuarantineRegistry.SOURCE_TABLE_BILL,
+                        row.billId(), row.bookId(), "trade_time", null,
+                        BookMigrationQuarantineRegistry.REASON_MISSING_TRADE_TIME);
+                quarantined++;
+            } else {
+                resolveQuarantineIfOpen(conn, BookMigrationQuarantineRegistry.SOURCE_TABLE_BILL,
+                        row.billId(), "trade_time",
+                        BookMigrationQuarantineRegistry.REASON_MISSING_TRADE_TIME);
+            }
+        }
+        return new int[]{backfilled, quarantined};
     }
 
     private int[] runMultiCurrencyBackfill(Connection conn) throws SQLException {

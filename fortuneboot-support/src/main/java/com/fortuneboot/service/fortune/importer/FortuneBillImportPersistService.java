@@ -13,11 +13,13 @@ import com.fortuneboot.domain.entity.fortune.FortuneMemberEntity;
 import com.fortuneboot.domain.entity.fortune.FortunePayeeEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneTagEntity;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportResultVo;
+import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.service.fortune.FortuneBalanceSnapshotService;
 import com.fortuneboot.service.fortune.order.FinanceOrderScopeLock;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,11 +50,17 @@ public class FortuneBillImportPersistService {
     private final FortuneBalanceSnapshotService snapshotService;
     private final Clock clock;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     private com.fortuneboot.factory.fortune.factory.FortuneBookFactory fortuneBookFactory;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     private FortuneBillImportContextLoader contextLoader;
+
+    /**
+     * 【工程约束 / 防误报】使用非 final @Autowired(required = false) 字段注入，保持构造签名向后兼容既有单测。
+     */
+    @Autowired(required = false)
+    private FortuneBookRepo fortuneBookRepo;
 
     @Transactional(rollbackFor = Exception.class)
     public FortuneBillImportResultVo persistRows(List<FortuneBillImportRow> rows, FortuneBillImportContext importContext) {
@@ -62,10 +70,26 @@ public class FortuneBillImportPersistService {
             // 事务内首条 SQL 先获取分组排他行锁，防止 MySQL REPEATABLE READ 下产生旧 MVCC ReadView
             scopeLock.lockGroup(importContext.getBookModel().getGroupId());
             refreshAndVerifyLockedContext(rows, importContext);
+            boolean hasDirectOrdinaryRow = false;
             for (FortuneBillImportRow row : rows) {
                 rowPersistor.persist(row, importContext, relations, billIds);
+                FortuneBillAddCommand cmd = row.getCommand();
+                if (cmd != null
+                        && !Objects.equals(cmd.getBillType(), BillTypeEnum.ADVANCE.getValue())
+                        && !Objects.equals(cmd.getBillType(), BillTypeEnum.REIMBURSE.getValue())) {
+                    hasDirectOrdinaryRow = true;
+                }
             }
             relationBatch.save(relations);
+            // 【工程约束 / 防误报】M0-S4：FortuneBillImportRowPersistor 普通流水直接调 billModel.insert()，
+            // 而单据分录（ADVANCE/REIMBURSE）已在 FinanceOrderEntryPersistence.add 内递增过 bill_revision；
+            // 因此当本批包含普通流水落库时，在同一导入事务内对目标账本执行一次 incrementBillRevision，保证单次导入事务严格单调递增 >= 1。
+            if (hasDirectOrdinaryRow && !billIds.isEmpty()
+                    && fortuneBookRepo != null
+                    && importContext != null
+                    && importContext.getBookModel() != null) {
+                fortuneBookRepo.incrementBillRevision(importContext.getBookModel().getBookId());
+            }
             // 【工程陷阱说明 / 防误报】
             // 必须在 relationBatch.save(relations) 完成（尤其是 fortune_bill_extra 手续费/优惠全部入库）之后，
             // 汇总本批次涉及的全部账户与最早交易日统一调用一次快照重算：

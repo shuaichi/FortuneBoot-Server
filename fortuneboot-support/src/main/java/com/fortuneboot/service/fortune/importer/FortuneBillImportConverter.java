@@ -1,5 +1,6 @@
 package com.fortuneboot.service.fortune.importer;
 
+import com.fortuneboot.common.config.FortuneBootConfig;
 import com.fortuneboot.common.enums.fortune.BillExtraAccountSideEnum;
 import com.fortuneboot.common.enums.fortune.BillExtraTypeEnum;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
@@ -16,9 +17,12 @@ import com.fortuneboot.service.fortune.FortuneBillExtraCategoryValidator;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 
 /**
@@ -40,6 +44,12 @@ public class FortuneBillImportConverter {
 
     private final FortuneBillExtraCategoryValidator extraCategoryValidator;
 
+    /**
+     * 【工程约束 / 防误报】采用非 final @Autowired(required = false) 注入，保持单参构造器签名不变以兼容既有单测。
+     */
+    @Autowired(required = false)
+    private FortuneBootConfig fortuneBootConfig;
+
     void convert(FortuneBillImportRow row, FortuneBillImportContext context) {
         FortuneBillImportExcelVo source = row.getSource();
         FortuneBillAddCommand command = new FortuneBillAddCommand();
@@ -53,7 +63,7 @@ public class FortuneBillImportConverter {
         command.setFileList(Collections.emptyList());
 
         validateTitle(row, command.getTitle());
-        validateTradeTime(row, command);
+        fillDefaultTradeTimeIfAbsent(command, context);
 
         Integer billType = parseBillType(source.getBillType(), row);
         command.setBillType(billType);
@@ -113,10 +123,28 @@ public class FortuneBillImportConverter {
         }
     }
 
-    private void validateTradeTime(FortuneBillImportRow row, FortuneBillAddCommand command) {
-        if (Objects.isNull(command.getTradeTime())) {
-            row.addError("第" + row.getRowNum() + "行：交易时间不能为空");
+    /**
+     * M0-S4：Excel 导入行未填交易时间时不再报错阻断，统一按服务端标准时区当前整秒补齐默认 tradeTime。
+     */
+    private void fillDefaultTradeTimeIfAbsent(FortuneBillAddCommand command, FortuneBillImportContext context) {
+        if (Objects.nonNull(command.getTradeTime())) {
+            return;
         }
+        if (context != null) {
+            if (context.getBatchDefaultTradeTime() == null) {
+                context.setBatchDefaultTradeTime(resolveCurrentServerSecond());
+            }
+            command.setTradeTime(context.getBatchDefaultTradeTime());
+        } else {
+            command.setTradeTime(resolveCurrentServerSecond());
+        }
+    }
+
+    private LocalDateTime resolveCurrentServerSecond() {
+        String zone = fortuneBootConfig != null
+                ? fortuneBootConfig.resolveEffectiveTimezone()
+                : FortuneBootConfig.DEFAULT_SERVER_TIMEZONE;
+        return LocalDateTime.now(ZoneId.of(zone)).withNano(0);
     }
 
     private Integer parseBillType(String value, FortuneBillImportRow row) {

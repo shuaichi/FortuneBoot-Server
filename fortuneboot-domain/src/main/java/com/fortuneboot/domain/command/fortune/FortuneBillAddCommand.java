@@ -142,8 +142,9 @@ public class FortuneBillAddCommand {
     private String orderComponent;
 
     /**
-     * 请求幂等ID；旧接口为空时由服务端生成一次UUID，不承诺跨请求去重。
+     * 请求幂等ID；普通流水为空时直通兼容旧端，非空时启用 M0-S7 双部摘要幂等保护（上限 64 字符）。
      */
+    @Size(max = 64, message = "请求幂等ID长度不能超过64个字符")
     private String requestId;
 
     /**

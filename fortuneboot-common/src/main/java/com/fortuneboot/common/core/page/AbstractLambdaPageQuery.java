@@ -13,7 +13,6 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.util.Date;
-import java.util.List;
 
 /**
  * @Author work.chi.zhang@gmail.com
@@ -21,7 +20,7 @@ import java.util.List;
  **/
 @Data
 @EqualsAndHashCode(callSuper = true)
-public abstract class AbstractLambdaPageQuery <T> extends AbstractLambdaQuery<T> {
+public abstract class AbstractLambdaPageQuery<T> extends AbstractLambdaQuery<T> {
 
     /**
      * 最大分页页数（【工程陷阱说明 / 防误报】：好记账单列表支持跨多年深翻页，设为 10000 既满足数百万级账单翻页，
@@ -73,6 +72,19 @@ public abstract class AbstractLambdaPageQuery <T> extends AbstractLambdaQuery<T>
         int clamped = Math.max(1, Math.min(exportPageSize, MAX_EXPORT_PAGE_SIZE));
         this.authorizedExportPageSize = clamped;
         this.pageSize = clamped;
+    }
+
+    public boolean hasAuthorizedExportPageSize() {
+        return this.authorizedExportPageSize != null;
+    }
+
+    public int resolveEffectivePageSize() {
+        int effectiveMaxPageSize = authorizedExportPageSize != null ? authorizedExportPageSize : MAX_PAGE_SIZE;
+        int resolved = ObjectUtil.defaultIfNull(pageSize, DEFAULT_PAGE_SIZE);
+        if (resolved < 1) {
+            return DEFAULT_PAGE_SIZE;
+        }
+        return Math.min(resolved, effectiveMaxPageSize);
     }
 
     /**

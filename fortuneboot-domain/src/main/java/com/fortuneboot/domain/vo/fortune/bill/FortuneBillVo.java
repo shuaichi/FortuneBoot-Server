@@ -5,7 +5,6 @@ import cn.hutool.core.util.ObjectUtil;
 import com.fortuneboot.common.annotation.ExcelColumn;
 import com.fortuneboot.common.enums.fortune.BillTypeEnum;
 import com.fortuneboot.domain.bo.fortune.FortuneBillBo;
-import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
 import com.fortuneboot.domain.vo.fortune.FortuneMemberVo;
 import com.fortuneboot.domain.vo.fortune.FortuneTagVo;
 import lombok.Data;
@@ -112,6 +111,11 @@ public class FortuneBillVo {
      */
     @ExcelColumn(name = "金额")
     private BigDecimal convertedAmount;
+
+    /**
+     * 账本本位币折算金额（M0-S4）
+     */
+    private BigDecimal bookConvertedAmount;
 
     /**
      * 交易对象

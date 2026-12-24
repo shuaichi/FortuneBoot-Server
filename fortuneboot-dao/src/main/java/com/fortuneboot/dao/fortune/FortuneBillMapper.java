@@ -33,6 +33,48 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
      */
     FortuneBillEntity selectByIdForUpdate(@Param("billId") Long billId);
 
+    /**
+     * 绕过 @TableLogic 逻辑删除过滤读取原账单三态生命周期（M0-S7：ACTIVE / RECYCLED / DELETED）
+     */
+    @Select("SELECT bill_id, recycle_bin, deleted FROM fortune_bill WHERE bill_id = #{billId}")
+    FortuneBillEntity selectLifecycleByIdIncludeDeleted(@Param("billId") Long billId);
+
+    /**
+     * 快速探测账本是否存在未填充本币金额的有效流水（M0-S4：利用 idx_fortune_bill_book_amount_id 复合索引判断金额排序全序资格）
+     */
+    @Select("""
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM fortune_bill
+                WHERE book_id = #{bookId} AND deleted = 0 AND book_converted_amount IS NULL
+            ) THEN 1 ELSE 0 END
+            """)
+    int existsNullBookConvertedAmount(@Param("bookId") Long bookId);
+
+    /**
+     * 快速探测账本是否存在未填充 trade_time 的有效流水（M0-S4：利用 idx_fortune_bill_book_time_id 复合索引判断时间排序全序资格）
+     */
+    @Select("""
+            SELECT CASE WHEN EXISTS (
+                SELECT 1 FROM fortune_bill
+                WHERE book_id = #{bookId} AND deleted = 0 AND trade_time IS NULL
+            ) THEN 1 ELSE 0 END
+            """)
+    int existsNullTradeTime(@Param("bookId") Long bookId);
+
+    /**
+     * 【工程约束 / 防误报】M0-S4 KEYSET 总数查询与游标切片分离：
+     * 基于不含游标切片谓词的基础筛选 Wrapper 统计满足筛选条件的去重流水总数，避免翻至尾页空切片时 total 归零。
+     */
+    @Select("""
+            SELECT COUNT(DISTINCT bill.bill_id)
+            FROM fortune_bill AS bill
+            LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id AND fcr.deleted = 0
+            LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id AND ftr.deleted = 0
+            LEFT JOIN fortune_member_relation AS fmr ON bill.bill_id = fmr.bill_id AND fmr.deleted = 0
+            ${ew.customSqlSegment}
+            """)
+    Long countDistinctBills(@Param(Constants.WRAPPER) Wrapper<FortuneBillEntity> wrapper);
+
     @Select("select count(*) from fortune_bill where order_id = #{orderId}")
     int countByOrderIdIncludeDeleted(@Param("orderId") Long orderId);
 

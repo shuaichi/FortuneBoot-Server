@@ -126,6 +126,12 @@ create index idx_fortune_bill_book_amount
 create index idx_fortune_bill_book_time
     on fortune_bill (book_id, trade_time);
 
+create index idx_fortune_bill_book_time_id
+    on fortune_bill (book_id, trade_time, bill_id);
+
+create index idx_fortune_bill_book_amount_id
+    on fortune_bill (book_id, book_converted_amount, bill_id);
+
 create index idx_fortune_bill_book_type_account_time
     on fortune_bill (book_id, bill_type, account_id, trade_time);
 
@@ -157,7 +163,8 @@ create table if not exists fortune_book
     updater_id                      bigint                      null comment '更新者ID',
     update_time                     datetime                    null comment '更新时间',
     create_time                     datetime                    null comment '创建时间',
-    deleted                         tinyint(1)    default 0     not null comment '逻辑删除'
+    deleted                         tinyint(1)    default 0     not null comment '逻辑删除',
+    bill_revision                   bigint        default 0     not null comment '账本流水单调修订水位号'
     )
     comment '账本表';
 
@@ -1034,3 +1041,19 @@ CREATE TABLE IF NOT EXISTS `fortune_migration_quarantine`
     UNIQUE KEY `uk_fortune_migration_quarantine_target` (`source_table`, `record_pk`, `column_name`, `reason_code`),
     KEY `idx_fortune_migration_quarantine_book_open` (`book_id`, `resolved`, `reason_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='M0-S5 升级迁移数据隔离表';
+
+CREATE TABLE IF NOT EXISTS `fortune_bill_request`
+(
+    `id`             BIGINT      NOT NULL AUTO_INCREMENT COMMENT '幂等收据主键',
+    `book_id`        BIGINT      NOT NULL COMMENT '账本ID',
+    `user_id`        BIGINT      NOT NULL COMMENT '操作用户ID',
+    `request_id`     VARCHAR(64) NOT NULL COMMENT '客户端请求幂等ID',
+    `action_type`    VARCHAR(16) NOT NULL COMMENT '动作类型（ADD / MODIFY）',
+    `payload_sha256` CHAR(64)    NOT NULL COMMENT 'data JSON 与有序附件复合 SHA-256 摘要',
+    `bill_id`        BIGINT      NOT NULL COMMENT '关联账单流水ID',
+    `created_at`     DATETIME    NOT NULL COMMENT '创建时间',
+    `expires_at`     DATETIME    NOT NULL COMMENT '过期时间（+90 天）',
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_fortune_bill_request_key` (`book_id`, `user_id`, `request_id`),
+    KEY `idx_fortune_bill_request_expires` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='M0-S7 普通流水请求幂等收据表';

@@ -14,12 +14,14 @@ import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderAuditEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneFinanceOrderEntity;
 import com.fortuneboot.domain.rule.fortune.order.FinanceOrderFieldRule;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
+import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.fortune.FortuneFinanceOrderAuditRepo;
 import com.fortuneboot.repository.fortune.FortuneFinanceOrderRepo;
 import com.fortuneboot.service.fortune.order.FinanceOrderAccessGuard;
 import com.fortuneboot.service.fortune.order.FinanceOrderAuditJsonSerializer;
 import com.fortuneboot.service.fortune.order.FinanceOrderScopeLock;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -44,6 +46,9 @@ public class FinanceOrderSafeBackfillService {
     private final FinanceOrderAccessGuard accessGuard;
     private final FinanceOrderScopeLock scopeLock;
     private final FinanceOrderAuditJsonSerializer auditJsonSerializer;
+
+    @Autowired(required = false)
+    private FortuneBookRepo fortuneBookRepo;
 
     public Long resolveGroupIdBeforeTransaction(FinanceOrderReconciliationOrderScan orderScan) {
         FortuneFinanceOrderEntity before = orderScan.getOrder();
@@ -82,6 +87,7 @@ public class FinanceOrderSafeBackfillService {
             order.setCounterpartyName(FinanceOrderFieldRule.DEFAULT_COUNTERPARTY_NAME);
         }
         FinanceOrderLedgerSnapshot snapshot = liveScan.getSnapshot();
+        boolean upgradedAnyLegacyBill = false;
         if (snapshot != null) {
             order.setOutAmount(snapshot.outAmount());
             order.setInAmount(snapshot.inAmount());
@@ -89,14 +95,18 @@ public class FinanceOrderSafeBackfillService {
             for (FortuneBillEntity bill : liveScan.getBills()) {
                 if (FinanceOrderLedgerVersionEnum.isLegacyValue(bill.getOrderLedgerVersion())
                         && BillTypeEnum.isClaimValue(bill.getBillType())) {
-                    billRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
+                    boolean updated = billRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
                             .eq(FortuneBillEntity::getBillId, bill.getBillId())
                             .eq(FortuneBillEntity::getOrderId, order.getOrderId())
                             .eq(FortuneBillEntity::getOrderLedgerVersion, FinanceOrderLedgerVersionEnum.LEGACY.getValue())
                             .set(FortuneBillEntity::getOrderComponent, FinanceOrderComponentEnum.PRINCIPAL.getValue())
                             .set(FortuneBillEntity::getOrderLedgerVersion, FinanceOrderLedgerVersionEnum.CURRENT.getValue()));
+                    upgradedAnyLegacyBill = upgradedAnyLegacyBill || updated;
                 }
             }
+        }
+        if (upgradedAnyLegacyBill && fortuneBookRepo != null && order.getBookId() != null) {
+            fortuneBookRepo.incrementBillRevision(order.getBookId());
         }
         order.setReconciliationStatus(FinanceOrderReconciliationStatusEnum.READY.getValue());
         order.setReconciliationNote(null);

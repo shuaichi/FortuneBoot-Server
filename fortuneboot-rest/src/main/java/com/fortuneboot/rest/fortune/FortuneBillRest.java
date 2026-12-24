@@ -60,7 +60,7 @@ public class FortuneBillRest {
     public ResponseDTO<PageDTO<FortuneBillVo>> getPage(@Valid FortuneBillQuery query) {
         PageDTO<FortuneBillBo> page = fortuneBillService.getPage(query);
         List<FortuneBillVo> records = page.getRows().stream().map(FortuneBillVo::new).toList();
-        return ResponseDTO.ok(new PageDTO<>(records, page.getTotal()));
+        return ResponseDTO.ok(page.mapRows(records));
     }
 
     @Operation(summary = "新增账单")

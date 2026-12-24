@@ -27,4 +27,14 @@ public interface FortuneBookRepo extends IService<FortuneBookEntity> {
      * @return
      */
     List<FortuneBookEntity> getEnableBookList(Long groupId);
+
+    /**
+     * 同事务原子自增账本流水单调修订水位号（M0-S4）
+     */
+    int incrementBillRevision(Long bookId);
+
+    /**
+     * 读取账本当前流水单调修订水位号（M0-S4）
+     */
+    long getBillRevision(Long bookId);
 }

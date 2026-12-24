@@ -49,8 +49,25 @@ public class FortuneBookRepoImpl extends ServiceImpl<FortuneBookMapper, FortuneB
     public List<FortuneBookEntity> getEnableBookList(Long groupId) {
         LambdaQueryWrapper<FortuneBookEntity> lambdaQueryWrapper = WrapperUtil.getLambdaQueryWrapper(FortuneBookEntity.class);
         lambdaQueryWrapper.eq(FortuneBookEntity::getGroupId, groupId)
-                .eq(FortuneBookEntity::getEnable,Boolean.TRUE)
-                .eq(FortuneBookEntity::getRecycleBin,Boolean.FALSE);
+                .eq(FortuneBookEntity::getEnable, Boolean.TRUE)
+                .eq(FortuneBookEntity::getRecycleBin, Boolean.FALSE);
         return this.list(lambdaQueryWrapper);
+    }
+
+    @Override
+    public int incrementBillRevision(Long bookId) {
+        if (bookId == null) {
+            return 0;
+        }
+        return this.baseMapper.incrementBillRevision(bookId);
+    }
+
+    @Override
+    public long getBillRevision(Long bookId) {
+        if (bookId == null) {
+            return 0L;
+        }
+        Long revision = this.baseMapper.selectBillRevision(bookId);
+        return revision != null ? revision : 0L;
     }
 }

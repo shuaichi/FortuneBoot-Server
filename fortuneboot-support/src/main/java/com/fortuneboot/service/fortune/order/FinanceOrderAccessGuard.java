@@ -133,9 +133,10 @@ public class FinanceOrderAccessGuard {
                 || !Objects.equals(command.getOrderId(), order.getOrderId())) {
             throw new ApiException(ErrorCode.Business.ORDER_BOOK_NOT_MATCH);
         }
-        if (!FinanceOrderFieldRule.isValidTitle(command.getTitle())
-                || command.getTradeTime() == null || command.getConfirm() == null) {
-            throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "标题、交易时间和确认状态必填");
+        // 【工程约束 / 防误报】M0-S4：允许单据分录请求省略 tradeTime，由下游 FinanceOrderBillFactory 区分
+        // ADD（补服务端标准时区当前整秒）与 MODIFY（100% 保留数据库历史原值），避免阻塞空 tradeTime 入参。
+        if (!FinanceOrderFieldRule.isValidTitle(command.getTitle()) || command.getConfirm() == null) {
+            throw new ApiException(ErrorCode.Business.ORDER_REFERENCE_INVALID, "标题和确认状态必填");
         }
         FinanceOrderComponentEnum component = FinanceOrderComponentEnum.getByValue(command.getOrderComponent());
         if (component == null) {

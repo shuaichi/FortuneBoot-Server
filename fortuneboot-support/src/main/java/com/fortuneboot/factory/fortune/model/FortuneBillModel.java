@@ -12,6 +12,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.collections4.CollectionUtils;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 
@@ -49,15 +50,22 @@ public class FortuneBillModel extends FortuneBillEntity {
         }
     }
 
-    public void loadModifyCommand(FortuneBillModifyCommand modifyCommand){
+    public void loadModifyCommand(FortuneBillModifyCommand modifyCommand) {
         if (Objects.isNull(modifyCommand)) {
             return;
         }
+        LocalDateTime originalTradeTime = this.getTradeTime();
         this.loadAddCommand(modifyCommand);
+        // 【工程约束 / 防误报】M0-S4 编辑流水空 tradeTime 严格保原值：
+        // BeanUtil.copyProperties 会在 modifyCommand.getTradeTime() == null 时将既有 this.tradeTime 覆写为 null，
+        // 编辑路径严禁置空或篡改为当前时间，必须 100% 恢复数据库原账单已有的历史 tradeTime。
+        if (Objects.isNull(modifyCommand.getTradeTime())) {
+            this.setTradeTime(originalTradeTime);
+        }
     }
 
     public void checkBookId(Long bookId) {
-        if (!Objects.equals(bookId,this.getBookId())){
+        if (!Objects.equals(bookId, this.getBookId())) {
             throw new ApiException(ErrorCode.Business.BILL_NOT_MATCH_BOOK);
         }
     }
@@ -107,7 +115,7 @@ public class FortuneBillModel extends FortuneBillEntity {
     }
 
     public void checkBillTypeConfirmAndInclude() {
-        if (Objects.equals(this.getBillType(), BillTypeEnum.ADJUST.getValue())){
+        if (Objects.equals(this.getBillType(), BillTypeEnum.ADJUST.getValue())) {
             throw new ApiException(ErrorCode.Business.BILL_TYPE_CAN_NOT_ADJUST);
         }
     }

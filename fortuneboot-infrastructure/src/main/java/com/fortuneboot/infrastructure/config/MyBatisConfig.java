@@ -55,13 +55,17 @@ public class MyBatisConfig {
     }
 
     /**
-     * 通过 ConfigurationCustomizer 设置 MyBatis databaseId，
+     * 通过 ConfigurationCustomizer 设置 MyBatis databaseId、全局默认语句超时（30s），
      * 并在 SQLite 模式下注册自定义日期处理器
      */
     @Bean
     public ConfigurationCustomizer databaseIdCustomizer(
             @Value("${db.type:sqlite}") String dbType) {
         return configuration -> {
+            // M0-S7 多层超时护栏第 1 层：全局默认 JDBC Statement 超时 30 秒，防止慢查询或锁等待无限挂起连接池
+            if (configuration.getDefaultStatementTimeout() == null) {
+                configuration.setDefaultStatementTimeout(30);
+            }
             String normalizedDbType = DbType.MYSQL.getDb().equalsIgnoreCase(dbType)
                     ? DbType.MYSQL.getDb() : DbType.SQLITE.getDb();
             log.info(">>> ConfigurationCustomizer 设置 MyBatis databaseId: {}", normalizedDbType);

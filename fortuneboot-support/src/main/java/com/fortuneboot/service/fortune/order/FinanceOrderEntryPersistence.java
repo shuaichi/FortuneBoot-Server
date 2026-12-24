@@ -15,12 +15,14 @@ import com.fortuneboot.domain.entity.fortune.FortuneMemberRelationEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneTagRelationEntity;
 import com.fortuneboot.repository.fortune.FortuneBillExtraRepo;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
+import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneFileRepo;
 import com.fortuneboot.repository.fortune.FortuneMemberRelationRepo;
 import com.fortuneboot.repository.fortune.FortuneTagRelationRepo;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -51,14 +53,21 @@ public class FinanceOrderEntryPersistence {
     private final FortuneFileRepo fileRepo;
     private final FortuneBillExtraRepo billExtraRepo;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     private com.fortuneboot.service.fortune.FortuneFileService fortuneFileService;
+
+    /**
+     * 【工程约束 / 防误报】使用可选字段注入保持 @RequiredArgsConstructor 构造签名不变，兼容既有单测。
+     */
+    @Autowired(required = false)
+    private FortuneBookRepo fortuneBookRepo;
 
     @Transactional(rollbackFor = Exception.class)
     public FortuneBillEntity add(FinanceOrderEntryCommand command, List<MultipartFile> files) {
         FortuneBillEntity bill = billFactory.buildAddBill(command);
         fortuneBillRepo.save(bill);
         replaceRelations(bill, command, files);
+        incrementBillRevisionIfPresent(bill.getBookId());
         return bill;
     }
 
@@ -80,10 +89,18 @@ public class FinanceOrderEntryPersistence {
         fileRepo.phyRemoveByBillId(bill.getBillId());
         billExtraRepo.phyRemoveByBillId(bill.getBillId());
         replaceRelations(bill, command, files);
+        incrementBillRevisionIfPresent(bill.getBookId());
     }
 
     public void updateState(FortuneBillEntity bill) {
         fortuneBillRepo.updateById(bill);
+        incrementBillRevisionIfPresent(bill.getBookId());
+    }
+
+    private void incrementBillRevisionIfPresent(Long bookId) {
+        if (fortuneBookRepo != null && bookId != null) {
+            fortuneBookRepo.incrementBillRevision(bookId);
+        }
     }
 
     private void replaceRelations(FortuneBillEntity bill, FinanceOrderEntryCommand command,

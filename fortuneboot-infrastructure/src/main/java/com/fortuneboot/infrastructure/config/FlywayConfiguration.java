@@ -30,8 +30,8 @@ import java.util.Map;
  * Flyway 数据库迁移配置
  * <p>
  * 根据 db.type 自动选择对应的迁移脚本目录：
- * - mysql: db/migration/mysql (V1.0.0 基线 + V1.1.0~V1.8.2.1 增量链)
- * - sqlite: db/migration/sqlite (V1.5.0 基线 + V1.5.1~V1.8.2.1 增量链)
+ * - mysql: db/migration/mysql (V1.0.0 基线 + V1.1.0~V1.8.2.2 增量链)
+ * - sqlite: db/migration/sqlite (V1.5.0 基线 + V1.5.1~V1.8.2.2 增量链)
  * <p>
  * 对于已有的无 flyway_schema_history 存量数据库，
  * 通过累积式表/列结构特征检测当前版本并设置 baseline，防止漏执行中间版本迁移导致缺列。
@@ -60,7 +60,8 @@ public class FlywayConfiguration {
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.8.1__bill_book_converted_amount.sql",
                     "V1.8.2__grant_common_role_order_and_member_menus.sql",
-                    "V1.8.2.1__m0_s5_migration_quarantine.sql"
+                    "V1.8.2.1__m0_s5_migration_quarantine.sql",
+                    "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -79,7 +80,8 @@ public class FlywayConfiguration {
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.8.1__fix_bigint_and_bill_book_converted_amount.sql",
                     "V1.8.2__grant_common_role_order_and_member_menus.sql",
-                    "V1.8.2.1__m0_s5_migration_quarantine.sql"
+                    "V1.8.2.1__m0_s5_migration_quarantine.sql",
+                    "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql"
             }
     );
 
@@ -254,9 +256,19 @@ public class FlywayConfiguration {
             boolean v173 = v172 && hasV173Markers(metaData, catalog);
             boolean v180 = v173 && hasV180Markers(metaData, catalog);
             boolean v181 = v180 && hasV181Markers(metaData, catalog);
+            boolean v1821 = v181 && hasV1821Markers(metaData, catalog);
+            boolean v1822 = v1821 && hasV1822Markers(metaData, catalog);
 
             // SQLite 已有数据库：按累积特征从高版本往低版本检测
             if (DbType.SQLITE.getDb().equals(dbType)) {
+                if (v1822) {
+                    log.info(">>> SQLite 检测到 V1.8.2.2 累积完整结构特征，当前版本 >= V1.8.2.2");
+                    return "1.8.2.2";
+                }
+                if (v1821) {
+                    log.info(">>> SQLite 检测到 V1.8.2.1 累积完整结构特征，当前版本 >= V1.8.2.1");
+                    return "1.8.2.1";
+                }
                 if (v181) {
                     log.info(">>> SQLite 检测到 V1.8.1 累积完整结构特征，当前版本 >= V1.8.1");
                     return "1.8.1";
@@ -301,7 +313,17 @@ public class FlywayConfiguration {
             boolean mysqlV173 = mysqlV172 && v173;
             boolean mysqlV180 = mysqlV173 && v180;
             boolean mysqlV181 = mysqlV180 && v181;
+            boolean mysqlV1821 = mysqlV181 && v1821;
+            boolean mysqlV1822 = mysqlV1821 && v1822;
 
+            if (mysqlV1822) {
+                log.info(">>> MySQL 检测到 V1.8.2.2 累积完整结构特征，当前版本 >= V1.8.2.2");
+                return "1.8.2.2";
+            }
+            if (mysqlV1821) {
+                log.info(">>> MySQL 检测到 V1.8.2.1 累积完整结构特征，当前版本 >= V1.8.2.1");
+                return "1.8.2.1";
+            }
             if (mysqlV181) {
                 log.info(">>> MySQL 检测到 V1.8.1 累积完整结构特征，当前版本 >= V1.8.1");
                 return "1.8.1";
@@ -391,6 +413,15 @@ public class FlywayConfiguration {
     private boolean hasV181Markers(DatabaseMetaData metaData, String catalog) {
         return hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
                 && hasColumn(metaData, catalog, "fortune_file", "goods_keeper_id");
+    }
+
+    private boolean hasV1821Markers(DatabaseMetaData metaData, String catalog) {
+        return hasTable(metaData, catalog, "fortune_migration_quarantine");
+    }
+
+    private boolean hasV1822Markers(DatabaseMetaData metaData, String catalog) {
+        return hasTable(metaData, catalog, "fortune_bill_request")
+                && hasColumn(metaData, catalog, "fortune_book", "bill_revision");
     }
 
     /**
