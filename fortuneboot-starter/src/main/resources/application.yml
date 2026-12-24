@@ -1,7 +1,7 @@
 # 开发环境配置
 server:
-  # 服务器的HTTP端口，默认为8080
-  port: 8080
+  # 服务器的HTTP/HTTPS端口：本地开发默认8080，容器自签TLS环境通过 SERVER_PORT 自动绑定 8443
+  port: ${SERVER_PORT:8080}
   servlet:
     # 应用的访问路径
     context-path: /
@@ -58,5 +58,6 @@ springdoc:
       packages-to-scan: com.fortuneboot.rest.system
     - group: '好记核心API'
       packages-to-scan: com.fortuneboot.rest.fortune
+
 
 

@@ -51,5 +51,9 @@ fortuneboot-starter/src/main/resources/static/
 !*/build/*.xml
 
 *.md
+# M0 封版不可变权威清单必须入库受控（由 FortuneM0P4ServerTlsAndFreezeGateTest 强校验）
+!docs/
+!docs/freeze/
+!docs/freeze/*.md
 
 *.class
