@@ -75,7 +75,9 @@ class FortuneCategoryTagTreeCascadeSqliteTest extends AbstractSqliteIntegrationT
         gCmd.setEnable(Boolean.TRUE);
         fortuneGroupService.add(gCmd, 1L);
 
-        bookId = fortuneGroupService.getFortuneGroupPage(new FortuneGroupQuery()).getRows().stream()
+        FortuneGroupQuery groupQuery = new FortuneGroupQuery();
+        groupQuery.setPageSize(500);
+        bookId = fortuneGroupService.getFortuneGroupPage(groupQuery).getRows().stream()
                 .filter(g -> g.getGroupName().equals(gCmd.getGroupName()))
                 .findFirst().orElseThrow().getDefaultBookId();
     }

@@ -16,6 +16,7 @@ import com.fortuneboot.repository.system.SysUserRepo;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -49,6 +50,16 @@ public class CacheService {
     private final long[] userInvalidationEpochs = new long[USER_LOCK_STRIPES];
     private final int[] userInFlightRevocations = new int[USER_LOCK_STRIPES];
 
+    /**
+     * 【工程约束 / 防误报】使用可选字段注入保持 @RequiredArgsConstructor 仅含 SysLoginTokenRepo 单参构造器（兼容既有手写 new CacheService(repo) 单测），
+     * 同时在 Spring 容器运行期优先走直接注入引用而非静态 SpringUtil.getBean，避免多测试上下文切换覆盖静态 ApplicationContext 时回源失联。
+     */
+    @Autowired(required = false)
+    private SysUserRepo sysUserRepo;
+
+    @Autowired(required = false)
+    private SysRoleRepo sysRoleRepo;
+
     public InMemoryCacheTemplate<String> captchaCache;
     public InMemoryCacheTemplate<SystemLoginUser> loginUserCache;
     public InMemoryCacheTemplate<SysUserEntity> userCache;
@@ -64,7 +75,9 @@ public class CacheService {
             @Override
             public SystemLoginUser getObjectFromDb(Object id) {
                 try {
-                    SysLoginTokenRepo tokenRepo = SpringUtil.getBean(SysLoginTokenRepo.class);
+                    SysLoginTokenRepo tokenRepo = loginTokenRepo != null
+                            ? loginTokenRepo
+                            : SpringUtil.getBean(SysLoginTokenRepo.class);
                     SysLoginTokenEntity tokenEntity = tokenRepo.getByTokenKey(id.toString());
                     if (tokenEntity == null) {
                         return null;
@@ -87,7 +100,9 @@ public class CacheService {
         userCache = new InMemoryCacheTemplate<SysUserEntity>("user_entity:", 60, TimeUnit.MINUTES) {
             @Override
             public SysUserEntity getObjectFromDb(Object id) {
-                SysUserRepo userRepository = SpringUtil.getBean(SysUserRepo.class);
+                SysUserRepo userRepository = sysUserRepo != null
+                        ? sysUserRepo
+                        : SpringUtil.getBean(SysUserRepo.class);
                 return userRepository.getById((Serializable) id);
             }
         };
@@ -96,7 +111,9 @@ public class CacheService {
         roleCache = new InMemoryCacheTemplate<SysRoleEntity>("role_entity:", 60, TimeUnit.MINUTES) {
             @Override
             public SysRoleEntity getObjectFromDb(Object id) {
-                SysRoleRepo roleRepository = SpringUtil.getBean(SysRoleRepo.class);
+                SysRoleRepo roleRepository = sysRoleRepo != null
+                        ? sysRoleRepo
+                        : SpringUtil.getBean(SysRoleRepo.class);
                 return roleRepository.getById((Serializable) id);
             }
         };

@@ -273,7 +273,9 @@ class FortuneRound3FullBugfixAndCompatRegressionTest extends AbstractSqliteInteg
                 .findFirst().orElseThrow();
         assertThat(fromEnableList.getRoleType()).isEqualTo(String.valueOf(RoleTypeEnum.OWNER.getValue()));
 
-        FortuneGroupVo fromPage = fortuneGroupService.getFortuneGroupPage(new FortuneGroupQuery()).getRows().stream()
+        FortuneGroupQuery groupPageQuery = new FortuneGroupQuery();
+        groupPageQuery.setPageSize(500);
+        FortuneGroupVo fromPage = fortuneGroupService.getFortuneGroupPage(groupPageQuery).getRows().stream()
                 .filter(g -> g.getGroupId().equals(fromEnableList.getGroupId()))
                 .findFirst().orElseThrow();
         assertThat(fromPage.getRoleType()).isEqualTo("1");

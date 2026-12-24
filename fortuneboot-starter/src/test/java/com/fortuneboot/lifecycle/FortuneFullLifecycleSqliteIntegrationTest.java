@@ -124,6 +124,8 @@ import com.fortuneboot.service.login.command.LoginCommand;
 import com.fortuneboot.service.login.dto.CaptchaDTO;
 import com.fortuneboot.service.system.UserApplicationService;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -218,6 +220,20 @@ class FortuneFullLifecycleSqliteIntegrationTest extends AbstractSqliteIntegratio
     private FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    private List<CurrencyTemplateBo> originalCurrencyTemplates;
+
+    @BeforeEach
+    void captureOriginalCurrencyTemplates() {
+        originalCurrencyTemplates = applicationScopeBo.getCurrencyTemplateBoList();
+    }
+
+    @AfterEach
+    void restoreOriginalCurrencyTemplates() {
+        if (originalCurrencyTemplates != null) {
+            applicationScopeBo.setCurrencyTemplateBoList(originalCurrencyTemplates);
+        }
+    }
 
     @Test
     @DisplayName("完整账号闭环：注册->登录->全要素创建->空查询与统计->全开关与修改->单据/归物附件/周期记账->删除对账->自助注销零残留")

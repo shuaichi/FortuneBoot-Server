@@ -5,7 +5,7 @@
 ## 一、主干快进与 Git 祖先链证明
 
 - **封版分支**：`feat/v1.8.2-m0-freeze`
-- **正式封版附注标签**：`v1.8.2-freeze`（唯一指向 M0-P4A 收官提交）
+- **正式封版附注标签**：`v1.8.2-freeze`（唯一指向 M0 服务端封版与全量 CI 测试隔离加固收官提交）
 - **历史取证锚点**：`839f0b2a11a8d509fa1516c2acd023b9e7d15312`
 - **对齐主干安全加固基线**：`952d1dde2acebeeed309bb2a87d61bcbc5a88c63`
   - 祖先链核验：`git merge-base --is-ancestor 839f0b2a11a8d509fa1516c2acd023b9e7d15312 952d1dde2acebeeed309bb2a87d61bcbc5a88c63` 为真（返回码 `0`）。
@@ -13,7 +13,8 @@
   1. **`M0-P1`**：`6494e9fefbfe812610aa458bb2438892990adf5f` — 闭合 `G-M0-02`（`M0-S1` 版本统一 `1.8.2`、`M0-S2` 匿名 `/getConfig` 口令 RSA 能力位与 `serverTimezone`、`M0-S3` `[RSA-KEY-AUDIT]` 启动期 X.509 公钥指纹审计、`M0-S6` `FortuneBillQuery.billIds` 500 上限与 `FortuneAccountAdjustCommand.title` 50 上限）。
   2. **`M0-P2`**：`2526be4d6e5c7ae9237b88612f4f6ebb4e9cd292` — 完成 `M0-S5`（Flyway `V1.8.2.1` `fortune_migration_quarantine` 隔离表、双库备份与 SQLite `VACUUM INTO` + `PRAGMA` 校验器、全仓 59 处跨币种统计 `EXISTS` 防静默降级守卫、策略对齐多币种回填与 `T1~T8` 时间归一化）。
   3. **`M0-P3`**：`e85594c66a135b48d641d4d050875dd148ef0ed9` — 闭合 `G-M0-03`（Flyway `V1.8.2.2`、`M0-S4` 写侧 `tradeTime` 区分策略、十类写路径 `fortune_book.bill_revision` 同事务原子 `+1`、单一快照四象限双排序键集分页、`M0-S7` 双部 SHA-256 幂等收据、`28016` 冲突码、三态响应头 `ACTIVE | RECYCLED | DELETED` 与两步式 `LIMIT 1000` 90 天 TTL 清理）。
-  4. **`M0-P4A`**：由附注标签 **`v1.8.2-freeze`** 唯一指向 — 闭合服务端 `G-M0-01` 与 `G-M0-04`（`M0-S8` 容器零域名开箱自签 TLS `8443`、`0600` 私钥双层强校验、完整 64 位 `SHA-256(cert.der)` 指纹与 `fortuneboot-pin://` 终端配对二维码、257 端点不可变封版清单）。
+  4. **`M0-P4A`**：`e21655b1cf44a9687ab0551b6290fd0c7d6d147c` — 闭合服务端 `G-M0-01` 与 `G-M0-04`（`M0-S8` 容器零域名开箱自签 TLS `8443`、`0600` 私钥双层强校验、完整 64 位 `SHA-256(cert.der)` 指纹与 `fortuneboot-pin://` 终端配对二维码、257 端点不可变封版清单）。
+  5. **`M0-CI-Fix`**：由附注标签 **`v1.8.2-freeze`** 唯一指向 — 根治全量 `mvn test` 跨测试上下文静态引用（`CacheService` / `SpringUtil` / `TableInfoHelper`）、内存汇率模板污染与共享库默认 `pageSize=10` 分页截断问题，确保正序与逆序全量构建 100% 零错误通过。
 
 ## 二、全仓 257 个生效 HTTP 端点不可变清单与 SHA-256 摘要
 
