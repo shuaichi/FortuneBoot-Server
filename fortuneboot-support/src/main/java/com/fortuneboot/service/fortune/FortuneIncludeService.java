@@ -12,11 +12,13 @@ import com.fortuneboot.repository.fortune.FortuneBalanceSnapshotRepo;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
 import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.system.SysConfigRepo;
+import com.fortuneboot.service.fortune.migration.BookMigrationQuarantineRegistry;
 import com.fortuneboot.service.fortune.order.FinanceOrderReportService;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -67,6 +69,12 @@ public class FortuneIncludeService {
     private final FortuneBalanceSnapshotRepo fortuneBalanceSnapshotRepo;
     private final SysConfigRepo sysConfigRepo;
 
+    /**
+     * 【工程约束 / 防误报】使用非 final @Autowired(required = false) 注入，严禁修改 @RequiredArgsConstructor 构造参数签名以兼容既有单元测试。
+     */
+    @Autowired(required = false)
+    private BookMigrationQuarantineRegistry bookMigrationQuarantineRegistry;
+
     public DashboardVo getDashboard(DashboardQuery query) {
         DateRange period = resolveDashboardRange(query);
         DateRange previous = resolvePreviousRange(period, query.getPeriodType());
@@ -81,6 +89,15 @@ public class FortuneIncludeService {
         FortuneBillQuery billQuery = toFortuneBillQuery(periodQuery);
         BillStatisticsVo periodStatistics = normalize(fortuneBillService.getBillStatistics(billQuery));
         BillStatisticsVo previousStatistics = normalize(fortuneBillService.getBillStatistics(toFortuneBillQuery(periodQuery, previous)));
+        int quarantinedCount = (bookMigrationQuarantineRegistry != null && query.getBookId() != null)
+                ? bookMigrationQuarantineRegistry.getFxQuarantinedCount(query.getBookId())
+                : Objects.requireNonNullElse(periodStatistics.getFxQuarantinedCount(), 0);
+        boolean conversionIncomplete = quarantinedCount > 0;
+        periodStatistics.setFxQuarantinedCount(quarantinedCount);
+        periodStatistics.setConversionIncomplete(conversionIncomplete);
+        previousStatistics.setFxQuarantinedCount(quarantinedCount);
+        previousStatistics.setConversionIncomplete(conversionIncomplete);
+
         FortuneAssetsLiabilitiesVo assetsLiabilities = fortuneAccountService.getFortuneAssetsLiabilities(groupId);
         LoanOverviewVo loanOverview = financeOrderReportService.getLoanOverview(query.getBookId());
 
@@ -97,6 +114,8 @@ public class FortuneIncludeService {
         vo.setUnconfirmedCount(Objects.requireNonNullElse(fortuneBillRepo.countUnconfirmedBills(periodQuery), 0));
         vo.setPendingReceivable(loanOverview.getReceivableCount());
         vo.setRecentTrend(getRecentExpenseTrend(query.getBookId()));
+        vo.setFxQuarantinedCount(quarantinedCount);
+        vo.setConversionIncomplete(conversionIncomplete);
         return vo;
     }
 
@@ -522,6 +541,9 @@ public class FortuneIncludeService {
         vo.setIncome(nullToZero(vo.getIncome()));
         vo.setExpense(nullToZero(vo.getExpense()));
         vo.setSurplus(nullToZero(vo.getSurplus()));
+        int quarantinedCount = Objects.requireNonNullElse(vo.getFxQuarantinedCount(), 0);
+        vo.setFxQuarantinedCount(quarantinedCount);
+        vo.setConversionIncomplete(Objects.requireNonNullElse(vo.getConversionIncomplete(), quarantinedCount > 0));
         return vo;
     }
 

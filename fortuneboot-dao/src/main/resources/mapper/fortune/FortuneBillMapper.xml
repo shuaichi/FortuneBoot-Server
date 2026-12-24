@@ -2,51 +2,74 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.fortuneboot.dao.fortune.FortuneBillMapper">
 
+    <!--
+        【工程约束 / 防误报】M0-S5 跨币种统计防降级回退公共守卫（对应表别名 b）：
+        1. b.book_converted_amount 非空时直接采用（常规路径第一分支短路，不触发 EXISTS 子查询）；
+        2. b.account_id 为空（无账户流水）时对齐 AbstractBillStrategy 取 b.amount；
+        3. 仅当关联账户币种与账本默认币种完全一致（EXISTS 半连接，零 JOIN 行膨胀）时允许回退取 b.amount；
+        4. 跨币种且 book_converted_amount IS NULL 的隔离流水严格返回 NULL，禁止回退至原币 converted_amount 或 amount。
+    -->
+    <sql id="safeBookConvertedAmountB">
+        (CASE
+            WHEN b.book_converted_amount IS NOT NULL THEN b.book_converted_amount
+            WHEN b.account_id IS NULL THEN b.amount
+            WHEN EXISTS (
+                SELECT 1
+                FROM fortune_account fa_fx
+                INNER JOIN fortune_book fb_fx ON fb_fx.book_id = b.book_id
+                WHERE fa_fx.account_id = b.account_id
+                  AND UPPER(TRIM(fa_fx.currency_code)) = UPPER(TRIM(fb_fx.default_currency))
+            ) THEN b.amount
+            ELSE NULL
+        END)
+    </sql>
+
     <!-- ==================== getBillTrends - MySQL 版本 ==================== -->
     <select id="getBillTrends" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
         <choose>
             <!-- 1-周：按天分组 -->
             <when test="billTrendsQuery.timeGranularity == 1">
-                SELECT DATE(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT DATE(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <!-- 2-月：按天分组 -->
             <when test="billTrendsQuery.timeGranularity == 2">
-                SELECT DATE(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT DATE(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <!-- 3-年中的月份 -->
             <when test="billTrendsQuery.timeGranularity == 3">
-                SELECT DATE_FORMAT(trade_time, '%Y-%m') AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT DATE_FORMAT(b.trade_time, '%Y-%m') AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <!-- 4-年：年份 -->
             <when test="billTrendsQuery.timeGranularity == 4">
-                SELECT YEAR(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT YEAR(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <otherwise>
-                SELECT DATE(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT DATE(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </otherwise>
         </choose>
-        FROM fortune_bill
-        WHERE deleted = 0
-            AND book_id = #{billTrendsQuery.bookId}
-            AND include = TRUE
-            AND recycle_bin = 0
-            AND (order_id IS NULL OR (order_ledger_version = 1 AND recycle_bin = 0 AND confirm = 1 AND include = 1))
-            AND bill_type = #{billTrendsQuery.billType}
+        FROM fortune_bill b
+        WHERE b.deleted = 0
+            AND b.book_id = #{billTrendsQuery.bookId}
+            AND b.include = TRUE
+            AND b.recycle_bin = 0
+            AND (b.order_id IS NULL OR (b.order_ledger_version = 1 AND b.recycle_bin = 0 AND b.confirm = 1 AND b.include = 1))
+            AND b.bill_type = #{billTrendsQuery.billType}
         <choose>
             <when test="billTrendsQuery.timeGranularity == 1">
-                AND trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 6 DAY)
-                AND trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
+                AND b.trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 6 DAY)
+                AND b.trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
             </when>
             <when test="billTrendsQuery.timeGranularity == 2">
-                AND trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 29 DAY)
-                AND trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
+                AND b.trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 29 DAY)
+                AND b.trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
             </when>
             <when test="billTrendsQuery.timeGranularity == 3">
-                AND trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 12 MONTH)
-                AND trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
+                AND b.trade_time >= DATE_SUB(DATE(#{billTrendsQuery.timePoint}), INTERVAL 12 MONTH)
+                AND b.trade_time &lt; DATE_ADD(DATE(#{billTrendsQuery.timePoint}), INTERVAL 1 DAY)
             </when>
         </choose>
         GROUP BY name
+        HAVING SUM(<include refid="safeBookConvertedAmountB"/>) IS NOT NULL
         ORDER BY name ASC
     </select>
 
@@ -54,43 +77,44 @@
     <select id="getBillTrends" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
         <choose>
             <when test="billTrendsQuery.timeGranularity == 1">
-                SELECT date(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT date(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 2">
-                SELECT date(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT date(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 3">
-                SELECT strftime('%Y-%m', trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT strftime('%Y-%m', b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <when test="billTrendsQuery.timeGranularity == 4">
-                SELECT strftime('%Y', trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT strftime('%Y', b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </when>
             <otherwise>
-                SELECT date(trade_time) AS name, SUM(COALESCE(book_converted_amount, CASE WHEN bill_type = 3 THEN amount ELSE COALESCE(converted_amount, amount) END)) AS value
+                SELECT date(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             </otherwise>
         </choose>
-        FROM fortune_bill
-        WHERE deleted = 0
-            AND book_id = #{billTrendsQuery.bookId}
-            AND include = 1
-            AND recycle_bin = 0
-            AND (order_id IS NULL OR (order_ledger_version = 1 AND recycle_bin = 0 AND confirm = 1 AND include = 1))
-            AND bill_type = #{billTrendsQuery.billType}
+        FROM fortune_bill b
+        WHERE b.deleted = 0
+            AND b.book_id = #{billTrendsQuery.bookId}
+            AND b.include = 1
+            AND b.recycle_bin = 0
+            AND (b.order_id IS NULL OR (b.order_ledger_version = 1 AND b.recycle_bin = 0 AND b.confirm = 1 AND b.include = 1))
+            AND b.bill_type = #{billTrendsQuery.billType}
         <choose>
             <when test="billTrendsQuery.timeGranularity == 1">
-                AND trade_time >= date(#{billTrendsQuery.timePoint}, '-6 day')
-                AND trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
+                AND b.trade_time >= date(#{billTrendsQuery.timePoint}, '-6 day')
+                AND b.trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
             </when>
             <when test="billTrendsQuery.timeGranularity == 2">
-                AND trade_time >= date(#{billTrendsQuery.timePoint}, '-29 day')
-                AND trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
+                AND b.trade_time >= date(#{billTrendsQuery.timePoint}, '-29 day')
+                AND b.trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
             </when>
             <when test="billTrendsQuery.timeGranularity == 3">
-                AND trade_time >= date(#{billTrendsQuery.timePoint}, '-12 month')
-                AND trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
+                AND b.trade_time >= date(#{billTrendsQuery.timePoint}, '-12 month')
+                AND b.trade_time &lt; date(#{billTrendsQuery.timePoint}, '+1 day')
             </when>
         </choose>
         GROUP BY name
+        HAVING SUM(<include refid="safeBookConvertedAmountB"/>) IS NOT NULL
         ORDER BY name ASC
     </select>
 
@@ -126,7 +150,7 @@
         WITH filtered_bills AS (
           SELECT b.bill_id,
                  b.amount,
-                 COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE b.converted_amount END) AS book_converted_amount
+                 <include refid="safeBookConvertedAmountB"/> AS book_converted_amount
           FROM fortune_bill b
           <where>
             b.include = TRUE
@@ -141,9 +165,9 @@
           SELECT c.category_id,
                  c.category_name AS name,
                  SUM(CASE
-                       WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.book_converted_amount IS NOT NULL
-                       THEN (cr.amount * fb.book_converted_amount) / fb.amount
-                       ELSE cr.amount
+                       WHEN fb.book_converted_amount IS NULL THEN NULL
+                       WHEN fb.amount IS NULL OR fb.amount = 0 THEN 0
+                       ELSE (cr.amount * fb.book_converted_amount) / fb.amount
                      END) AS value
           FROM filtered_bills fb
           INNER JOIN fortune_category_relation cr ON fb.bill_id = cr.bill_id AND cr.deleted = 0
@@ -154,13 +178,14 @@
           </if>
           GROUP BY c.category_id, c.category_name
         ),
-        total AS (SELECT SUM(value) AS total_amount FROM category_totals)
+        total AS (SELECT SUM(value) AS total_amount FROM category_totals WHERE value IS NOT NULL)
         SELECT ct.name,
                ct.value,
                CASE WHEN t.total_amount IS NULL OR t.total_amount = 0 THEN 0
                     ELSE (ct.value / t.total_amount) * 100 END AS percent
         FROM category_totals ct
         CROSS JOIN total t
+        WHERE ct.value IS NOT NULL
     </select>
 
     <!-- ==================== getCategoryInclude - SQLite 版本 ==================== -->
@@ -168,7 +193,7 @@
         WITH filtered_bills AS (
           SELECT b.bill_id,
                  b.amount,
-                 COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE b.converted_amount END) AS book_converted_amount
+                 <include refid="safeBookConvertedAmountB"/> AS book_converted_amount
           FROM fortune_bill b
           <where>
             b.include = 1
@@ -183,9 +208,9 @@
           SELECT c.category_id,
                  c.category_name AS name,
                  SUM(CASE
-                       WHEN fb.amount IS NOT NULL AND fb.amount != 0 AND fb.book_converted_amount IS NOT NULL
-                       THEN (CAST(cr.amount AS REAL) * CAST(fb.book_converted_amount AS REAL)) / CAST(fb.amount AS REAL)
-                       ELSE cr.amount
+                       WHEN fb.book_converted_amount IS NULL THEN NULL
+                       WHEN fb.amount IS NULL OR fb.amount = 0 THEN 0
+                       ELSE (CAST(cr.amount AS REAL) * CAST(fb.book_converted_amount AS REAL)) / CAST(fb.amount AS REAL)
                      END) AS value
           FROM filtered_bills fb
           INNER JOIN fortune_category_relation cr ON fb.bill_id = cr.bill_id AND cr.deleted = 0
@@ -196,13 +221,14 @@
           </if>
           GROUP BY c.category_id, c.category_name
         ),
-        total AS (SELECT SUM(value) AS total_amount FROM category_totals)
+        total AS (SELECT SUM(value) AS total_amount FROM category_totals WHERE value IS NOT NULL)
         SELECT ct.name,
                ct.value,
                CASE WHEN t.total_amount IS NULL OR t.total_amount = 0 THEN 0
                     ELSE (CAST(ct.value AS REAL) / t.total_amount) * 100 END AS percent
         FROM category_totals ct
         CROSS JOIN total t
+        WHERE ct.value IS NOT NULL
     </select>
 
     <!-- ==================== 公共 SQL 片段 - 标签/对象查询条件 ==================== -->
@@ -236,7 +262,7 @@
     <select id="getTagInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
         SELECT
           COALESCE(ft.tag_name, '未设置标签') AS name,
-          SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)) AS value
+          SUM(<include refid="safeBookConvertedAmountB"/>) AS value
         FROM fortune_bill b
         LEFT JOIN fortune_tag_relation btr ON b.bill_id = btr.bill_id AND btr.deleted = 0
         LEFT JOIN fortune_tag ft ON btr.tag_id = ft.tag_id AND ft.deleted = 0
@@ -251,13 +277,14 @@
           <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%') </if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59') </if>
         GROUP BY ft.tag_id, ft.tag_name
+        HAVING SUM(<include refid="safeBookConvertedAmountB"/>) IS NOT NULL
     </select>
 
     <!-- ==================== getTagInclude - SQLite 版本 ==================== -->
     <select id="getTagInclude" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
         SELECT
           COALESCE(ft.tag_name, '未设置标签') AS name,
-          SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)) AS value
+          SUM(<include refid="safeBookConvertedAmountB"/>) AS value
         FROM fortune_bill b
         LEFT JOIN fortune_tag_relation btr ON b.bill_id = btr.bill_id AND btr.deleted = 0
         LEFT JOIN fortune_tag ft ON btr.tag_id = ft.tag_id AND ft.deleted = 0
@@ -272,14 +299,16 @@
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%' </if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day') </if>
         GROUP BY ft.tag_id, ft.tag_name
+        HAVING SUM(<include refid="safeBookConvertedAmountB"/>) IS NOT NULL
     </select>
 
     <!-- ==================== getPayeeInclude - MySQL 版本 ==================== -->
     <select id="getPayeeInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortunePieVo">
         SELECT
             COALESCE(p.payee_name, '未设置交易对象') AS name,
-            SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)) AS value,
-            CASE WHEN SUM(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END))) OVER () = 0 THEN 0 ELSE (SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)) / SUM(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END))) OVER ()) * 100 END AS percent
+            SUM(<include refid="safeBookConvertedAmountB"/>) AS value,
+            CASE WHEN SUM(SUM(<include refid="safeBookConvertedAmountB"/>)) OVER () IS NULL OR SUM(SUM(<include refid="safeBookConvertedAmountB"/>)) OVER () = 0 THEN 0
+                 ELSE (SUM(<include refid="safeBookConvertedAmountB"/>) / SUM(SUM(<include refid="safeBookConvertedAmountB"/>)) OVER ()) * 100 END AS percent
         FROM fortune_bill b
         LEFT JOIN fortune_payee p ON b.payee_id = p.payee_id AND p.deleted = 0
         WHERE b.include = TRUE
@@ -293,6 +322,7 @@
             AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')
         </if>
         GROUP BY b.payee_id, p.payee_name
+        HAVING SUM(<include refid="safeBookConvertedAmountB"/>) IS NOT NULL
     </select>
 
     <!-- ==================== getPayeeInclude - SQLite 版本 ==================== -->
@@ -300,7 +330,7 @@
         WITH payee_totals AS (
             SELECT
                 COALESCE(p.payee_name, '未设置交易对象') AS name,
-                SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)) AS value
+                SUM(<include refid="safeBookConvertedAmountB"/>) AS value
             FROM fortune_bill b
             LEFT JOIN fortune_payee p ON b.payee_id = p.payee_id AND p.deleted = 0
             WHERE b.include = 1
@@ -314,6 +344,7 @@
                 AND b.trade_time &lt; date(#{query.endDate}, '+1 day')
             </if>
             GROUP BY b.payee_id, p.payee_name
+            HAVING SUM(<include refid="safeBookConvertedAmountB"/>) IS NOT NULL
         ),
         total AS (SELECT SUM(value) AS total_amount FROM payee_totals)
         SELECT pt.name,
@@ -392,7 +423,7 @@
 
     <!-- ==================== getDateInclude ==================== -->
     <select id="getDateInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
-        SELECT DATE(b.trade_time) AS name, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS value
+        SELECT DATE(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -405,7 +436,7 @@
     </select>
 
     <select id="getDateInclude" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneLineVo">
-        SELECT date(b.trade_time) AS name, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS value
+        SELECT date(b.trade_time) AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -419,7 +450,7 @@
 
     <!-- ==================== getMemberInclude ==================== -->
     <select id="getMemberInclude" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS value
+        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
         FROM fortune_bill b
         LEFT JOIN fortune_member_relation mr ON b.bill_id = mr.bill_id AND mr.deleted = 0
         LEFT JOIN fortune_member m ON mr.member_id = m.member_id AND m.deleted = 0
@@ -438,7 +469,7 @@
     </select>
 
     <select id="getMemberInclude" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS value
+        SELECT COALESCE(m.member_name, '未设置成员') AS name, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
         FROM fortune_bill b
         LEFT JOIN fortune_member_relation mr ON b.bill_id = mr.bill_id AND mr.deleted = 0
         LEFT JOIN fortune_member m ON mr.member_id = m.member_id AND m.deleted = 0
@@ -463,8 +494,8 @@
             <when test="query.compareType == 2">DATE_FORMAT(b.trade_time, '%Y') AS name,</when>
             <otherwise>DATE_FORMAT(b.trade_time, '%Y-%m') AS name,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS expense
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS expense
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -482,8 +513,8 @@
             <when test="query.compareType == 2">strftime('%Y', b.trade_time) AS name,</when>
             <otherwise>strftime('%Y-%m', b.trade_time) AS name,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS expense
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS expense
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -503,10 +534,10 @@
             <when test="query.granularity == 2">DATE_FORMAT(b.trade_time, '%Y-%m') AS period,</when>
             <otherwise>DATE_FORMAT(b.trade_time, '%Y') AS period,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS expense,
-               SUM(CASE WHEN b.bill_type = 2 AND COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
-               SUM(CASE WHEN b.bill_type = 1 AND COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS expense,
+               SUM(CASE WHEN b.bill_type = 2 AND <include refid="safeBookConvertedAmountB"/> IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
+               SUM(CASE WHEN b.bill_type = 1 AND <include refid="safeBookConvertedAmountB"/> IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -525,10 +556,10 @@
             <when test="query.granularity == 2">strftime('%Y-%m', b.trade_time) AS period,</when>
             <otherwise>strftime('%Y', b.trade_time) AS period,</otherwise>
         </choose>
-               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS income,
-               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS expense,
-               SUM(CASE WHEN b.bill_type = 2 AND COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
-               SUM(CASE WHEN b.bill_type = 1 AND COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
+               COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS income,
+               COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS expense,
+               SUM(CASE WHEN b.bill_type = 2 AND <include refid="safeBookConvertedAmountB"/> IS NOT NULL THEN 1 ELSE 0 END) AS incomeCount,
+               SUM(CASE WHEN b.bill_type = 1 AND <include refid="safeBookConvertedAmountB"/> IS NOT NULL THEN 1 ELSE 0 END) AS expenseCount
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -542,7 +573,7 @@
 
     <!-- ==================== getBillRank ==================== -->
     <select id="getBillRank" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(NULLIF(b.title, ''), CONCAT('账单#', b.bill_id)) AS name, COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) AS value
+        SELECT COALESCE(NULLIF(b.title, ''), CONCAT('账单#', b.bill_id)) AS name, <include refid="safeBookConvertedAmountB"/> AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -550,12 +581,13 @@
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE CONCAT('%', #{query.title}, '%')</if>
           <if test='query.endDate != null'> AND b.trade_time &lt;= CONCAT(#{query.endDate}, ' 23:59:59')</if>
-        ORDER BY COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) DESC, b.trade_time DESC
+          AND <include refid="safeBookConvertedAmountB"/> IS NOT NULL
+        ORDER BY <include refid="safeBookConvertedAmountB"/> DESC, b.trade_time DESC
         LIMIT #{query.topN}
     </select>
 
     <select id="getBillRank" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.FortuneBarVo">
-        SELECT COALESCE(NULLIF(b.title, ''), '账单#' || b.bill_id) AS name, COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) AS value
+        SELECT COALESCE(NULLIF(b.title, ''), '账单#' || b.bill_id) AS name, <include refid="safeBookConvertedAmountB"/> AS value
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -563,13 +595,14 @@
           <include refid="billIncludeBaseFilter"/>
           <if test='query.title != null and query.title != ""'> AND b.title LIKE '%' || #{query.title} || '%'</if>
           <if test='query.endDate != null'> AND b.trade_time &lt; date(#{query.endDate}, '+1 day')</if>
-        ORDER BY COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) DESC, b.trade_time DESC
+          AND <include refid="safeBookConvertedAmountB"/> IS NOT NULL
+        ORDER BY <include refid="safeBookConvertedAmountB"/> DESC, b.trade_time DESC
         LIMIT #{query.topN}
     </select>
 
     <!-- ==================== getCalendarHeatmap ==================== -->
     <select id="getCalendarHeatmap" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.HeatmapVo">
-        SELECT DATE(b.trade_time) AS date, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS amount, COUNT(1) AS count
+        SELECT DATE(b.trade_time) AS date, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS amount, COUNT(1) AS count
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -583,7 +616,7 @@
     </select>
 
     <select id="getCalendarHeatmap" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.HeatmapVo">
-        SELECT date(b.trade_time) AS date, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS amount, COUNT(1) AS count
+        SELECT date(b.trade_time) AS date, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS amount, COUNT(1) AS count
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1
@@ -602,7 +635,7 @@
             SELECT a.account_id AS accountId,
                    a.account_name AS accountName,
                    a.account_type AS accountType,
-                   COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS amount
+                   COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS amount
             FROM fortune_bill b
             INNER JOIN fortune_account a ON b.account_id = a.account_id AND a.deleted = 0
             WHERE b.deleted = 0
@@ -625,7 +658,7 @@
             SELECT a.account_id AS accountId,
                    a.account_name AS accountName,
                    a.account_type AS accountType,
-                   COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS amount
+                   COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS amount
             FROM fortune_bill b
             INNER JOIN fortune_account a ON b.account_id = a.account_id AND a.deleted = 0
             WHERE b.deleted = 0
@@ -646,7 +679,7 @@
     <!-- ==================== getBillTypeDistribution ==================== -->
     <select id="getBillTypeDistribution" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.BillTypeDistributionVo">
         WITH type_amount AS (
-            SELECT b.bill_type AS billType, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS value
+            SELECT b.bill_type AS billType, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             FROM fortune_bill b
             WHERE b.deleted = 0
               AND b.include = TRUE
@@ -665,7 +698,7 @@
 
     <select id="getBillTypeDistribution" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.BillTypeDistributionVo">
         WITH type_amount AS (
-            SELECT b.bill_type AS billType, COALESCE(SUM(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0) AS value
+            SELECT b.bill_type AS billType, COALESCE(SUM(<include refid="safeBookConvertedAmountB"/>), 0) AS value
             FROM fortune_bill b
             WHERE b.deleted = 0
               AND b.include = 1
@@ -683,7 +716,7 @@
     </select>
 
     <select id="getMaxSingleExpense" databaseId="mysql" resultType="java.math.BigDecimal">
-        SELECT COALESCE(MAX(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0)
+        SELECT COALESCE(MAX(<include refid="safeBookConvertedAmountB"/>), 0)
         FROM fortune_bill b
         WHERE b.deleted = 0 AND b.include = TRUE AND b.bill_type = 1
           <include refid="billIncludeBaseFilter"/>
@@ -692,7 +725,7 @@
     </select>
 
     <select id="getMaxSingleExpense" databaseId="sqlite" resultType="java.math.BigDecimal">
-        SELECT COALESCE(MAX(COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END)), 0)
+        SELECT COALESCE(MAX(<include refid="safeBookConvertedAmountB"/>), 0)
         FROM fortune_bill b
         WHERE b.deleted = 0 AND b.include = 1 AND b.bill_type = 1
           <include refid="billIncludeBaseFilter"/>
@@ -755,10 +788,10 @@
 
     <select id="getBillStatisticsByIncludeQuery" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.include.BillStatisticsVo">
         SELECT
-            COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS expense,
-            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS income,
-            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0)
-                - COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS surplus
+            COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0)
+                - COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS surplus
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = TRUE
@@ -770,10 +803,10 @@
 
     <select id="getBillStatisticsByIncludeQuery" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.include.BillStatisticsVo">
         SELECT
-            COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS expense,
-            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS income,
-            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0)
-                - COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN COALESCE(b.book_converted_amount, CASE WHEN b.bill_type = 3 THEN b.amount ELSE COALESCE(b.converted_amount, b.amount) END) ELSE 0 END), 0) AS surplus
+            COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS expense,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0)
+                - COALESCE(SUM(CASE WHEN b.bill_type = 1 THEN <include refid="safeBookConvertedAmountB"/> ELSE 0 END), 0) AS surplus
         FROM fortune_bill b
         WHERE b.deleted = 0
           AND b.include = 1

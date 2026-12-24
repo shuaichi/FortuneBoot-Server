@@ -27,6 +27,7 @@ import com.fortuneboot.factory.fortune.factory.*;
 import com.fortuneboot.factory.fortune.model.*;
 import com.fortuneboot.repository.fortune.*;
 import com.fortuneboot.service.fortune.exporter.FortuneBillImportExcelExporter;
+import com.fortuneboot.service.fortune.migration.BookMigrationQuarantineRegistry;
 import com.fortuneboot.service.fortune.order.FinanceOrderScopeLock;
 import com.fortuneboot.service.fortune.order.FortuneBillOrderPipelineAdapter;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +41,8 @@ import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -124,6 +127,12 @@ public class FortuneBillService {
      */
     @Autowired(required = false)
     private FinanceOrderScopeLock financeOrderScopeLock;
+
+    /**
+     * 【工程约束 / 防误报】使用非 final @Autowired(required = false) 字段注入，严禁改动 @RequiredArgsConstructor 构造参数签名以免破坏既有单元测试。
+     */
+    @Autowired(required = false)
+    private BookMigrationQuarantineRegistry bookMigrationQuarantineRegistry;
 
     private Long preResolveGroupId(Long bookId) {
         return bookId == null ? null : fortuneBookFactory.loadById(bookId).getGroupId();
@@ -594,6 +603,7 @@ public class FortuneBillService {
         }
         Long preGroupId = preResolveGroupId(preCheckBill.getBookId());
         transactionTemplate.executeWithoutResult(status -> modifyNonOrderBill(modifyCommand, preGroupId));
+        refreshQuarantineAfterCommitIfNeeded(preCheckBill.getBookId());
     }
 
     private void modifyNonOrderBill(FortuneBillModifyCommand modifyCommand, Long preGroupId) {
@@ -745,6 +755,7 @@ public class FortuneBillService {
         }
         Long preGroupId = preResolveGroupId(bookId);
         transactionTemplate.executeWithoutResult(status -> removeNonOrderBill(bookId, billId, preGroupId));
+        refreshQuarantineAfterCommitIfNeeded(bookId);
     }
 
     private void removeNonOrderBill(Long bookId, Long billId, Long preGroupId) {
@@ -882,6 +893,9 @@ public class FortuneBillService {
         if (CollectionUtils.isNotEmpty(lockedBillIds)) {
             this.cascadeRemoveBills(lockedBillIds);
         }
+        if (bookMigrationQuarantineRegistry != null) {
+            bookMigrationQuarantineRegistry.updateBookCount(bookId, 0);
+        }
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -895,6 +909,9 @@ public class FortuneBillService {
         }
         List<Long> billIds = billList.stream().map(FortuneBillEntity::getBillId).toList();
         this.cascadeRemoveBills(billIds);
+        if (bookMigrationQuarantineRegistry != null) {
+            bookIds.forEach(id -> bookMigrationQuarantineRegistry.updateBookCount(id, 0));
+        }
     }
 
     private static final int CASCADE_DELETE_BATCH_SIZE = 500;
@@ -1024,6 +1041,27 @@ public class FortuneBillService {
                 .set(FortuneBillEntity::getInclude, targetInclude));
     }
 
+    /**
+     * 【工程约束 / 防误报】仅当当前账本存在未解决缺汇率隔离流水时，在写事务提交后（避免 SQLite 同线程双连接写锁冲突）触发单账本隔离计数收敛；常规无隔离账本零额外 SQL 开销。
+     */
+    private void refreshQuarantineAfterCommitIfNeeded(Long bookId) {
+        if (bookMigrationQuarantineRegistry == null || bookId == null
+                || bookMigrationQuarantineRegistry.getFxQuarantinedCount(bookId) <= 0) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()
+                && TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    bookMigrationQuarantineRegistry.refreshBook(bookId);
+                }
+            });
+        } else {
+            bookMigrationQuarantineRegistry.refreshBook(bookId);
+        }
+    }
+
     public BillStatisticsVo getBillStatistics(FortuneBillQuery query) {
         query.setInclude(Boolean.TRUE);
         query.setRecycleBin(Boolean.FALSE);
@@ -1034,6 +1072,11 @@ public class FortuneBillService {
         statistics.setIncome(Objects.requireNonNullElse(statistics.getIncome(), BigDecimal.ZERO));
         statistics.setExpense(Objects.requireNonNullElse(statistics.getExpense(), BigDecimal.ZERO));
         statistics.setSurplus(Objects.requireNonNullElse(statistics.getSurplus(), BigDecimal.ZERO));
+        int quarantinedCount = (bookMigrationQuarantineRegistry != null && query.getBookId() != null)
+                ? bookMigrationQuarantineRegistry.getFxQuarantinedCount(query.getBookId())
+                : 0;
+        statistics.setFxQuarantinedCount(quarantinedCount);
+        statistics.setConversionIncomplete(quarantinedCount > 0);
         return statistics;
     }
 

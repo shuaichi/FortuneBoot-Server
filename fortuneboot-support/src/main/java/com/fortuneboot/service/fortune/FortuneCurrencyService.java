@@ -4,6 +4,7 @@ import cn.hutool.core.bean.BeanUtil;
 import cn.hutool.core.util.ObjectUtil;
 import com.fortuneboot.common.utils.jackson.JacksonUtil;
 import com.fortuneboot.domain.bo.fortune.ApplicationScopeBo;
+import com.fortuneboot.service.fortune.migration.FortuneM0S5LedgerMigrationService;
 import tools.jackson.databind.JsonNode;
 import com.fortuneboot.domain.bo.fortune.tenplate.CurrencyTemplateBo;
 import com.fortuneboot.domain.entity.fortune.FortuneCurrencyEntity;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -46,6 +48,12 @@ public class FortuneCurrencyService {
     private final FortuneCurrencyRepo fortuneCurrencyRepo;
 
     private final TaskScheduler taskScheduler;
+
+    /**
+     * 【工程约束 / 防误报】使用可选字段注入避免循环构造依赖并保持 @RequiredArgsConstructor 构造参数签名不变。
+     */
+    @Autowired(required = false)
+    private FortuneM0S5LedgerMigrationService fortuneM0S5LedgerMigrationService;
 
     private ScheduledFuture<?> scheduledFuture;
 
@@ -150,6 +158,9 @@ public class FortuneCurrencyService {
             fortuneCurrencyRepo.saveOrUpdateBatch(list);
             applicationScopeBo.setCurrencyTemplateBoList(refreshedList);
             log.info("[汇率服务] 汇率刷新并持久化完成，共更新 {} 种货币汇率", refreshedList.size());
+            if (fortuneM0S5LedgerMigrationService != null) {
+                fortuneM0S5LedgerMigrationService.reconcileQuarantinedFxBills();
+            }
         } catch (Exception e) {
             log.error("刷新汇率失败: {}", e.getMessage(), e);
         } finally {

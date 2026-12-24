@@ -81,8 +81,13 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
             """)
     IPage<FortuneBillEntity> getPage(Page<FortuneBillEntity> page, @Param(Constants.WRAPPER) Wrapper<FortuneBillEntity> wrapper);
 
+    /**
+     * 【工程约束 / 防误报】M0-S5 跨币种统计防降级回退守卫：
+     * 严禁无条件 COALESCE 回退至原币 converted_amount / amount；仅当 book_converted_amount 非空、无账户（account_id IS NULL）
+     * 或 EXISTS 确认流水账户币种与账本默认币种完全一致（零 JOIN 行膨胀且常规非空路径直接短路）时才取有效金额，
+     * 跨币种缺汇率的隔离流水严格返回 NULL，避免原币金额混入账本本位币汇总。
+     */
     @Select("""
-            
             SELECT\s
                 COALESCE(SUM(t.expense), 0) AS expense,
                 COALESCE(SUM(t.income), 0) AS income,
@@ -90,8 +95,34 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
             FROM (
                 SELECT\s
                     bill.bill_id,
-                    MAX(CASE WHEN bill.bill_type = 1 THEN COALESCE(bill.book_converted_amount, COALESCE(bill.converted_amount, bill.amount)) ELSE 0 END) AS expense,
-                    MAX(CASE WHEN bill.bill_type = 2 THEN COALESCE(bill.book_converted_amount, COALESCE(bill.converted_amount, bill.amount)) ELSE 0 END) AS income
+                    MAX(CASE WHEN bill.bill_type = 1 THEN (
+                        CASE
+                            WHEN bill.book_converted_amount IS NOT NULL THEN bill.book_converted_amount
+                            WHEN bill.account_id IS NULL THEN bill.amount
+                            WHEN EXISTS (
+                                SELECT 1
+                                FROM fortune_account fa_fx
+                                INNER JOIN fortune_book fb_fx ON fb_fx.book_id = bill.book_id
+                                WHERE fa_fx.account_id = bill.account_id
+                                  AND UPPER(TRIM(fa_fx.currency_code)) = UPPER(TRIM(fb_fx.default_currency))
+                            ) THEN bill.amount
+                            ELSE NULL
+                        END
+                    ) ELSE 0 END) AS expense,
+                    MAX(CASE WHEN bill.bill_type = 2 THEN (
+                        CASE
+                            WHEN bill.book_converted_amount IS NOT NULL THEN bill.book_converted_amount
+                            WHEN bill.account_id IS NULL THEN bill.amount
+                            WHEN EXISTS (
+                                SELECT 1
+                                FROM fortune_account fa_fx
+                                INNER JOIN fortune_book fb_fx ON fb_fx.book_id = bill.book_id
+                                WHERE fa_fx.account_id = bill.account_id
+                                  AND UPPER(TRIM(fa_fx.currency_code)) = UPPER(TRIM(fb_fx.default_currency))
+                            ) THEN bill.amount
+                            ELSE NULL
+                        END
+                    ) ELSE 0 END) AS income
                 FROM fortune_bill AS bill
                 LEFT JOIN fortune_category_relation AS fcr ON bill.bill_id = fcr.bill_id AND fcr.deleted = 0
                 LEFT JOIN fortune_tag_relation AS ftr ON bill.bill_id = ftr.bill_id AND ftr.deleted = 0

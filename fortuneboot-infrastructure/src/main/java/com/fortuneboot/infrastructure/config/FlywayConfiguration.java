@@ -30,8 +30,8 @@ import java.util.Map;
  * Flyway 数据库迁移配置
  * <p>
  * 根据 db.type 自动选择对应的迁移脚本目录：
- * - mysql: db/migration/mysql (V1.0.0 基线 + V1.1.0~V1.8.1 增量链)
- * - sqlite: db/migration/sqlite (V1.5.0 基线 + V1.5.1~V1.8.1 增量链)
+ * - mysql: db/migration/mysql (V1.0.0 基线 + V1.1.0~V1.8.2.1 增量链)
+ * - sqlite: db/migration/sqlite (V1.5.0 基线 + V1.5.1~V1.8.2.1 增量链)
  * <p>
  * 对于已有的无 flyway_schema_history 存量数据库，
  * 通过累积式表/列结构特征检测当前版本并设置 baseline，防止漏执行中间版本迁移导致缺列。
@@ -44,10 +44,9 @@ public class FlywayConfiguration {
     private static final Logger log = LoggerFactory.getLogger(FlywayConfiguration.class);
 
     /**
-     * GraalVM native image 下无法通过目录枚举发现 SQL 文件，
-     * 因此需要显式列出每个数据库类型对应的迁移脚本文件名。
-     * <p>
-     * 【注意】新增迁移脚本时，必须同步更新此列表！
+     * 【工程约束 / 防误报】GraalVM native image 下无法通过目录枚举发现 SQL 文件，
+     * 因此必须显式维护每个数据库类型对应的迁移脚本清单，并与 db/migration/{sqlite,mysql} 目录保持 1:1 严格对齐。
+     * 严禁修改任何已发布历史脚本内容以免破坏存量升级库 Flyway checksum。
      */
     static final Map<String, String[]> MIGRATION_FILES = Map.of(
             DbType.SQLITE.getDb(), new String[]{
@@ -60,7 +59,8 @@ public class FlywayConfiguration {
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.8.1__bill_book_converted_amount.sql",
-                    "V1.8.2__grant_common_role_order_and_member_menus.sql"
+                    "V1.8.2__grant_common_role_order_and_member_menus.sql",
+                    "V1.8.2.1__m0_s5_migration_quarantine.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -78,7 +78,8 @@ public class FlywayConfiguration {
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.8.1__fix_bigint_and_bill_book_converted_amount.sql",
-                    "V1.8.2__grant_common_role_order_and_member_menus.sql"
+                    "V1.8.2__grant_common_role_order_and_member_menus.sql",
+                    "V1.8.2.1__m0_s5_migration_quarantine.sql"
             }
     );
 

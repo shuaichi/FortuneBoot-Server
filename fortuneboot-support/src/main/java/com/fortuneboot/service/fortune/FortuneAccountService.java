@@ -309,12 +309,11 @@ public class FortuneAccountService {
                     && acc.getBalance() != null
                     && acc.getBalance().compareTo(BigDecimal.ZERO) > 0) {
 
-                BigDecimal converted = convertCurrency(
-                        acc.getBalance(),
-                        acc.getCurrencyCode(),
-                        defaultCurrency,
-                        rateList
-                ).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal rawConverted = tryConvertCurrencyForInclude(acc, defaultCurrency, rateList);
+                if (rawConverted == null) {
+                    continue;
+                }
+                BigDecimal converted = rawConverted.setScale(2, RoundingMode.HALF_UP);
 
                 if (converted.compareTo(BigDecimal.ZERO) > 0) {
                     FortunePieVo vo = new FortunePieVo();
@@ -357,6 +356,26 @@ public class FortuneAccountService {
         return FortuneCurrencyValidator.convertCurrency(amount, sourceCurrency, targetCurrency, rateList);
     }
 
+    /**
+     * 【工程约束 / 防误报】仅用于只读统计与仪表盘资产/负债汇总（FortuneIncludeRest / DashboardVo）：
+     * 当历史升级库存在暂缺汇率的存量外币账户（APR_NOT_FOUND）时，必须跳过隔离该账户（绝不以原币金额污染本位币净资产，也不抛出 28001 阻断 DashboardVo 透出 fxQuarantinedCount / conversionIncomplete）；
+     * 写路径与快照重算（convertToGroupCurrency）仍走 convertCurrency 原样抛出 APR_NOT_FOUND。
+     */
+    private BigDecimal tryConvertCurrencyForInclude(FortuneAccountEntity account,
+                                                    String targetCurrency,
+                                                    List<CurrencyTemplateBo> rateList) {
+        try {
+            return convertCurrency(account.getBalance(), account.getCurrencyCode(), targetCurrency, rateList);
+        } catch (ApiException ex) {
+            if (Objects.equals(ex.getErrorCode(), ErrorCode.Business.APR_NOT_FOUND)) {
+                log.warn("[跨币种资产隔离] 跳过缺失汇率的存量外币账户汇总: groupId={}, accountId={}, currency={}, targetCurrency={}",
+                        account.getGroupId(), account.getAccountId(), account.getCurrencyCode(), targetCurrency);
+                return null;
+            }
+            throw ex;
+        }
+    }
+
 
     public List<FortunePieVo> getTotalLiabilities(Long groupId) {
         // 1) 获取分组默认币种
@@ -377,12 +396,11 @@ public class FortuneAccountService {
                     && acc.getBalance() != null
                     && acc.getBalance().compareTo(BigDecimal.ZERO) < 0) {
 
-                BigDecimal converted = convertCurrency(
-                        acc.getBalance(),
-                        acc.getCurrencyCode(),
-                        defaultCurrency,
-                        rateList
-                ).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal rawConverted = tryConvertCurrencyForInclude(acc, defaultCurrency, rateList);
+                if (rawConverted == null) {
+                    continue;
+                }
+                BigDecimal converted = rawConverted.setScale(2, RoundingMode.HALF_UP);
 
                 if (converted.compareTo(BigDecimal.ZERO) < 0) {
                     FortunePieVo vo = new FortunePieVo();
@@ -434,12 +452,10 @@ public class FortuneAccountService {
                 continue;
             }
 
-            BigDecimal converted = convertCurrency(
-                    acc.getBalance(),
-                    acc.getCurrencyCode(),
-                    defaultCurrency,
-                    rateList
-            );
+            BigDecimal converted = tryConvertCurrencyForInclude(acc, defaultCurrency, rateList);
+            if (converted == null) {
+                continue;
+            }
 
             if (converted.compareTo(BigDecimal.ZERO) > 0) {
                 assets = assets.add(converted);
@@ -478,6 +494,10 @@ public class FortuneAccountService {
             if (!Boolean.TRUE.equals(account.getInclude()) || account.getBalance() == null) {
                 continue;
             }
+            BigDecimal rawConverted = tryConvertCurrencyForInclude(account, defaultCurrency, rateList);
+            if (rawConverted == null) {
+                continue;
+            }
             AccountTypeAssetsVo vo = resultMap.computeIfAbsent(account.getAccountType(), accountType -> {
                 AccountTypeAssetsVo item = new AccountTypeAssetsVo();
                 item.setAccountType(accountType);
@@ -487,8 +507,7 @@ public class FortuneAccountService {
                 item.setAccountCount(0);
                 return item;
             });
-            BigDecimal converted = convertCurrency(account.getBalance(), account.getCurrencyCode(), defaultCurrency, rateList)
-                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal converted = rawConverted.setScale(2, RoundingMode.HALF_UP);
             if (converted.compareTo(BigDecimal.ZERO) >= 0) {
                 vo.setAssets(vo.getAssets().add(converted).setScale(2, RoundingMode.HALF_UP));
             } else {
