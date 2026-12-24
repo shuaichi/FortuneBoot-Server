@@ -2,10 +2,110 @@ name: Build Native Images & Docker
 
 on:
   workflow_dispatch:
+    inputs:
+      allow_overwrite:
+        description: '允许覆盖已存在的同版本 Tag/Release（仅重发失败版本时勾选）'
+        type: boolean
+        required: false
+        default: false
+
+# 同一分支同时只允许跑一个发版流程；cancel-in-progress: false 避免中途掐断正在推送的镜像
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
+  # ============================================================================
+  # Job 1: 前置校验（快速失败）
+  # 目的：在耗时十几分钟的 Native 编译开始前，先验证分支、版本号和 Tag 是否合法
+  # ============================================================================
+  prepare:
+    name: Prepare & Validate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # 将本 Job 产出的变量暴露给下游 Job（通过 needs.prepare.outputs.xxx 读取）
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      minor_version: ${{ steps.meta.outputs.minor_version }}
+
+    steps:
+      # 注意：这里不设 persist-credentials: false，是为了让下方 git ls-remote 在私有仓库也能认证成功
+      # 因为本 Job 仅有 contents: read 权限且不运行第三方不受信任代码，风险可控
+      - uses: actions/checkout@v4
+
+      - name: Validate branch and read version
+        id: meta
+        run: |
+          # ::group:: 与 ::endgroup:: 会在 GitHub Actions 日志页生成可折叠面板，避免刷屏
+          echo "::group::📋 触发上下文信息"
+          echo "触发人 (Actor):       ${{ github.actor }}"
+          echo "触发分支 (Ref):       ${{ github.ref }}"
+          echo "提交哈希 (SHA):       ${{ github.sha }}"
+          echo "允许覆盖 (Overwrite): ${{ inputs.allow_overwrite }}"
+          echo "运行时间 (UTC):       $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+          echo "::endgroup::"
+
+          # 1. 分支校验
+          if [ "${{ github.ref }}" != "refs/heads/master" ]; then
+            # ::error:: 会把错误信息直接高亮并置顶显示在 Workflow 总结页
+            echo "::error::禁止在非 master 分支发版！当前分支：${{ github.ref }}"
+            exit 1
+          fi
+
+          # 2. 提取并清洗版本号（加 || true 防止 grep 未命中时直接静默退出，交给下方统一报错）
+          YAML_FILE="fortuneboot-infrastructure/src/main/resources/application-basic.yml"
+          echo "正在读取版本文件: $YAML_FILE"
+          RAW_VERSION=$(grep -E '^[[:space:]]+version:' "$YAML_FILE" | head -n1 | awk '{print $2}' || true)
+          VERSION=$(echo "$RAW_VERSION" | sed 's/#.*//' | tr -d "\"'\r ")
+
+          echo "原始提取值 (RAW_VERSION): '$RAW_VERSION'"
+          echo "清洗后版本 (VERSION):     '$VERSION'"
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=$YAML_FILE::版本号格式非法：'$VERSION'（期望 SemVer 格式，例如 1.4.5）"
+            exit 1
+          fi
+
+          # 3. 远程 Tag 查重
+          TAG_EXISTS="false"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${VERSION}" >/dev/null 2>&1; then
+            TAG_EXISTS="true"
+            if [ "${{ inputs.allow_overwrite }}" != "true" ]; then
+              echo "::error::远程 Tag v${VERSION} 已存在！请先升级版本号，或重新触发并勾选 allow_overwrite。"
+              exit 1
+            else
+              echo "::warning::远程 Tag v${VERSION} 已存在，因勾选了 allow_overwrite，将继续执行并覆盖旧产物。"
+            fi
+          else
+            echo "Tag 查重通过：v${VERSION} 尚未发布。"
+          fi
+
+          # 4. 计算次版本号并写入 $GITHUB_OUTPUT（跨 Job 传参的标准方式）
+          MINOR_VERSION=$(echo "$VERSION" | cut -d. -f1,2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "minor_version=$MINOR_VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "::notice::校验通过！即将构建版本 v${VERSION}（次版本标签：${MINOR_VERSION}）"
+
+          # 写入 $GITHUB_STEP_SUMMARY 会在本次 Action 运行的总览页渲染成美观的 Markdown 表格
+          {
+            echo "## 🚀 发版前置校验通过"
+            echo "| 检查项 | 结果 |"
+            echo "| :--- | :--- |"
+            echo "| 完整版本号 | \`v${VERSION}\` |"
+            echo "| 次版本 Tag | \`${MINOR_VERSION}\` |"
+            echo "| 触发分支 / Commit | \`${{ github.ref_name }}\` (\`${GITHUB_SHA:0:7}\`) |"
+            echo "| 同名 Tag 已存在 | \`${TAG_EXISTS}\` (允许覆盖: \`${{ inputs.allow_overwrite }}\`) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ============================================================================
+  # Job 2: 双架构原生编译 GraalVM Native Image
+  # 目的：分别在 x86_64 和 ARM64 真机上并行编译，避免 QEMU 模拟编译耗时过长或 OOM
+  # ============================================================================
   build-native:
     name: Build on ${{ matrix.os }}
+    needs: prepare
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -21,76 +121,105 @@ jobs:
             output_dir: linux_arm64
 
     steps:
+      # 排查 Native Image 编译 OOM 或磁盘爆满时，先看 Runner 真实配置非常有帮助
+      - name: Log runner environment
+        run: |
+          echo "::group::🖥️ Runner 硬件与磁盘环境 (${{ matrix.platform }})"
+          echo "内核与架构: $(uname -a)"
+          echo "CPU 核心数: $(nproc)"
+          echo "--- 内存状态 ---"
+          free -h
+          echo "--- 磁盘空间 ---"
+          df -h /
+          echo "::endgroup::"
+
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
-      - name: Setup Docker Buildx
+      - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build native image
-        run: |
-          mkdir -p ./out/${{ matrix.output_dir }}
-          docker buildx build \
-            --platform ${{ matrix.platform }} \
-            -f Dockerfile \
-            --output type=local,dest=./out/${{ matrix.output_dir }} \
-            .
+      # 使用 target: export 仅导出 Dockerfile 中 scratch 阶段里的单个可执行文件
+      # cache-from / cache-to 使用 GitHub Actions Cache 存储 BuildKit 中间层，加速下次编译
+      - name: Build and export native binary
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: export
+          platforms: ${{ matrix.platform }}
+          outputs: type=local,dest=./out/${{ matrix.output_dir }}
+          cache-from: type=gha,scope=native-${{ matrix.output_dir }}
+          cache-to: type=gha,mode=max,scope=native-${{ matrix.output_dir }}
+          provenance: false
+          sbom: false
 
-      - name: Clean up and extract binary
+      - name: Inspect, rename and compress binary
         run: |
           TARGET_DIR="out/${{ matrix.output_dir }}"
-          BINARY_PATH="$TARGET_DIR/app/fortuneboot-starter"
+          SRC_BIN="$TARGET_DIR/fortuneboot-starter"
+          DST_BIN="$TARGET_DIR/fortuneboot-starter-${{ matrix.output_dir }}"
 
-          if [ -f "$BINARY_PATH" ]; then
-            echo "Found binary at $BINARY_PATH"
-            cp "$BINARY_PATH" ./fortuneboot-starter-tmp
-            sudo rm -rf "$TARGET_DIR"/*
-            mv ./fortuneboot-starter-tmp "$TARGET_DIR/fortuneboot-starter-${{ matrix.output_dir }}"
-          else
-            echo "Error: Binary not found at $BINARY_PATH"
-            ls -R "$TARGET_DIR"
+          if [ ! -f "$SRC_BIN" ]; then
+            echo "::error::未找到编译产物 $SRC_BIN"
+            ls -la "$TARGET_DIR"
             exit 1
           fi
 
-          sudo chown -R $USER "$TARGET_DIR"
-          sudo chmod -R 755 "$TARGET_DIR"
+          mv "$SRC_BIN" "$DST_BIN"
+          chmod 755 "$DST_BIN"
 
-          echo "Listing final build output:"
-          ls -R "$TARGET_DIR"
+          # 关键学习点：用 file 命令核对 ELF 文件的真实 CPU 架构（x86-64 vs ARM aarch64），防止交叉编译错位
+          BIN_TYPE=$(file -b "$DST_BIN")
+          BIN_SIZE=$(du -h "$DST_BIN" | awk '{print $1}')
+          BIN_SHA256=$(sha256sum "$DST_BIN" | awk '{print $1}')
 
-      # 先进入 out 目录再压缩，避免解压时多出一个无关的 out/ 文件夹层级
-      - name: Compress output directory into zip
-        run: |
-          cd ./out
-          zip -r "${{ matrix.output_dir }}.zip" "${{ matrix.output_dir }}"
+          echo "::group::📦 二进制产物校验与打包详情"
+          echo "目标路径:   $DST_BIN"
+          echo "文件类型:   $BIN_TYPE"
+          echo "二进制大小: $BIN_SIZE"
+          echo "SHA256:     $BIN_SHA256"
 
-      # 去掉 name 里的 .zip 后缀，防止 GitHub Artifacts 生成双重 .zip.zip 文件
+          (cd ./out && zip -r "${{ matrix.output_dir }}.zip" "${{ matrix.output_dir }}")
+
+          ZIP_PATH="./out/${{ matrix.output_dir }}.zip"
+          ZIP_SIZE=$(du -h "$ZIP_PATH" | awk '{print $1}')
+          ZIP_SHA256=$(sha256sum "$ZIP_PATH" | awk '{print $1}')
+          echo "压缩包大小: $ZIP_SIZE"
+          echo "压缩包SHA:  $ZIP_SHA256"
+          echo "--- 压缩包内部层级检查 ---"
+          unzip -l "$ZIP_PATH"
+          echo "::endgroup::"
+
+          {
+            echo "### 🔨 Native 构建产物（\`${{ matrix.platform }}\`）"
+            echo "- **Runner**: \`${{ matrix.os }}\` (\`$(uname -m)\`)"
+            echo "- **ELF 架构信息**: \`${BIN_TYPE}\`"
+            echo "- **二进制大小 / Zip 大小**: \`${BIN_SIZE}\` → \`${ZIP_SIZE}\`"
+            echo "- **Zip SHA256**: \`${ZIP_SHA256}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # zip 本身已压缩，设 compression-level: 0 可避免 upload-artifact 做无意义的二次压缩
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: native-binary-${{ matrix.output_dir }}
           path: out/${{ matrix.output_dir }}.zip
+          compression-level: 0
           if-no-files-found: error
 
+  # ============================================================================
+  # Job 3: 创建 GitHub Release 并挂载双架构压缩包
+  # ============================================================================
   release:
-    needs: build-native
+    name: Create GitHub Release
+    needs: [prepare, build-native]
     runs-on: ubuntu-latest
-    # 赋予 Release 写入权限
     permissions:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Read version from yaml
-        id: get_version
-        run: |
-          VERSION=$(grep -E '^[[:space:]]+version:' fortuneboot-infrastructure/src/main/resources/application-basic.yml | head -n1 | awk '{print $2}')
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "Detected version: $VERSION"
-
-      # 下载的 path 应该指定存放的“目录”（./out），而不是指定完整“文件路径”
       - uses: actions/download-artifact@v4
         with:
           name: native-binary-linux_amd64
@@ -101,43 +230,50 @@ jobs:
           name: native-binary-linux_arm64
           path: ./out
 
-      - name: Inspect directories
+      - name: Verify downloaded release assets
         run: |
-          echo "Current directory structure:"
-          ls -R ./out
+          echo "::group::🔍 核对即将上传至 Release 的资产"
+          ls -lh ./out
+          sha256sum ./out/*.zip
+          echo "::endgroup::"
 
-      # 上传具体的 .zip 文件到 Release 资产中
       - name: Create Release and Upload Assets
+        id: gh_release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ env.VERSION }}
-          name: Release v${{ env.VERSION }}
+          tag_name: v${{ needs.prepare.outputs.version }}
+          name: Release v${{ needs.prepare.outputs.version }}
+          generate_release_notes: true
           files: |
             ./out/linux_amd64.zip
             ./out/linux_arm64.zip
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Log release summary
+        run: |
+          echo "::notice::GitHub Release 发布完成：${{ steps.gh_release.outputs.url }}"
+          {
+            echo "## 📦 GitHub Release 已发布"
+            echo "- **版本**: \`v${{ needs.prepare.outputs.version }}\`"
+            echo "- **访问地址**: ${{ steps.gh_release.outputs.url }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ============================================================================
+  # Job 4: 汇总双架构产物，构建并推送多架构 Docker 镜像
+  # ============================================================================
   docker:
-    needs: build-native
+    name: Build & Push Multi-Arch Docker
+    needs: [prepare, build-native]
     runs-on: ubuntu-latest
     permissions:
       contents: read
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Read version from yaml
-        id: get_version
-        run: |
-          VERSION=$(grep -E '^[[:space:]]+version:' fortuneboot-infrastructure/src/main/resources/application-basic.yml | head -n1 | awk '{print $2}')
-          # 提取次版本号，例如 1.4.5 -> 1.4
-          MINOR_VERSION=$(echo "$VERSION" | cut -d. -f1,2)
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "MINOR_VERSION=$MINOR_VERSION" >> $GITHUB_ENV
-          echo "Detected version: $VERSION, minor: $MINOR_VERSION"
-
-      # 下载两个架构的 native binary
       - uses: actions/download-artifact@v4
         with:
           name: native-binary-linux_amd64
@@ -148,29 +284,32 @@ jobs:
           name: native-binary-linux_arm64
           path: ./artifacts
 
-      # 解压 artifact zip 到 out/ 目录，供 Dockerfile.runtime 使用
-      - name: Prepare binaries
+      - name: Prepare and verify binaries for Dockerfile.runtime
         run: |
-          mkdir -p out/linux_amd64 out/linux_arm64
-          unzip ./artifacts/linux_amd64.zip -d ./out/
-          unzip ./artifacts/linux_arm64.zip -d ./out/
-          echo "Binary files:"
-          ls -R ./out/
+          mkdir -p ./out
+          unzip -q ./artifacts/linux_amd64.zip -d ./out/
+          unzip -q ./artifacts/linux_arm64.zip -d ./out/
+
+          echo "::group::📂 解压后的构建上下文检查"
+          ls -lhR ./out/
+          echo "--- 核对双架构可执行文件类型 ---"
+          file ./out/linux_amd64/fortuneboot-starter-linux_amd64
+          file ./out/linux_arm64/fortuneboot-starter-linux_arm64
+          echo "::endgroup::"
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # 如果 Dockerfile.runtime 里没有执行 RUN 命令（仅 FROM + COPY），可移除此步提速
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
-      # 登录 DockerHub
       - name: Login to DockerHub
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # 登录阿里云容器镜像服务
       - name: Login to Aliyun Registry
         uses: docker/login-action@v3
         with:
@@ -178,19 +317,50 @@ jobs:
           username: ${{ secrets.ALIYUN_REGISTRY_USERNAME }}
           password: ${{ secrets.ALIYUN_REGISTRY_PASSWORD }}
 
-      # 构建并推送多架构 Docker 镜像
       - name: Build and Push Docker Image
-        uses: docker/build-push-action@v5
+        id: docker_push
+        uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.runtime
           platforms: linux/amd64,linux/arm64
           push: true
-          # 阿里云镜像仓库不支持 Buildx 默认生成的 OCI provenance/SBOM 附件。
+          # 阿里云 ACR 不兼容 Buildx 默认附加的 OCI provenance/SBOM，关闭以防推送报错或出现 unknown/unknown
           provenance: false
           sbom: false
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/fortuneboot:${{ env.MINOR_VERSION }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/fortuneboot:${{ needs.prepare.outputs.version }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/fortuneboot:${{ needs.prepare.outputs.minor_version }}
             ${{ secrets.DOCKERHUB_USERNAME }}/fortuneboot:latest
-            registry.cn-hangzhou.aliyuncs.com/${{ secrets.ALIYUN_REGISTRY_NAMESPACE }}/fortuneboot:${{ env.MINOR_VERSION }}
+            registry.cn-hangzhou.aliyuncs.com/${{ secrets.ALIYUN_REGISTRY_NAMESPACE }}/fortuneboot:${{ needs.prepare.outputs.version }}
+            registry.cn-hangzhou.aliyuncs.com/${{ secrets.ALIYUN_REGISTRY_NAMESPACE }}/fortuneboot:${{ needs.prepare.outputs.minor_version }}
             registry.cn-hangzhou.aliyuncs.com/${{ secrets.ALIYUN_REGISTRY_NAMESPACE }}/fortuneboot:latest
+
+      # 学习点：用 imagetools inspect 回查远程仓库里的真实 Manifest List，确认 amd64/arm64 均已正确关联
+      - name: Inspect pushed multi-arch manifests & write summary
+        run: |
+          VER="${{ needs.prepare.outputs.version }}"
+          MINOR="${{ needs.prepare.outputs.minor_version }}"
+          DOCKERHUB_IMG="${{ secrets.DOCKERHUB_USERNAME }}/fortuneboot"
+          ALIYUN_IMG="registry.cn-hangzhou.aliyuncs.com/${{ secrets.ALIYUN_REGISTRY_NAMESPACE }}/fortuneboot"
+
+          echo "::group::🔍 DockerHub 多架构 Manifest 校验 ($DOCKERHUB_IMG:$VER)"
+          docker buildx imagetools inspect "${DOCKERHUB_IMG}:${VER}"
+          echo "::endgroup::"
+
+          echo "::group::🔍 阿里云 ACR 多架构 Manifest 校验 ($ALIYUN_IMG:$VER)"
+          docker buildx imagetools inspect "${ALIYUN_IMG}:${VER}"
+          echo "::endgroup::"
+
+          echo "::notice::多架构镜像推送并校验成功！Digest: ${{ steps.docker_push.outputs.digest }}"
+
+          {
+            echo "## 🐳 多架构 Docker 镜像已推送"
+            echo "- **镜像 Digest**: \`${{ steps.docker_push.outputs.digest }}\`"
+            echo "- **支持架构**: \`linux/amd64\`, \`linux/arm64\`"
+            echo ""
+            echo "| 镜像仓库 | 已推送标签 |"
+            echo "| :--- | :--- |"
+            echo "| **DockerHub** | \`${DOCKERHUB_IMG}:${VER}\`<br>\`${DOCKERHUB_IMG}:${MINOR}\`<br>\`${DOCKERHUB_IMG}:latest\` |"
+            echo "| **阿里云 ACR** | \`${ALIYUN_IMG}:${VER}\`<br>\`${ALIYUN_IMG}:${MINOR}\`<br>\`${ALIYUN_IMG}:latest\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
