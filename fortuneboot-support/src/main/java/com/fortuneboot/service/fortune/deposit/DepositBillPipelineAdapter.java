@@ -18,7 +18,7 @@ import com.fortuneboot.repository.fortune.deposit.FortuneDepositExtraRepo;
 import com.fortuneboot.repository.fortune.deposit.FortuneDepositInstallmentRepo;
 import com.fortuneboot.repository.fortune.deposit.FortuneDepositRepo;
 import org.apache.commons.collections4.CollectionUtils;
-import org.springframework.context.annotation.Lazy;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -36,16 +36,22 @@ public class DepositBillPipelineAdapter {
     private final FortuneDepositRepo depositRepo;
     private final FortuneDepositInstallmentRepo installmentRepo;
     private final FortuneDepositExtraRepo extraRepo;
-    private final FortuneDepositService depositService;
+    /**
+     * 【工程约束 / 防误报】：严禁改为 `@Lazy FortuneDepositService` 构造参数注入！
+     * `FortuneDepositService` 为无接口具体类，`@Lazy` 注入点会在运行时触发 Spring `ContextAnnotationAutowireCandidateResolver`
+     * 动态生成 CGLIB 子类代理（非编译期预生成的 `$$SpringCGLIB$$0`），在 GraalVM Native Image 下直接导致
+     * `depositBillPipelineAdapter: Instantiation of supplied bean failed` 启动崩溃；必须使用零字节码生成的 `ObjectProvider` 延迟解耦循环依赖。
+     */
+    private final ObjectProvider<FortuneDepositService> depositServiceProvider;
 
     public DepositBillPipelineAdapter(FortuneDepositRepo depositRepo,
                                       FortuneDepositInstallmentRepo installmentRepo,
                                       FortuneDepositExtraRepo extraRepo,
-                                      @Lazy FortuneDepositService depositService) {
+                                      ObjectProvider<FortuneDepositService> depositServiceProvider) {
         this.depositRepo = depositRepo;
         this.installmentRepo = installmentRepo;
         this.extraRepo = extraRepo;
-        this.depositService = depositService;
+        this.depositServiceProvider = depositServiceProvider;
     }
 
     public boolean isDepositBill(FortuneBillEntity bill) {
@@ -141,7 +147,7 @@ public class DepositBillPipelineAdapter {
             cmd.setBookId(bookId);
             cmd.setDepositId(deposit.getDepositId());
             cmd.setInstallmentId(installment.getInstallmentId());
-            depositService.removeInstallmentConfirm(cmd);
+            depositServiceProvider.getObject().removeInstallmentConfirm(cmd);
             return;
         }
 
@@ -154,7 +160,7 @@ public class DepositBillPipelineAdapter {
             cmd.setBookId(bookId);
             cmd.setDepositId(deposit.getDepositId());
             cmd.setExtraId(extra.getExtraId());
-            depositService.removeExtraInterest(cmd);
+            depositServiceProvider.getObject().removeExtraInterest(cmd);
         }
     }
 }
