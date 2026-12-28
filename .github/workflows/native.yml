@@ -140,16 +140,13 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 使用 target: export 仅导出 Dockerfile 中 scratch 阶段里的单个可执行文件
       # cache-from / cache-to 使用 GitHub Actions Cache 存储 BuildKit 中间层，加速下次编译
       - name: Build and export native binary
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile
-          target: export
           platforms: ${{ matrix.platform }}
-          outputs: type=local,dest=./out/${{ matrix.output_dir }}
           cache-from: type=gha,scope=native-${{ matrix.output_dir }}
           cache-to: type=gha,mode=max,scope=native-${{ matrix.output_dir }}
           provenance: false
