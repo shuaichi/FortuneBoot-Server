@@ -94,6 +94,14 @@ public class FortuneBillEntity extends BaseEntity<FortuneBillEntity> {
     @TableField("goods_keeper_id")
     private Long goodsKeeperId;
 
+    @Schema(description = "关联存单ID")
+    @TableField("deposit_id")
+    private Long depositId;
+
+    @Schema(description = "存单派生流水角色（DepositBillRoleEnum）")
+    @TableField("deposit_bill_role")
+    private String depositBillRole;
+
     @Schema(description = "备注")
     @TableField("remark")
     private String remark;

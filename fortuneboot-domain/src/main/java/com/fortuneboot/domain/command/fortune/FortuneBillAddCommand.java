@@ -97,6 +97,12 @@ public class FortuneBillAddCommand {
 
     private Long expectedVersion;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long depositId;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String depositBillRole;
+
     public String getRequestIdOrUuid() {
         return requestId == null || requestId.isBlank() ? UUID.randomUUID().toString() : requestId;
     }

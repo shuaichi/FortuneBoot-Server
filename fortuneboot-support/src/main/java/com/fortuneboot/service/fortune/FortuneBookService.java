@@ -78,6 +78,9 @@ public class FortuneBookService {
     private final FortuneAccountRepo fortuneAccountRepo;
 
     private final FinanceOrderReferenceGuard financeOrderReferenceGuard;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.service.fortune.deposit.DepositReferenceGuard depositReferenceGuard;
     private final TransactionTemplate transactionTemplate;
 
     private final FortuneMemberRepo fortuneMemberRepo;
@@ -273,6 +276,9 @@ public class FortuneBookService {
         if (StringUtils.isNotBlank(bookModifyCommand.getDefaultCurrency())
                 && !StringUtils.equalsIgnoreCase(fortuneBookModel.getDefaultCurrency(), bookModifyCommand.getDefaultCurrency())) {
             financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookModifyCommand.getBookId());
+            if (depositReferenceGuard != null) {
+                depositReferenceGuard.ensureBookHasNoDepositHistory(bookModifyCommand.getBookId());
+            }
             boolean hasBills = fortuneBillRepo.exists(new LambdaQueryWrapper<FortuneBillEntity>()
                     .eq(FortuneBillEntity::getBookId, bookModifyCommand.getBookId()));
             if (hasBills) {
@@ -315,6 +321,9 @@ public class FortuneBookService {
             fortuneBookModel.checkGroupId(preGroupId);
             fortuneBookModel.checkRemoveDefault(fortuneGroupFactory.loadById(fortuneBookModel.getGroupId()));
             financeOrderReferenceGuard.ensureBookHasNoOrderHistory(bookId);
+            if (depositReferenceGuard != null) {
+                depositReferenceGuard.ensureBookHasNoDepositHistory(bookId);
+            }
             // 先删除并回滚账单余额（需在删除账本前完成，以便回滚上下文加载账本）
             fortuneBillService.removeByBookId(bookId);
             fortuneBookModel.deleteById();
@@ -456,6 +465,9 @@ public class FortuneBookService {
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
         if (checkOrderHistory) {
             financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+            if (depositReferenceGuard != null) {
+                depositReferenceGuard.ensureBooksHaveNoDepositHistory(bookIds);
+            }
             // 常规按分组清理账本时，需在删除账本前逐账本回滚已确认流水对分组账户余额的影响（与 remove(bookId) 对齐）
             for (Long bookId : bookIds) {
                 fortuneBillService.removeByBookId(bookId);

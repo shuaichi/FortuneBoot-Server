@@ -188,6 +188,9 @@ public class FortuneBillService {
     @Autowired(required = false)
     private FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
 
+    @Autowired(required = false)
+    private com.fortuneboot.service.fortune.deposit.DepositBillPipelineAdapter depositBillPipelineAdapter;
+
     private volatile TransactionTemplate cachedWriteTxTemplate;
     private volatile TransactionTemplate cachedReadOnlyTxTemplate;
     private volatile Boolean cachedIsMysql;
@@ -352,7 +355,7 @@ public class FortuneBillService {
         if (Objects.equals(BillTypeEnum.EXPENSE.getValue(), billType)
                 || Objects.equals(BillTypeEnum.INCOME.getValue(), billType)
                 || Objects.equals(BillTypeEnum.TRANSFER.getValue(), billType)) {
-            return billBo.getOrderId() == null;
+            return billBo.getOrderId() == null && billBo.getDepositId() == null;
         }
         if (Objects.equals(BillTypeEnum.ADVANCE.getValue(), billType)
                 || Objects.equals(BillTypeEnum.REIMBURSE.getValue(), billType)) {
@@ -645,7 +648,8 @@ public class FortuneBillService {
         Integer billType = billModel.getBillType();
         boolean ordinaryIncomeOrExpense = (Objects.equals(billType, BillTypeEnum.EXPENSE.getValue())
                 || Objects.equals(billType, BillTypeEnum.INCOME.getValue()))
-                && billModel.getOrderId() == null;
+                && billModel.getOrderId() == null
+                && billModel.getDepositId() == null;
         if (!ordinaryIncomeOrExpense) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
                     "仅普通收入或支出账单允许关联归物");
@@ -793,6 +797,43 @@ public class FortuneBillService {
             throw new ApiException(ErrorCode.Business.BILL_TYPE_ILLEGAL, String.valueOf(addCommand.getBillType()));
         }
         return this.addInternal(addCommand);
+    }
+
+    /**
+     * 供外层已按全局锁序（group -> deposit -> bill -> account）持有分组排他锁的存单写事务直接调用。
+     */
+    public Long addDepositDerivedBillInLockedGroup(FortuneBillAddCommand addCommand) {
+        if (addCommand == null || addCommand.getDepositId() == null
+                || StringUtils.isBlank(addCommand.getDepositBillRole())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_PARAM_INVALID, "存单派生流水必须指定存单ID与派生角色");
+        }
+        return this.addInternal(addCommand);
+    }
+
+    /**
+     * 供已持有分组排他锁的存单作废/撤销确认/干净重建路径直接删除派生流水并回退账户余额。
+     */
+    public void removeDepositDerivedBillInLockedGroup(Long bookId, Long billId) {
+        if (bookId == null || billId == null) {
+            return;
+        }
+        if (fortuneBillRepo.lockBill(billId) != 1) {
+            return;
+        }
+        FortuneBillEntity latest = fortuneBillRepo.selectByIdForUpdate(billId);
+        if (latest == null) {
+            return;
+        }
+        FortuneBillModel model = new FortuneBillModel(latest, fortuneBillRepo);
+        model.checkBookId(bookId);
+        this.refundBalance(model);
+        fortuneTagRelationRepo.removeByBillId(billId);
+        fortuneCategoryRelationRepo.removeByBillId(billId);
+        fortuneMemberRelationRepo.removeByBillId(billId);
+        fortuneBillExtraService.phyRemoveByBillId(billId);
+        model.deleteById();
+        fortuneFileRepo.removeByBillId(billId);
+        this.incrementBookBillRevision(bookId);
     }
 
     private void validatePublicBillType(Integer billType) {
@@ -1088,6 +1129,9 @@ public class FortuneBillService {
         if (orderPipelineAdapter.isOrderBill(originalBill)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
+        if (depositBillPipelineAdapter != null && depositBillPipelineAdapter.isDepositBill(originalBill)) {
+            depositBillPipelineAdapter.beforeBillModify(originalBill, modifyCommand);
+        }
 
         // 构建策略执行上下文并校验账本/分组可用状态
         BillStrategyContext context = this.buildContext(originalBill);
@@ -1169,6 +1213,9 @@ public class FortuneBillService {
 
         // 7. 更新账单主记录（并显式写回可能被清空为 null 的外键与置空备注字段，避免 MyBatis-Plus 忽略 null 导致旧值残留）
         originalBill.updateById();
+        if (depositBillPipelineAdapter != null && depositBillPipelineAdapter.isDepositBill(originalBill)) {
+            depositBillPipelineAdapter.afterBillModified(originalBill);
+        }
         if (Objects.isNull(originalBill.getAccountId())
                 || Objects.isNull(originalBill.getToAccountId())
                 || Objects.isNull(originalBill.getPayeeId())
@@ -1331,6 +1378,10 @@ public class FortuneBillService {
             orderPipelineAdapter.mutateState(preCheck, FinanceOrderEntryMutation.Operation.VOID);
             return;
         }
+        if (depositBillPipelineAdapter != null && depositBillPipelineAdapter.isDepositBill(preCheck)) {
+            depositBillPipelineAdapter.handleBillRemove(bookId, preCheck);
+            return;
+        }
         Long preGroupId = preResolveGroupId(bookId);
         executeOrdinaryBillWriteTxVoid(() -> {
             this.applyMysqlLockWaitTimeoutIfNeeded();
@@ -1347,6 +1398,9 @@ public class FortuneBillService {
         fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
+        if (depositBillPipelineAdapter != null && depositBillPipelineAdapter.isDepositBill(fortuneBillModel)) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_BILL_NOT_DELETABLE);
         }
         // 账户金额回滚
         this.refundBalance(fortuneBillModel);
@@ -1548,6 +1602,9 @@ public class FortuneBillService {
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
         }
+        if (depositBillPipelineAdapter != null) {
+            depositBillPipelineAdapter.beforeBillStateChange(fortuneBillModel);
+        }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
         if (Boolean.TRUE.equals(fortuneBillModel.getConfirm())) {
             return;
@@ -1588,6 +1645,9 @@ public class FortuneBillService {
         fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
+        if (depositBillPipelineAdapter != null) {
+            depositBillPipelineAdapter.beforeBillStateChange(fortuneBillModel);
         }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
         if (!Boolean.TRUE.equals(fortuneBillModel.getConfirm())) {
@@ -1638,6 +1698,9 @@ public class FortuneBillService {
         fortuneBookFactory.loadById(bookId).checkUsable();
         if (orderPipelineAdapter.isOrderBill(fortuneBillModel)) {
             throw new ApiException(ErrorCode.Business.ORDER_ENTRY_IMMUTABLE);
+        }
+        if (depositBillPipelineAdapter != null) {
+            depositBillPipelineAdapter.beforeBillStateChange(fortuneBillModel);
         }
         fortuneBillModel.checkBillTypeConfirmAndInclude();
         fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()

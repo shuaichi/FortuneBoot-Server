@@ -47,6 +47,7 @@
           AND b.recycle_bin = 0
           AND b.confirm = 1
           AND b.order_id IS NULL
+          AND b.deposit_id IS NULL
           AND b.bill_type IN (1, 2)
         GROUP BY b.goods_keeper_id
     </select>
@@ -111,6 +112,7 @@
                   AND b.recycle_bin = 0
                   AND b.confirm = 1
                   AND b.order_id IS NULL
+          AND b.deposit_id IS NULL
                   AND b.bill_type IN (1, 2)
                 GROUP BY b.goods_keeper_id
             ) agg ON agg.goods_keeper_id = gk.goods_keeper_id
@@ -179,6 +181,7 @@
                   AND b.recycle_bin = 0
                   AND b.confirm = 1
                   AND b.order_id IS NULL
+          AND b.deposit_id IS NULL
                   AND b.bill_type IN (1, 2)
                 GROUP BY b.goods_keeper_id
             ) agg ON agg.goods_keeper_id = gk.goods_keeper_id

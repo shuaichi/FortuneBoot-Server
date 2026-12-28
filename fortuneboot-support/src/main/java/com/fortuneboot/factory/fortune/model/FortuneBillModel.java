@@ -55,10 +55,12 @@ public class FortuneBillModel extends FortuneBillEntity {
             return;
         }
         LocalDateTime originalTradeTime = this.getTradeTime();
+        Long originalDepositId = this.getDepositId();
+        String originalDepositBillRole = this.getDepositBillRole();
         this.loadAddCommand(modifyCommand);
-        // 【工程约束 / 防误报】M0-S4 编辑流水空 tradeTime 严格保原值：
-        // BeanUtil.copyProperties 会在 modifyCommand.getTradeTime() == null 时将既有 this.tradeTime 覆写为 null，
-        // 编辑路径严禁置空或篡改为当前时间，必须 100% 恢复数据库原账单已有的历史 tradeTime。
+        // 【工程约束 / 防误报】M0-S4 编辑流水空 tradeTime 严格保原值，且严禁外部修改覆盖存单派生身份（depositId / depositBillRole）
+        this.setDepositId(originalDepositId);
+        this.setDepositBillRole(originalDepositBillRole);
         if (Objects.isNull(modifyCommand.getTradeTime())) {
             this.setTradeTime(originalTradeTime);
         }

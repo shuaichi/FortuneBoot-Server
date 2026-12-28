@@ -55,7 +55,9 @@ public class FlywayConfiguration {
                     "V1.8.2__grant_common_role_order_and_member_menus.sql",
                     "V1.8.2.1__m0_s5_migration_quarantine.sql",
                     "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql",
-                    "V1.8.3__bill_goods_keeper_link.sql"
+                    "V1.8.3__bill_goods_keeper_link.sql",
+                    "V1.9.0__deposit.sql",
+                    "V1.9.1__deposit_menu.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -76,7 +78,9 @@ public class FlywayConfiguration {
                     "V1.8.2__grant_common_role_order_and_member_menus.sql",
                     "V1.8.2.1__m0_s5_migration_quarantine.sql",
                     "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql",
-                    "V1.8.3__bill_goods_keeper_link.sql"
+                    "V1.8.3__bill_goods_keeper_link.sql",
+                    "V1.9.0__deposit.sql",
+                    "V1.9.1__deposit_menu.sql"
             }
     );
 
@@ -239,8 +243,18 @@ public class FlywayConfiguration {
             boolean v1821 = v181 && hasV1821Markers(metaData, catalog);
             boolean v1822 = v1821 && hasV1822Markers(metaData, catalog);
             boolean v183 = v1822 && hasV183Markers(metaData, catalog);
+            boolean v190 = v183 && hasV190Markers(metaData, catalog);
+            boolean v191 = v190 && hasV191Markers(conn);
 
             if (DbType.SQLITE.getDb().equals(dbType)) {
+                if (v191) {
+                    log.info(">>> SQLite 检测到 V1.9.1 累积完整结构特征，当前版本 >= V1.9.1");
+                    return "1.9.1";
+                }
+                if (v190) {
+                    log.info(">>> SQLite 检测到 V1.9.0 累积完整结构特征，当前版本 >= V1.9.0");
+                    return "1.9.0";
+                }
                 if (v183) {
                     log.info(">>> SQLite 检测到 V1.8.3 累积完整结构特征，当前版本 >= V1.8.3");
                     return "1.8.3";
@@ -299,7 +313,17 @@ public class FlywayConfiguration {
             boolean mysqlV1821 = mysqlV181 && v1821;
             boolean mysqlV1822 = mysqlV1821 && v1822;
             boolean mysqlV183 = mysqlV1822 && v183;
+            boolean mysqlV190 = mysqlV183 && v190;
+            boolean mysqlV191 = mysqlV190 && v191;
 
+            if (mysqlV191) {
+                log.info(">>> MySQL 检测到 V1.9.1 累积完整结构特征，当前版本 >= V1.9.1");
+                return "1.9.1";
+            }
+            if (mysqlV190) {
+                log.info(">>> MySQL 检测到 V1.9.0 累积完整结构特征，当前版本 >= V1.9.0");
+                return "1.9.0";
+            }
             if (mysqlV183) {
                 log.info(">>> MySQL 检测到 V1.8.3 累积完整结构特征，当前版本 >= V1.8.3");
                 return "1.8.3";
@@ -413,6 +437,23 @@ public class FlywayConfiguration {
 
     private boolean hasV183Markers(DatabaseMetaData metaData, String catalog) {
         return hasColumn(metaData, catalog, "fortune_bill", "goods_keeper_id");
+    }
+
+    private boolean hasV190Markers(DatabaseMetaData metaData, String catalog) {
+        return hasTable(metaData, catalog, "fortune_deposit")
+                && hasTable(metaData, catalog, "fortune_deposit_installment")
+                && hasTable(metaData, catalog, "fortune_deposit_extra")
+                && hasColumn(metaData, catalog, "fortune_bill", "deposit_id")
+                && hasColumn(metaData, catalog, "fortune_bill", "deposit_bill_role");
+    }
+
+    private boolean hasV191Markers(Connection conn) {
+        try (var stmt = conn.createStatement();
+             var rs = stmt.executeQuery("SELECT 1 FROM sys_menu WHERE menu_id = 98 AND router_name = 'FortuneDeposit'")) {
+            return rs.next();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private boolean hasTable(DatabaseMetaData metaData, String catalog, String tableName) {

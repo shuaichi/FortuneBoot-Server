@@ -65,6 +65,10 @@ public class FortuneBillBo {
      */
     private String goodsKeeperName;
 
+    private Long depositId;
+
+    private String depositBillRole;
+
     @ExcelColumn(name = "账户")
     private String accountName;
 

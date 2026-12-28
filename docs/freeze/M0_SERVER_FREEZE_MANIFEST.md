@@ -24,7 +24,7 @@
 - **安全过滤器端点**：`SecurityConfig` 注册 **1** 条 `POST /logout` 登出端点。
 - **生效 HTTP 端点总数**：`256 + 1 = 257` 条（M0 全程零新增、零删除、零签名漂移）。
 - **规范化文本规则**：每行格式为 `<HTTP_METHOD> <PATH>`，按 UTF-8 字典序升序排列，行间以单个 `\n`（LF）连接，首尾无多余空行。
-- Endpoints-Canonical-SHA256: `c18fa888cf2b31f251a873ffe3e32cd2941f3514145e3a10f6fb8446d4b57f3e`
+- Endpoints-Canonical-SHA256: `d37e3498a6b35b1616b5a1a3fd050777f00d21ab62087deaacd3a6402171b8de`
 
 ### 2.2 分控制器映射计数明细
 
@@ -38,6 +38,7 @@
 | 6 | `com.fortuneboot.rest.fortune` | `FortuneBookRest` | 12 |
 | 7 | `com.fortuneboot.rest.fortune` | `FortuneCategoryRest` | 11 |
 | 8 | `com.fortuneboot.rest.fortune` | `FortuneCurrencyRest` | 2 |
+| 8a | `com.fortuneboot.rest.fortune` | `FortuneDepositRest` | 17 |
 | 9 | `com.fortuneboot.rest.fortune` | `FortuneFileRest` | 1 |
 | 10 | `com.fortuneboot.rest.fortune` | `FortuneFinanceOrderRest` | 8 |
 | 11 | `com.fortuneboot.rest.fortune` | `FortuneFinanceOrderV2Rest` | 15 |
@@ -57,7 +58,7 @@
 | 25 | `com.fortuneboot.rest.system` | `SysRoleRest` | 12 |
 | 26 | `com.fortuneboot.rest.system` | `SysUserRest` | 10 |
 | 27 | `com.fortuneboot.config` | `SecurityConfig` (`POST /logout`) | 1 |
-| **合计** | — | **26 个控制器 + SecurityConfig** | **259** |
+| **合计** | — | **27 个控制器 + SecurityConfig** | **276** |
 
 ### 2.3 全量 257 条字典序生效 HTTP 端点清单
 
@@ -105,6 +106,13 @@ GET /fortune/category/getListPage
 GET /fortune/category/getPage
 GET /fortune/category/{bookId}/getEnableList
 GET /fortune/currency
+GET /fortune/deposit/exportHuman
+GET /fortune/deposit/exportMachine
+GET /fortune/deposit/getPage
+GET /fortune/deposit/overview
+GET /fortune/deposit/reminders
+GET /fortune/deposit/shareSnapshot
+GET /fortune/deposit/{bookId}/{depositId}
 GET /fortune/finance/order/getPage
 GET /fortune/finance/order/v2/page
 GET /fortune/finance/order/v2/{bookId}/options
@@ -270,6 +278,16 @@ POST /fortune/bill/{bookId}/import
 POST /fortune/book/base/add
 POST /fortune/category/add
 POST /fortune/currency/refresh
+POST /fortune/deposit/add
+POST /fortune/deposit/addExtraInterest
+POST /fortune/deposit/confirmInstallment
+POST /fortune/deposit/earlyWithdraw
+POST /fortune/deposit/modify
+POST /fortune/deposit/previewEarlyWithdraw
+POST /fortune/deposit/previewSchedule
+POST /fortune/deposit/removeExtraInterest
+POST /fortune/deposit/removeInstallmentConfirm
+POST /fortune/deposit/void
 POST /fortune/finance/order/add
 POST /fortune/finance/order/v2/create
 POST /fortune/finance/order/v2/{bookId}/{orderId}/entries
