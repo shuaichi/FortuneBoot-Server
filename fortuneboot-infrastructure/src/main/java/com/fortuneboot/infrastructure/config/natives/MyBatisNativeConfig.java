@@ -111,19 +111,29 @@ import org.springframework.core.ResolvableType;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
 
+import java.io.File;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.lang.reflect.WildcardType;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.MathContext;
 import java.math.RoundingMode;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URL;
+import java.nio.file.Path;
+import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.Month;
 import java.time.MonthDay;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
@@ -138,6 +148,7 @@ import java.time.chrono.ChronoLocalDateTime;
 import java.time.chrono.ChronoZonedDateTime;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAccessor;
+import java.time.temporal.TemporalAmount;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -218,7 +229,7 @@ public class MyBatisNativeConfig {
             // 【工程约束 / 防误报】MyBatis-Plus LambdaUtils.extract 同时存在两条路径：
             // 1) 反射调用捕获 Lambda 实例上的 writeReplace() 获取 java.lang.invoke.SerializedLambda -> ReflectLambdaMeta；
             // 2) 回退路径通过 ObjectOutputStream 序列化并替换为 com.baomidou.mybatisplus.core.toolkit.support.SerializedLambda -> ShadowLambdaMeta。
-            // GraalVM 25 下不仅需要注册序列化元数据，还必须显式赋予构造函数、方法与字段反射权限（不可无参调用 registerType，否则生成空 {}）。
+            // GraalVM 25 下不仅需要注册序列化元数据，还必须显式赋予构造函数、方法、字段及数组反射权限。
             hints.serialization().registerType(SerializedLambda.class);
             hints.serialization().registerType(SFunction.class);
             hints.serialization().registerType(java.lang.invoke.SerializedLambda.class);
@@ -226,7 +237,6 @@ public class MyBatisNativeConfig {
                     SFunction.class,
                     SerializedLambda.class,
                     java.lang.invoke.SerializedLambda.class,
-                    Object[].class,
                     LambdaUtils.class,
                     ColumnCache.class,
                     LambdaMeta.class,
@@ -236,14 +246,14 @@ public class MyBatisNativeConfig {
                     TableInfo.class,
                     TableFieldInfo.class,
                     TableInfoHelper.class
-            ).forEach(type -> hints.reflection().registerType(type, FULL_REFLECTION));
+            ).forEach(type -> registerWithArrays(hints, type, FULL_REFLECTION));
 
             hints.proxies().registerJdkProxy(StatementHandler.class);
             hints.proxies().registerJdkProxy(Executor.class);
             hints.proxies().registerJdkProxy(ResultSetHandler.class);
             hints.proxies().registerJdkProxy(ParameterHandler.class);
 
-            // 注册 MyBatis-Plus Wrapper 动态 SQL 片段、分页模型及拦截器反射元数据（供内置 BaseMapper OGNL 表达式 ew.xxx 调用）
+            // 注册 MyBatis-Plus Wrapper 动态 SQL 片段、分页模型及拦截器反射与数组元数据
             Stream.of(
                     AbstractWrapper.class,
                     LambdaQueryWrapper.class,
@@ -271,7 +281,7 @@ public class MyBatisNativeConfig {
                     IRepository.class,
                     ServiceImpl.class,
                     IService.class
-            ).forEach(type -> hints.reflection().registerType(type, FULL_REFLECTION));
+            ).forEach(type -> registerWithArrays(hints, type, FULL_REFLECTION));
 
             hints.reflection().registerType(BoundSql.class, FULL_REFLECTION);
             hints.reflection().registerType(RoutingStatementHandler.class, MemberCategory.ACCESS_DECLARED_FIELDS);
@@ -296,17 +306,36 @@ public class MyBatisNativeConfig {
             }
         }
 
+        private void registerWithArrays(RuntimeHints hints, Class<?> type, MemberCategory... categories) {
+            if (type == null || type.isPrimitive() || type == void.class || type == Void.TYPE) {
+                return;
+            }
+            hints.reflection().registerType(type, categories);
+            if (!type.isArray()) {
+                Class<?> array1d = type.arrayType();
+                hints.reflection().registerType(array1d);
+                hints.reflection().registerType(array1d.arrayType());
+            }
+        }
+
         /**
-         * 【工程约束 / 防误报】GraalVM 25 (JEP 严格可达性元数据模式) 下，连 JDK 标准库接口/类的方法若通过
-         * Method.invoke 反射调用（例如 MyBatis XML / @Select("<script>") 中的 OGNL 表达式
-         * {@code !billTypes.isEmpty()}、{@code query.accountIds.size() > 0}、{@code <foreach>} 迭代器，
-         * 以及传入 {@code List.of(...)} / {@code Set.of(...)} / {@code Stream.toList()} / {@code Collections.emptyList()}
-         * 等包级私有不可变集合时 OgnlRuntime 回退解析到 {@code java.util.Collection#isEmpty()} 接口方法），
-         * 未注册都会在运行时直接抛出 {@code org.graalvm.nativeimage.MissingReflectionRegistrationError}。
-         * 此处统一注册所有 JDK 集合接口、实现类、不可变/包装集合运行时具体类以及常用标量/时间/数值类型，彻底消除逐个补洞。
+         * 【工程约束 / 防误报】GraalVM 25 严格可达性模式下：
+         * 1) MyBatis OGNL 反射调用 JDK 集合接口（如 {@code Collection#isEmpty()}）与不可变集合需要显式注册接口和运行时类；
+         * 2) Jackson 3 序列化 {@code List.of(...)} / {@code Stream.toList()} / {@code Set.of()} 等包含 {@code E...}
+         *    变长参数构造器的集合，以及 Hutool {@code ArrayUtil.newArray} 创建数组时，会调用 {@code Array.newInstance(E.class, 0)}，
+         *    因此所有 JDK 集合/标量/时间/数值类型必须同步注册 {@code T[]} 与 {@code T[][]} 数组类型，以及全部 8 种基本类型一维/二维数组；
+         * 3) Hutool 5.8 {@code RecordUtil} 在 Java 14+ 下通过反射加载 {@code java.lang.reflect.RecordComponent}，必须一并注册。
          */
         private void registerJdkOgnlAndValueTypes(RuntimeHints hints) {
-            // 1. JDK 集合与迭代核心接口 + 常用集合实现类
+            // 0. 8 种 Java 基本类型的一维与二维数组
+            Stream.of(
+                    boolean[].class, byte[].class, short[].class, char[].class,
+                    int[].class, long[].class, float[].class, double[].class,
+                    boolean[][].class, byte[][].class, short[][].class, char[][].class,
+                    int[][].class, long[][].class, float[][].class, double[][].class
+            ).forEach(arrType -> hints.reflection().registerType(arrType));
+
+            // 1. JDK 集合与迭代核心接口 + 常用集合实现类（同步注册 T[] / T[][]）
             Stream.of(
                     Iterable.class,
                     Iterator.class,
@@ -350,7 +379,7 @@ public class MyBatisNativeConfig {
                     ConcurrentHashMap.class,
                     CopyOnWriteArrayList.class,
                     CopyOnWriteArraySet.class
-            ).forEach(type -> hints.reflection().registerType(type, JDK_PUBLIC_REFLECTION));
+            ).forEach(type -> registerWithArrays(hints, type, JDK_PUBLIC_REFLECTION));
 
             // 2. JDK 内部包级私有不可变集合与包装集合（通过运行时实例动态取 getClass()，无需编译期 --add-opens）
             Set<Class<?>> runtimeCollectionClasses = new LinkedHashSet<>(Arrays.asList(
@@ -409,14 +438,18 @@ public class MyBatisNativeConfig {
                         MemberCategory.ACCESS_PUBLIC_FIELDS);
             }
 
-            // 3. JDK 常用标量、字符串、数值、日期时间类型（供 OGNL 比较/方法调用、MyBatis TypeHandler、Hutool Convert 及 SpEL 反射使用）
+            // 3. JDK 常用标量、Record、字符串、数值、日期时间、IO/网络与异常类型（同步注册 T[] / T[][]）
             Stream.of(
                     Object.class,
                     Class.class,
+                    Record.class,
+                    RecordComponent.class,
+                    Void.class,
                     Comparable.class,
                     CharSequence.class,
                     String.class,
                     StringBuilder.class,
+                    StringBuffer.class,
                     Enum.class,
                     Number.class,
                     Boolean.class,
@@ -430,17 +463,24 @@ public class MyBatisNativeConfig {
                     BigDecimal.class,
                     BigInteger.class,
                     RoundingMode.class,
+                    MathContext.class,
                     Optional.class,
+                    OptionalInt.class,
+                    OptionalLong.class,
+                    OptionalDouble.class,
                     UUID.class,
                     Locale.class,
+                    Currency.class,
                     TimeZone.class,
                     Date.class,
                     Calendar.class,
+                    GregorianCalendar.class,
                     java.sql.Date.class,
                     java.sql.Time.class,
                     java.sql.Timestamp.class,
                     Temporal.class,
                     TemporalAccessor.class,
+                    TemporalAmount.class,
                     ChronoLocalDate.class,
                     ChronoLocalDateTime.class,
                     ChronoZonedDateTime.class,
@@ -448,8 +488,10 @@ public class MyBatisNativeConfig {
                     LocalTime.class,
                     LocalDateTime.class,
                     Year.class,
+                    Month.class,
                     YearMonth.class,
                     MonthDay.class,
+                    DayOfWeek.class,
                     Instant.class,
                     Duration.class,
                     Period.class,
@@ -457,8 +499,18 @@ public class MyBatisNativeConfig {
                     ZoneOffset.class,
                     ZonedDateTime.class,
                     OffsetDateTime.class,
-                    OffsetTime.class
-            ).forEach(type -> hints.reflection().registerType(type, JDK_PUBLIC_REFLECTION));
+                    OffsetTime.class,
+                    File.class,
+                    Path.class,
+                    URI.class,
+                    URL.class,
+                    InetAddress.class,
+                    InetSocketAddress.class,
+                    Throwable.class,
+                    Exception.class,
+                    RuntimeException.class,
+                    StackTraceElement.class
+            ).forEach(type -> registerWithArrays(hints, type, JDK_PUBLIC_REFLECTION));
         }
     }
 
@@ -529,8 +581,11 @@ public class MyBatisNativeConfig {
         }
 
         private void registerReflectionTypeIfNecessary(Class<?> type, RuntimeHints hints) {
-            if (type != null && !type.isPrimitive() && !type.getName().startsWith("java")) {
+            if (type != null && !type.isPrimitive() && type != void.class && !type.getName().startsWith("java")) {
                 hints.reflection().registerType(type, MemberCategory.values());
+                if (!type.isArray()) {
+                    hints.reflection().registerType(type.arrayType());
+                }
             }
         }
 

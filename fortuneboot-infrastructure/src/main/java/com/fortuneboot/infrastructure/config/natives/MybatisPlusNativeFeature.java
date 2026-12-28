@@ -19,11 +19,12 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.type.classreading.CachingMetadataReaderFactory;
 import org.springframework.core.type.classreading.MetadataReader;
 
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
- * GraalVM Native Image 编译期 Feature：注册 MyBatis-Plus SFunction Lambda 捕获类与核心代理反射。
+ * GraalVM Native Image 编译期 Feature：注册 MyBatis-Plus SFunction Lambda 捕获类、核心代理及业务数组反射。
  *
  * @author zhangchi118
  * @date 2026/1/8 23:35
@@ -34,27 +35,31 @@ public class MybatisPlusNativeFeature implements Feature {
     private static final Logger log = LoggerFactory.getLogger(MybatisPlusNativeFeature.class);
     private static final String CLASS_PATTERN = "classpath*:com/fortuneboot/**/*.class";
 
+    private Set<Class<?>> scannedProjectClasses = Collections.emptySet();
+
     @Override
     public void duringSetup(DuringSetupAccess access) {
-        Set<Class<?>> lambdaClasses = scanLambdaCapturingClasses(access);
-        for (Class<?> clazz : lambdaClasses) {
-            RuntimeSerialization.registerLambdaCapturingClass(clazz);
+        this.scannedProjectClasses = scanProjectClasses(access);
+        int lambdaCount = 0;
+        for (Class<?> clazz : this.scannedProjectClasses) {
+            if (!clazz.isAnnotation()) {
+                RuntimeSerialization.registerLambdaCapturingClass(clazz);
+                lambdaCount++;
+            }
         }
         RuntimeSerialization.register(
                 SerializedLambda.class,
                 java.lang.invoke.SerializedLambda.class,
                 Object[].class
         );
-        log.info("[Native][LambdaRegister] 成功注册了 {} 个可能会使用 Lambda 表达式的类", lambdaClasses.size());
+        log.info("[Native][LambdaRegister] 成功注册了 {} 个可能会使用 Lambda 表达式的类", lambdaCount);
     }
 
     /**
-     * 【工程约束 / 防误报】原先的 ClassPathScanningCandidateComponentProvider(false) 会过滤掉 abstract 类与 interface，
-     * 导致使用 LambdaQueryWrapper 的抽象基类（如 AbstractLambdaQuery）和带有 default 方法的仓储接口（如 FortuneBillRepo）
-     * 以及非独立内部类未被注册到 RuntimeSerialization.registerLambdaCapturingClass，运行时触发 SerializedLambda 解析失败。
-     * 此处改用字节码资源全扫描，确保所有业务类、抽象基类、default 方法接口与内部类全部纳入 Lambda 捕获注册。
+     * 【工程约束 / 防误报】使用字节码全扫描覆盖所有具体类、abstract 抽象基类（如 AbstractLambdaQuery）、
+     * 含 default 方法的接口（如 FortuneBillRepo）及内部类。
      */
-    private Set<Class<?>> scanLambdaCapturingClasses(DuringSetupAccess access) {
+    private Set<Class<?>> scanProjectClasses(FeatureAccess access) {
         Set<Class<?>> result = new LinkedHashSet<>();
         try {
             ClassLoader appClassLoader = access.getApplicationClassLoader();
@@ -81,12 +86,12 @@ public class MybatisPlusNativeFeature implements Feature {
                         // ignore non-loadable compile-only classes
                     }
                 }
-                if (clazz != null && !clazz.isAnnotation() && !clazz.isPrimitive() && !clazz.isSynthetic()) {
+                if (clazz != null && !clazz.isPrimitive() && clazz != void.class && !clazz.isSynthetic()) {
                     result.add(clazz);
                 }
             }
         } catch (Exception e) {
-            throw new RuntimeException("Failed to scan lambda capturing classes", e);
+            throw new RuntimeException("Failed to scan project classes for GraalVM native feature", e);
         }
         return result;
     }
@@ -101,10 +106,25 @@ public class MybatisPlusNativeFeature implements Feature {
         register(ReflectLambdaMeta.class);
         register(ShadowLambdaMeta.class);
         register(IdeaProxyLambdaMeta.class);
+
+        // 【工程约束 / 防误报】在 GraalVM Hosted Feature 层为全部业务类双重兜底注册一维/二维数组实例化能力（Array.newInstance）
+        Set<Class<?>> classesToRegister = this.scannedProjectClasses.isEmpty()
+                ? scanProjectClasses(access)
+                : this.scannedProjectClasses;
+        for (Class<?> clazz : classesToRegister) {
+            RuntimeReflection.register(clazz);
+            if (!clazz.isArray()) {
+                Class<?> array1d = clazz.arrayType();
+                RuntimeReflection.register(array1d, array1d.arrayType());
+            }
+        }
     }
 
     private void register(Class<?> type) {
         RuntimeReflection.register(type);
+        if (!type.isArray()) {
+            RuntimeReflection.register(type.arrayType());
+        }
         RuntimeReflection.register(type.getDeclaredConstructors());
         RuntimeReflection.register(type.getDeclaredMethods());
         RuntimeReflection.register(type.getDeclaredFields());

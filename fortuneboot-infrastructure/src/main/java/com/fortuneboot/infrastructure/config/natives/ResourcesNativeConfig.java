@@ -264,12 +264,13 @@ public class ResourcesNativeConfig {
             hints.reflection().registerType(TypeReference.of("com.alibaba.druid.wall.WallFilter"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS);
             hints.reflection().registerType(TypeReference.of("com.alibaba.druid.filter.logging.Slf4jLogFilter"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS);
 
-            // 【工程约束 / 防误报】Hutool 树结构（分类树/菜单树 Jackson 输出）与 UserAgent（登录日志解析与在线会话序列化）
-            // 在 GraalVM 25 下通过 Jackson / BeanUtil 访问全部 public 方法与字段，需完整注册避免树接口或在线用户列表反射报错。
-            String[] hutoolReflectTypes = new String[]{
+            // 【工程约束 / 防误报】Hutool 树结构（分类树/菜单树 Jackson 输出）、UserAgent（登录日志与会话序列化）及 Spring Security 权限对象
+            // 在 GraalVM 25 + Jackson 3 下不仅需要方法/字段反射，放入 List/Set 序列化时还会触发 Array.newInstance(T.class, 0)，因此同步注册 T[] 与 T[][]。
+            String[] hutoolAndSecurityReflectTypes = new String[]{
                     "cn.hutool.core.map.MapUtil",
                     "cn.hutool.core.util.StrUtil",
                     "cn.hutool.core.bean.BeanUtil",
+                    "cn.hutool.core.bean.RecordUtil",
                     "cn.hutool.core.convert.Convert",
                     "cn.hutool.core.lang.tree.Node",
                     "cn.hutool.core.lang.tree.Tree",
@@ -279,18 +280,21 @@ public class ResourcesNativeConfig {
                     "cn.hutool.http.useragent.Browser",
                     "cn.hutool.http.useragent.OS",
                     "cn.hutool.http.useragent.Platform",
-                    "cn.hutool.http.useragent.Engine"
+                    "cn.hutool.http.useragent.Engine",
+                    "org.springframework.security.core.GrantedAuthority",
+                    "org.springframework.security.core.authority.SimpleGrantedAuthority"
             };
-            for (String hutoolType : hutoolReflectTypes) {
-                hints.reflection().registerType(TypeReference.of(hutoolType),
+            for (String typeName : hutoolAndSecurityReflectTypes) {
+                hints.reflection().registerType(TypeReference.of(typeName),
                         MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
                         MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
                         MemberCategory.INVOKE_PUBLIC_METHODS,
                         MemberCategory.INVOKE_DECLARED_METHODS,
                         MemberCategory.ACCESS_PUBLIC_FIELDS,
                         MemberCategory.ACCESS_DECLARED_FIELDS);
+                hints.reflection().registerType(TypeReference.of(typeName + "[]"));
+                hints.reflection().registerType(TypeReference.of(typeName + "[][]"));
             }
-            hints.reflection().registerType(TypeReference.of("org.springframework.security.core.authority.SimpleGrantedAuthority"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS, MemberCategory.ACCESS_DECLARED_FIELDS);
 
             // ================= 5. OSHI 与 JNA (服务器监控核心) =================
 
@@ -323,6 +327,7 @@ public class ResourcesNativeConfig {
                         // JNA 必须通过 public 字段的顺序来对齐 C 语言结构体的内存！
                         MemberCategory.ACCESS_PUBLIC_FIELDS,
                         MemberCategory.ACCESS_DECLARED_FIELDS);
+                hints.reflection().registerType(TypeReference.of(struct + "[]"));
             }
 
             // 5.3 注册 JNA 核心底层类的反射调用
@@ -356,10 +361,13 @@ public class ResourcesNativeConfig {
                             .filter(name -> name.startsWith("org/openxmlformats/schemas/"))
                             .filter(name -> name.endsWith("Impl.class") || name.endsWith("$Enum.class"))
                             .map(name -> name.substring(0, name.length() - ".class".length()).replace('/', '.'))
-                            .forEach(name -> hints.reflection().registerType(TypeReference.of(name),
-                                    MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
-                                    MemberCategory.INVOKE_PUBLIC_METHODS,
-                                    MemberCategory.ACCESS_PUBLIC_FIELDS));
+                            .forEach(name -> {
+                                hints.reflection().registerType(TypeReference.of(name),
+                                        MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+                                        MemberCategory.INVOKE_PUBLIC_METHODS,
+                                        MemberCategory.ACCESS_PUBLIC_FIELDS);
+                                hints.reflection().registerType(TypeReference.of(name + "[]"));
+                            });
                 }
             } catch (ClassNotFoundException | IOException | URISyntaxException e) {
                 throw new IllegalStateException("注册 Apache POI OOXML schema native hints 失败", e);
