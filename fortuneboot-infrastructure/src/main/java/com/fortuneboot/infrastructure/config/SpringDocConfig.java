@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class SpringDocConfig {
 
-    private static final String DEFAULT_API_VERSION = "1.8.2";
+    private static final String DEFAULT_API_VERSION = "1.9.0";
 
     @Bean
     public OpenAPI fortuneBootApi(FortuneBootConfig fortuneBootConfig) {

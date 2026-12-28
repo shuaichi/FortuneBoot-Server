@@ -1,4 +1,4 @@
-# FortuneBoot-Server v1.8.2-freeze 服务端不可变封版清单（G-M0-01 & G-M0-04）
+# FortuneBoot-Server v1.9.0 服务端不可变封版清单（兼容 M0 v1.8.2-freeze 基线）
 
 本文档为好记（FortuneBoot）v3.0 冻结规范 **M0 阶段服务端封版权威清单**，由自动化门禁测试 `FortuneM0P4ServerTlsAndFreezeGateTest` 在每次构建期针对真实 Spring Web 上下文、DTO 字节码反射元数据与容器配置文件执行逐项一致性校验。任何未获架构解冻批准的端点增删改、`@Size` 校验回退或明文密钥入库均会导致门禁硬阻断。
 

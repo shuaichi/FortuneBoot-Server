@@ -108,17 +108,38 @@ class FortuneM0P1ContractSqliteTest extends AbstractSqliteIntegrationTest {
     }
 
     @Test
-    @DisplayName("M0-S1：GET /getApiVersion 与 OpenAPI Info.version 均精确返回 1.8.2（无 v 前缀，空白配置兜底 1.8.2）")
-    void m0s1_apiVersionAndOpenApiInfoVersionUnifiedTo182() {
-        assertThat(loginRest.getApiVersion().getData()).isEqualTo("1.8.2");
+    @DisplayName("M0-S1：GET /getApiVersion 与 OpenAPI Info.version 均精确返回 1.9.0（无 v 前缀，空白配置兜底 1.9.0）")
+    void m0s1_apiVersionAndOpenApiInfoVersionUnifiedTo182() throws Exception {
+        assertThat(loginRest.getApiVersion().getData()).isEqualTo("1.9.0");
         assertThat(openAPI.getInfo()).isNotNull();
-        assertThat(openAPI.getInfo().getVersion()).isEqualTo("1.8.2");
+        assertThat(openAPI.getInfo().getVersion()).isEqualTo("1.9.0");
 
         SpringDocConfig springDocConfig = new SpringDocConfig();
         FortuneBootConfig blankVersionConfig = new FortuneBootConfig();
         blankVersionConfig.setVersion("   ");
-        assertThat(springDocConfig.fortuneBootApi(blankVersionConfig).getInfo().getVersion()).isEqualTo("1.8.2");
-        assertThat(springDocConfig.fortuneBootApi(null).getInfo().getVersion()).isEqualTo("1.8.2");
+        assertThat(springDocConfig.fortuneBootApi(blankVersionConfig).getInfo().getVersion()).isEqualTo("1.9.0");
+        assertThat(springDocConfig.fortuneBootApi(null).getInfo().getVersion()).isEqualTo("1.9.0");
+
+        Path repoRoot = Path.of("").toAbsolutePath();
+        if (!repoRoot.resolve("pom.xml").toFile().exists() || !repoRoot.resolve("sql").toFile().exists()) {
+            repoRoot = repoRoot.getParent();
+        }
+        Path mysqlDir = repoRoot.resolve("fortuneboot-infrastructure/src/main/resources/db/migration/mysql");
+        Path sqliteDir = repoRoot.resolve("fortuneboot-infrastructure/src/main/resources/db/migration/sqlite");
+        List<String> mysqlScripts = java.nio.file.Files.list(mysqlDir)
+                .map(path -> path.getFileName().toString())
+                .sorted()
+                .toList();
+        List<String> sqliteScripts = java.nio.file.Files.list(sqliteDir)
+                .map(path -> path.getFileName().toString())
+                .sorted()
+                .toList();
+        assertThat(mysqlScripts).endsWith("V1.8.0__finance_order_ledger.sql", "V1.9.0__upgrade_v1_9_0.sql");
+        assertThat(sqliteScripts).endsWith("V1.8.0__finance_order_ledger.sql", "V1.9.0__upgrade_v1_9_0.sql");
+        assertThat(repoRoot.resolve("sql/fortune-update-v1.9.0.sql")).exists();
+        assertThat(repoRoot.resolve("sql/fortune-update-v1.8.1.sql")).doesNotExist();
+        assertThat(repoRoot.resolve("sql/fortune-update-v1.8.2.sql")).doesNotExist();
+        assertThat(repoRoot.resolve("sql/fortune-update-v1.8.3.sql")).doesNotExist();
     }
 
     @Test
