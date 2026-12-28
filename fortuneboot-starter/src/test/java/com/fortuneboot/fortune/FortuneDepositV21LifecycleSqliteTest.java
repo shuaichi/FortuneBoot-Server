@@ -665,6 +665,73 @@ class FortuneDepositV21LifecycleSqliteTest extends AbstractSqliteIntegrationTest
         }
     }
 
+    @Test
+    @DisplayName("6. 按期付息四档频率契约对齐：1=按月、2=按季、3=按半年、4=按年 预览与建单闭环")
+    void periodicPayFrequencies_semiAnnualAndAnnual_previewAndAdd() {
+        Long groupId = createGroup("付息频率四档对齐组-" + System.nanoTime(), "CNY");
+        Long bookId = createBook(groupId, "定存频率账本", "CNY");
+        Long cardId = createBankCard(groupId, "工行储蓄卡", "CNY", new BigDecimal("50000.00"), "6222021000001122");
+
+        // 按半年付息（wire value = 3，stepMonths = 6）：2 年（24 个月）10,000 元 @ 2.40% (30/360) -> 4 期 * 120.00 = 480.00
+        DepositPreviewScheduleCommand semiAnnualPreviewCmd = new DepositPreviewScheduleCommand();
+        semiAnnualPreviewCmd.setBookId(bookId);
+        semiAnnualPreviewCmd.setBankAccountId(cardId);
+        semiAnnualPreviewCmd.setPrincipal(new BigDecimal("10000.00"));
+        semiAnnualPreviewCmd.setAnnualRate(new BigDecimal("2.4000"));
+        semiAnnualPreviewCmd.setStartDate(LocalDate.of(2026, 12, 28));
+        semiAnnualPreviewCmd.setTermMonths(24);
+        semiAnnualPreviewCmd.setInterestType(DepositInterestTypeEnum.PERIODIC.getValue());
+        semiAnnualPreviewCmd.setPayFrequency(3);
+        semiAnnualPreviewCmd.setDayCountType(DepositDayCountEnum.THIRTY_360.getValue());
+        DepositSchedulePreviewVo semiPreview = fortuneDepositRest.previewSchedule(semiAnnualPreviewCmd).getData();
+        assertThat(semiPreview.getInstallmentCount()).isEqualTo(4);
+        assertThat(semiPreview.getTotalInterest()).isEqualByComparingTo("480.00");
+        assertThat(semiPreview.getInstallments())
+                .allMatch(i -> i.getInterestAmount().compareTo(new BigDecimal("120.00")) == 0);
+
+        // 按年付息（wire value = 4，stepMonths = 12）：5 年（60 个月）10,000 元 @ 2.00% (30/360) -> 5 期 * 200.00 = 1000.00
+        DepositPreviewScheduleCommand annualPreviewCmd = new DepositPreviewScheduleCommand();
+        annualPreviewCmd.setBookId(bookId);
+        annualPreviewCmd.setBankAccountId(cardId);
+        annualPreviewCmd.setPrincipal(new BigDecimal("10000.00"));
+        annualPreviewCmd.setAnnualRate(new BigDecimal("2.0000"));
+        annualPreviewCmd.setStartDate(LocalDate.of(2026, 12, 28));
+        annualPreviewCmd.setTermMonths(60);
+        annualPreviewCmd.setInterestType(DepositInterestTypeEnum.PERIODIC.getValue());
+        annualPreviewCmd.setPayFrequency(4);
+        annualPreviewCmd.setDayCountType(DepositDayCountEnum.THIRTY_360.getValue());
+        DepositSchedulePreviewVo annualPreview = fortuneDepositRest.previewSchedule(annualPreviewCmd).getData();
+        assertThat(annualPreview.getInstallmentCount()).isEqualTo(5);
+        assertThat(annualPreview.getTotalInterest()).isEqualByComparingTo("1000.00");
+        assertThat(annualPreview.getInstallments())
+                .allMatch(i -> i.getInterestAmount().compareTo(new BigDecimal("200.00")) == 0);
+        assertThat(annualPreview.getInstallments().get(4).getPrincipalAmount()).isEqualByComparingTo("10000.00");
+
+        // 实际建单验证：按半年(3) 与 按年(4) 均可正常持久化并输出准确描述
+        FortuneDepositDetailVo semiDep = fortuneDepositService.add(buildAddCmd(
+                bookId, cardId, "两年按半年付息存单",
+                new BigDecimal("10000.00"), new BigDecimal("2.4000"),
+                LocalDate.of(2026, 12, 28), 24,
+                DepositInterestTypeEnum.PERIODIC.getValue(), 3,
+                DepositFundingModeEnum.TRANSFER_FROM_CARD.getValue(), "req-freq-3"));
+        assertThat(semiDep.getPayFrequency()).isEqualTo(DepositPayFrequencyEnum.SEMI_ANNUALLY.getValue());
+        assertThat(semiDep.getInstallments()).hasSize(4);
+
+        FortuneDepositDetailVo annualDep = fortuneDepositService.add(buildAddCmd(
+                bookId, cardId, "五年按年付息存单",
+                new BigDecimal("10000.00"), new BigDecimal("2.0000"),
+                LocalDate.of(2026, 12, 28), 60,
+                DepositInterestTypeEnum.PERIODIC.getValue(), 4,
+                DepositFundingModeEnum.TRANSFER_FROM_CARD.getValue(), "req-freq-4"));
+        assertThat(annualDep.getPayFrequency()).isEqualTo(DepositPayFrequencyEnum.YEARLY.getValue());
+        assertThat(annualDep.getInstallments()).hasSize(5);
+
+        // 非法枚举值（如 5）仍被严格拒绝
+        annualPreviewCmd.setPayFrequency(5);
+        assertApiError(() -> fortuneDepositRest.previewSchedule(annualPreviewCmd),
+                ErrorCode.Business.DEPOSIT_PARAM_INVALID);
+    }
+
     // ==================== 测试辅助方法 ====================
 
     private void assertApiError(Runnable action, ErrorCode.Business expected) {

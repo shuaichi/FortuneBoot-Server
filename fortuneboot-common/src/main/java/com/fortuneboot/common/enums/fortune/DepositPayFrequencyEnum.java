@@ -7,13 +7,14 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * 按期付息频率枚举（1=按月 1个月，2=按季 3个月，3=按年 12个月）。
+ * 按期付息频率枚举（严格对齐数据库注释与前端契约：1=按月 1个月，2=按季 3个月，3=按半年 6个月，4=按年 12个月）。
  */
 @Getter
 public enum DepositPayFrequencyEnum implements BasicEnum<Integer> {
     MONTHLY(1, "按月", 1),
     QUARTERLY(2, "按季", 3),
-    YEARLY(3, "按年", 12),
+    SEMI_ANNUALLY(3, "按半年", 6),
+    YEARLY(4, "按年", 12),
     ;
 
     private final Integer value;
