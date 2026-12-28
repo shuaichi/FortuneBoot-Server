@@ -116,6 +116,11 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     private Long orderId;
 
     /**
+     * 关联归物ID
+     */
+    private Long goodsKeeperId;
+
+    /**
      * 分类id
      */
     @jakarta.validation.constraints.Size(max = 500, message = "筛选集合元素数量不能超过500")
@@ -384,6 +389,7 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                 .eq(Objects.nonNull(include), "bill.include", include)
                 .eq(Objects.nonNull(recycleBin), "bill.recycle_bin", recycleBin)
                 .eq(Objects.nonNull(orderId), "bill.order_id", orderId)
+                .eq(Objects.nonNull(goodsKeeperId), "bill.goods_keeper_id", goodsKeeperId)
                 .like(StringUtils.isNotBlank(remark), "bill.remark", remark)
                 .eq("bill.deleted", DeleteEnum.VALID.getValue());
 

@@ -28,13 +28,6 @@ import java.util.Map;
 
 /**
  * Flyway 数据库迁移配置
- * <p>
- * 根据 db.type 自动选择对应的迁移脚本目录：
- * - mysql: db/migration/mysql (V1.0.0 基线 + V1.1.0~V1.8.2.2 增量链)
- * - sqlite: db/migration/sqlite (V1.5.0 基线 + V1.5.1~V1.8.2.2 增量链)
- * <p>
- * 对于已有的无 flyway_schema_history 存量数据库，
- * 通过累积式表/列结构特征检测当前版本并设置 baseline，防止漏执行中间版本迁移导致缺列。
  *
  * @author fortuneboot
  */
@@ -61,7 +54,8 @@ public class FlywayConfiguration {
                     "V1.8.1__bill_book_converted_amount.sql",
                     "V1.8.2__grant_common_role_order_and_member_menus.sql",
                     "V1.8.2.1__m0_s5_migration_quarantine.sql",
-                    "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql"
+                    "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql",
+                    "V1.8.3__bill_goods_keeper_link.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -81,7 +75,8 @@ public class FlywayConfiguration {
                     "V1.8.1__fix_bigint_and_bill_book_converted_amount.sql",
                     "V1.8.2__grant_common_role_order_and_member_menus.sql",
                     "V1.8.2.1__m0_s5_migration_quarantine.sql",
-                    "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql"
+                    "V1.8.2.2__m0_s4_s7_revision_pagination_and_idempotency.sql",
+                    "V1.8.3__bill_goods_keeper_link.sql"
             }
     );
 
@@ -96,8 +91,6 @@ public class FlywayConfiguration {
         String baselineVersion = detectBaselineVersion(dataSource, normalizedDbType);
         log.info(">>> Flyway baseline 版本: {}", baselineVersion);
 
-        // 使用 Spring ResourcePatternResolver 显式枚举 SQL 文件
-        // 解决 GraalVM native image 下 Flyway ClassPathScanner 无法枚举目录的问题
         ResourceProvider resourceProvider = buildSpringResourceProvider(locationPath, normalizedDbType);
 
         Flyway flyway = Flyway.configure()
@@ -115,13 +108,9 @@ public class FlywayConfiguration {
         return flyway;
     }
 
-    /**
-     * 构建 Flyway 自定义 ResourceProvider，兼容 JVM 和 GraalVM native image。
-     */
     private ResourceProvider buildSpringResourceProvider(String locationPath, String normalizedDbType) {
         List<LoadableResource> loadableResources = new ArrayList<>();
 
-        // 策略 1: 尝试通过 Spring ResourcePatternResolver 自动发现（JVM 模式下有效）
         try {
             PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
             Resource[] resources = resolver.getResources("classpath:" + locationPath + "/*.sql");
@@ -135,7 +124,6 @@ public class FlywayConfiguration {
             log.debug(">>> ResourcePatternResolver 枚举失败 (native image 下预期行为): {}", e.getMessage());
         }
 
-        // 策略 2: 自动发现失败，使用显式文件列表逐个加载（native image 降级）
         if (loadableResources.isEmpty()) {
             log.info(">>> 使用显式文件列表加载 SQL 迁移脚本 (native image 兼容模式)");
             String[] files = MIGRATION_FILES.get(normalizedDbType);
@@ -188,9 +176,6 @@ public class FlywayConfiguration {
         };
     }
 
-    /**
-     * 将 Spring Resource 适配为 Flyway LoadableResource
-     */
     private static class SpringLoadableResource extends LoadableResource {
         private final String locationPath;
         private final Resource resource;
@@ -230,21 +215,16 @@ public class FlywayConfiguration {
         }
     }
 
-    /**
-     * 智能检测数据库当前版本，确定 baseline 版本号（采用累积结构特征校验，防止手工跳跃执行高版本脚本后漏掉中间表/列）。
-     */
     String detectBaselineVersion(DataSource dataSource, String dbType) {
         try (Connection conn = dataSource.getConnection()) {
             DatabaseMetaData metaData = conn.getMetaData();
             String catalog = conn.getCatalog();
 
-            // 已有 flyway_schema_history → Flyway 自行管理，不需要 baseline
             if (hasTable(metaData, catalog, "flyway_schema_history")) {
                 log.info(">>> 检测到 flyway_schema_history，由 Flyway 自行管理版本");
                 return "0";
             }
 
-            // 无业务表 → 全新数据库
             if (!hasTable(metaData, catalog, "sys_user")) {
                 log.info(">>> 全新数据库，从初始迁移脚本开始迁移");
                 return "0";
@@ -258,9 +238,13 @@ public class FlywayConfiguration {
             boolean v181 = v180 && hasV181Markers(metaData, catalog);
             boolean v1821 = v181 && hasV1821Markers(metaData, catalog);
             boolean v1822 = v1821 && hasV1822Markers(metaData, catalog);
+            boolean v183 = v1822 && hasV183Markers(metaData, catalog);
 
-            // SQLite 已有数据库：按累积特征从高版本往低版本检测
             if (DbType.SQLITE.getDb().equals(dbType)) {
+                if (v183) {
+                    log.info(">>> SQLite 检测到 V1.8.3 累积完整结构特征，当前版本 >= V1.8.3");
+                    return "1.8.3";
+                }
                 if (v1822) {
                     log.info(">>> SQLite 检测到 V1.8.2.2 累积完整结构特征，当前版本 >= V1.8.2.2");
                     return "1.8.2.2";
@@ -301,7 +285,6 @@ public class FlywayConfiguration {
                 return "1.5.1";
             }
 
-            // MySQL 已有数据库：按从 V1.1.0 起的累积结构特征从高版本往低版本检测
             boolean v110 = hasTable(metaData, catalog, "fortune_goods_keeper");
             boolean v120 = v110 && hasTable(metaData, catalog, "fortune_recurring_bill_rule");
             boolean v130 = v120 && hasTable(metaData, catalog, "fortune_finance_order");
@@ -315,7 +298,12 @@ public class FlywayConfiguration {
             boolean mysqlV181 = mysqlV180 && v181;
             boolean mysqlV1821 = mysqlV181 && v1821;
             boolean mysqlV1822 = mysqlV1821 && v1822;
+            boolean mysqlV183 = mysqlV1822 && v183;
 
+            if (mysqlV183) {
+                log.info(">>> MySQL 检测到 V1.8.3 累积完整结构特征，当前版本 >= V1.8.3");
+                return "1.8.3";
+            }
             if (mysqlV1822) {
                 log.info(">>> MySQL 检测到 V1.8.2.2 累积完整结构特征，当前版本 >= V1.8.2.2");
                 return "1.8.2.2";
@@ -373,7 +361,6 @@ public class FlywayConfiguration {
                 return "1.1.0";
             }
 
-            // 有 sys_user 但无后续版本特征 → V1.0.1 基线数据已存在
             log.info(">>> 检测到基础业务表，当前版本 = V1.0.1");
             return "1.0.1";
 
@@ -424,9 +411,10 @@ public class FlywayConfiguration {
                 && hasColumn(metaData, catalog, "fortune_book", "bill_revision");
     }
 
-    /**
-     * 检测指定表是否存在（限定当前 catalog，防止 MySQL 8.4 跨 schema 误判）
-     */
+    private boolean hasV183Markers(DatabaseMetaData metaData, String catalog) {
+        return hasColumn(metaData, catalog, "fortune_bill", "goods_keeper_id");
+    }
+
     private boolean hasTable(DatabaseMetaData metaData, String catalog, String tableName) {
         try (ResultSet rs = metaData.getTables(catalog, null, tableName, new String[]{"TABLE"})) {
             return rs.next();
@@ -435,9 +423,6 @@ public class FlywayConfiguration {
         }
     }
 
-    /**
-     * 检测指定表的指定列是否存在（限定当前 catalog）
-     */
     private boolean hasColumn(DatabaseMetaData metaData, String catalog, String tableName, String columnName) {
         try (ResultSet rs = metaData.getColumns(catalog, null, tableName, columnName)) {
             return rs.next();

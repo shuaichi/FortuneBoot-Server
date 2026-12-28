@@ -1,8 +1,12 @@
 package com.fortuneboot.repository.fortune;
 
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.fortuneboot.domain.bo.fortune.FortuneGoodsKeeperCostAggBo;
 import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo;
+
+import java.util.Collection;
+import java.util.Map;
 
 /**
  * 归物
@@ -14,11 +18,13 @@ public interface FortuneGoodsKeeperRepo extends IService<FortuneGoodsKeeperEntit
 
     /**
      * 查询归物的统计
-     *
-     * @param bookId
-     * @return
      */
     FortuneGoodsKeeperStatisticsVo getGoodsKeeperStatistics(Long bookId);
+
+    /**
+     * 按归物主键批量聚合已确认有效普通收支流水的折算净投入
+     */
+    Map<Long, FortuneGoodsKeeperCostAggBo> aggregateCostMapByKeeperIds(Long bookId, Collection<Long> keeperIds);
 
     int incrementUsageAtomic(Long bookId, Long goodsKeeperId);
 }

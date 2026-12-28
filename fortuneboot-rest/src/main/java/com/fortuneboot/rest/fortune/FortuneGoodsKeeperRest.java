@@ -1,16 +1,21 @@
 package com.fortuneboot.rest.fortune;
 
-import org.springframework.validation.annotation.Validated;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.BusinessTypeEnum;
 import com.fortuneboot.customize.accessLog.AccessLog;
+import com.fortuneboot.domain.bo.fortune.FortuneBillBo;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperModifyCommand;
+import com.fortuneboot.domain.query.fortune.FortuneBillQuery;
 import com.fortuneboot.domain.query.fortune.FortuneGoodsKeeperQuery;
 import com.fortuneboot.domain.vo.fortune.FortuneFileVo;
+import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperOptionVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo;
+import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperVo;
+import com.fortuneboot.domain.vo.fortune.bill.FortuneBillVo;
+import com.fortuneboot.service.fortune.FortuneBillService;
 import com.fortuneboot.service.fortune.FortuneGoodsKeeperService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +23,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -37,6 +43,7 @@ import java.util.List;
 public class FortuneGoodsKeeperRest {
 
     private final FortuneGoodsKeeperService fortuneGoodsKeeperService;
+    private final FortuneBillService fortuneBillService;
 
     @Operation(summary = "分页查询")
     @GetMapping("/getPage")
@@ -50,6 +57,31 @@ public class FortuneGoodsKeeperRest {
     @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
     public ResponseDTO<FortuneGoodsKeeperStatisticsVo> getGoodsKeeperStatistics(@PathVariable @Positive Long bookId) {
         return ResponseDTO.ok(fortuneGoodsKeeperService.getGoodsKeeperStatistics(bookId));
+    }
+
+    @Operation(summary = "查询归物下拉选项（附实时多币种折算关联净投入）")
+    @GetMapping("/{bookId}/options")
+    @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
+    public ResponseDTO<List<FortuneGoodsKeeperOptionVo>> getOptions(@PathVariable("bookId") @Positive Long bookId) {
+        return ResponseDTO.ok(fortuneGoodsKeeperService.getOptions(bookId));
+    }
+
+    @Operation(summary = "分页查询指定归物关联的有效流水列表")
+    @GetMapping("/{bookId}/{goodsKeeperId}/bills")
+    @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
+    public ResponseDTO<PageDTO<FortuneBillVo>> getLinkedBills(@PathVariable("bookId") @Positive Long bookId,
+                                                              @PathVariable("goodsKeeperId") @Positive Long goodsKeeperId,
+                                                              FortuneBillQuery query) {
+        fortuneGoodsKeeperService.ensureKeeperBelongsToBook(bookId, goodsKeeperId);
+        FortuneBillQuery effectiveQuery = query != null ? query : new FortuneBillQuery();
+        effectiveQuery.setBookId(bookId);
+        effectiveQuery.setGoodsKeeperId(goodsKeeperId);
+        if (effectiveQuery.getRecycleBin() == null) {
+            effectiveQuery.setRecycleBin(Boolean.FALSE);
+        }
+        PageDTO<FortuneBillBo> page = fortuneBillService.getPage(effectiveQuery);
+        List<FortuneBillVo> records = page.getRows().stream().map(FortuneBillVo::new).toList();
+        return ResponseDTO.ok(page.mapRows(records));
     }
 
     @Operation(summary = "新增物品")
@@ -93,7 +125,7 @@ public class FortuneGoodsKeeperRest {
     @PatchMapping("/{bookId}/{goodsKeeperId}/incrementUsage")
     @AccessLog(title = "好记-归物", businessType = BusinessTypeEnum.MODIFY)
     @PreAuthorize("@fortune.bookActorPermission(#bookId)")
-    public ResponseDTO<com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo> incrementUsage(
+    public ResponseDTO<FortuneGoodsKeeperUsageIncrementVo> incrementUsage(
             @PathVariable("bookId") @Positive Long bookId,
             @PathVariable("goodsKeeperId") @Positive Long goodsKeeperId) {
         return ResponseDTO.ok(fortuneGoodsKeeperService.incrementUsage(bookId, goodsKeeperId));

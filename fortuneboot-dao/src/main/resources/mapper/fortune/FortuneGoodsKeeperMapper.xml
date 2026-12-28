@@ -2,90 +2,189 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.fortuneboot.dao.fortune.FortuneGoodsKeeperMapper">
 
+    <!--
+        【工程约束 / 防误报】对齐 FortuneBillMapper M0-S5 跨币种安全折算口径：
+        1. b.book_converted_amount 非空时直接采用；
+        2. 无账户流水（b.account_id IS NULL）时取 COALESCE(b.converted_amount, b.amount)；
+        3. 仅当关联账户币种与账本默认币种一致时允许回退至 COALESCE(b.converted_amount, b.amount)；
+        4. 无汇率的隔离外币流水不以原币穿透污染本位币归物成本。
+    -->
+    <sql id="effectiveKeeperBillAmountB">
+        (CASE
+            WHEN b.book_converted_amount IS NOT NULL THEN b.book_converted_amount
+            WHEN b.account_id IS NULL THEN COALESCE(b.converted_amount, b.amount)
+            WHEN EXISTS (
+                SELECT 1
+                FROM fortune_account fa_fx
+                INNER JOIN fortune_book fb_fx ON fb_fx.book_id = b.book_id
+                WHERE fa_fx.account_id = b.account_id
+                  AND UPPER(TRIM(fa_fx.currency_code)) = UPPER(TRIM(fb_fx.default_currency))
+            ) THEN COALESCE(b.converted_amount, b.amount)
+            ELSE COALESCE(b.converted_amount, 0)
+        END)
+    </sql>
+
+    <!-- ==================== aggregateCostByKeeperIds（MySQL & SQLite 通用） ==================== -->
+    <select id="aggregateCostByKeeperIds" resultType="com.fortuneboot.domain.bo.fortune.FortuneGoodsKeeperCostAggBo">
+        SELECT
+            b.goods_keeper_id AS goodsKeeperId,
+            COALESCE(ROUND(SUM(
+                CASE
+                    WHEN b.bill_type = 1 THEN COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                    WHEN b.bill_type = 2 THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                    ELSE 0
+                END
+            ), 2), 0) AS accumulatedCost,
+            COUNT(1) AS linkedBillCount,
+            COALESCE(SUM(CASE WHEN b.bill_type = 2 THEN 1 ELSE 0 END), 0) AS linkedIncomeCount
+        FROM fortune_bill b
+        WHERE b.book_id = #{bookId}
+          AND b.goods_keeper_id IN
+          <foreach collection="keeperIds" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+          AND b.deleted = 0
+          AND b.recycle_bin = 0
+          AND b.confirm = 1
+          AND b.order_id IS NULL
+          AND b.bill_type IN (1, 2)
+        GROUP BY b.goods_keeper_id
+    </select>
+
     <!-- ==================== getGoodsKeeperStatistics - MySQL 版本 ==================== -->
     <select id="getGoodsKeeperStatistics" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo">
         SELECT
-            -- 全部物品成本
-            COALESCE(ROUND(SUM(price), 2), 0) AS allPrice,
-
-            -- 日均成本（use_by_times 为 0 或 NULL 时均按持有天数折算，与 FortuneGoodsKeeperVo 保持一致）
+            -- 全部物品综合净成本（购入原价 + 关联净投入 - 已出售残值抵扣）
             COALESCE(ROUND(SUM(
+                gk.price + COALESCE(agg.accumulated_cost, 0)
+                - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END
+            ), 2), 0) AS allPrice,
+
+            -- 全部物品日均/次均成本之和（逐行 ROUND(..., 2) 与 FortuneGoodsKeeperVo.dailyAverageCost 严格一致）
+            COALESCE(ROUND(SUM(ROUND(
                 CASE
-                    WHEN use_by_times = 1 AND usage_num &gt; 0 THEN
-                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) / usage_num
-                    WHEN use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN COALESCE(use_by_times, 0) = 0 THEN
-                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) /
-                        GREATEST(1, DATEDIFF(CASE WHEN status = 1 OR retired_date IS NULL THEN CURDATE() ELSE retired_date END, purchase_date) + 1)
+                    WHEN gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
+                        (gk.price + COALESCE(agg.accumulated_cost, 0) - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END) / gk.usage_num
+                    WHEN gk.use_by_times = 1 AND (gk.usage_num = 0 OR gk.usage_num IS NULL) THEN
+                        gk.price + COALESCE(agg.accumulated_cost, 0) - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END
+                    WHEN COALESCE(gk.use_by_times, 0) = 0 THEN
+                        (gk.price + COALESCE(agg.accumulated_cost, 0) - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END) /
+                        GREATEST(1, DATEDIFF(CASE WHEN gk.status = 1 OR gk.retired_date IS NULL THEN CURDATE() ELSE gk.retired_date END, gk.purchase_date) + 1)
                     ELSE 0
                 END
-            ), 2), 0) AS allDailyPrice,
+            , 2)), 2), 0) AS allDailyPrice,
 
-            -- 在役物品成本
-            COALESCE(ROUND(SUM(CASE WHEN status = 1 THEN price ELSE 0 END), 2), 0) AS activePrice,
-
-            -- 在役物品日均成本
+            -- 在役物品综合净成本
             COALESCE(ROUND(SUM(
+                CASE WHEN gk.status = 1 THEN gk.price + COALESCE(agg.accumulated_cost, 0) ELSE 0 END
+            ), 2), 0) AS activePrice,
+
+            -- 在役物品日均/次均成本之和
+            COALESCE(ROUND(SUM(ROUND(
                 CASE
-                    WHEN status = 1 AND use_by_times = 1 AND usage_num &gt; 0 THEN
-                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) / usage_num
-                    WHEN status = 1 AND use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN status = 1 AND COALESCE(use_by_times, 0) = 0 THEN
-                        (price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) /
-                        GREATEST(1, DATEDIFF(CURDATE(), purchase_date) + 1)
+                    WHEN gk.status = 1 AND gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
+                        (gk.price + COALESCE(agg.accumulated_cost, 0)) / gk.usage_num
+                    WHEN gk.status = 1 AND gk.use_by_times = 1 AND (gk.usage_num = 0 OR gk.usage_num IS NULL) THEN
+                        gk.price + COALESCE(agg.accumulated_cost, 0)
+                    WHEN gk.status = 1 AND COALESCE(gk.use_by_times, 0) = 0 THEN
+                        (gk.price + COALESCE(agg.accumulated_cost, 0)) /
+                        GREATEST(1, DATEDIFF(CURDATE(), gk.purchase_date) + 1)
                     ELSE 0
                 END
-            ), 2), 0) AS activeDailyPrice
+            , 2)), 2), 0) AS activeDailyPrice
         FROM
-            fortune_goods_keeper
+            fortune_goods_keeper gk
+            LEFT JOIN (
+                SELECT
+                    b.goods_keeper_id AS goods_keeper_id,
+                    COALESCE(ROUND(SUM(
+                        CASE
+                            WHEN b.bill_type = 1 THEN COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                            WHEN b.bill_type = 2 THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                            ELSE 0
+                        END
+                    ), 2), 0) AS accumulated_cost
+                FROM fortune_bill b
+                WHERE b.book_id = #{bookId}
+                  AND b.goods_keeper_id IS NOT NULL
+                  AND b.deleted = 0
+                  AND b.recycle_bin = 0
+                  AND b.confirm = 1
+                  AND b.order_id IS NULL
+                  AND b.bill_type IN (1, 2)
+                GROUP BY b.goods_keeper_id
+            ) agg ON agg.goods_keeper_id = gk.goods_keeper_id
         WHERE
-            book_id = #{bookId}
-            AND deleted = 0
+            gk.book_id = #{bookId}
+            AND gk.deleted = 0
     </select>
 
     <!-- ==================== getGoodsKeeperStatistics - SQLite 版本 ==================== -->
     <select id="getGoodsKeeperStatistics" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo">
         SELECT
-            -- 全部物品成本
-            COALESCE(ROUND(SUM(price), 2), 0) AS allPrice,
-
-            -- 日均成本（use_by_times 为 0 或 NULL 时均按持有天数折算，与 FortuneGoodsKeeperVo 保持一致）
+            -- 全部物品综合净成本（购入原价 + 关联净投入 - 已出售残值抵扣）
             COALESCE(ROUND(SUM(
+                gk.price + COALESCE(agg.accumulated_cost, 0)
+                - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END
+            ), 2), 0) AS allPrice,
+
+            -- 全部物品日均/次均成本之和（逐行 ROUND(..., 2) 与 FortuneGoodsKeeperVo.dailyAverageCost 严格一致）
+            COALESCE(ROUND(SUM(ROUND(
                 CASE
-                    WHEN use_by_times = 1 AND usage_num &gt; 0 THEN
-                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) / usage_num
-                    WHEN use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN COALESCE(use_by_times, 0) = 0 THEN
-                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) /
-                        MAX(1, CAST(julianday(CASE WHEN status = 1 OR retired_date IS NULL THEN date('now', 'localtime') ELSE retired_date END) - julianday(purchase_date) AS INTEGER) + 1)
+                    WHEN gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
+                        CAST((gk.price + COALESCE(agg.accumulated_cost, 0) - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END) AS REAL) / gk.usage_num
+                    WHEN gk.use_by_times = 1 AND (gk.usage_num = 0 OR gk.usage_num IS NULL) THEN
+                        gk.price + COALESCE(agg.accumulated_cost, 0) - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END
+                    WHEN COALESCE(gk.use_by_times, 0) = 0 THEN
+                        CAST((gk.price + COALESCE(agg.accumulated_cost, 0) - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END) AS REAL) /
+                        MAX(1, CAST(julianday(CASE WHEN gk.status = 1 OR gk.retired_date IS NULL THEN date('now', 'localtime') ELSE gk.retired_date END) - julianday(gk.purchase_date) AS INTEGER) + 1)
                     ELSE 0
                 END
-            ), 2), 0) AS allDailyPrice,
+            , 2)), 2), 0) AS allDailyPrice,
 
-            -- 在役物品成本
-            COALESCE(ROUND(SUM(CASE WHEN status = 1 THEN price ELSE 0 END), 2), 0) AS activePrice,
-
-            -- 在役物品日均成本
+            -- 在役物品综合净成本
             COALESCE(ROUND(SUM(
+                CASE WHEN gk.status = 1 THEN gk.price + COALESCE(agg.accumulated_cost, 0) ELSE 0 END
+            ), 2), 0) AS activePrice,
+
+            -- 在役物品日均/次均成本之和
+            COALESCE(ROUND(SUM(ROUND(
                 CASE
-                    WHEN status = 1 AND use_by_times = 1 AND usage_num &gt; 0 THEN
-                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) / usage_num
-                    WHEN status = 1 AND use_by_times = 1 AND (usage_num = 0 OR usage_num IS NULL) THEN
-                        price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END
-                    WHEN status = 1 AND COALESCE(use_by_times, 0) = 0 THEN
-                        CAST((price - CASE WHEN status = 3 THEN COALESCE(sold_price, 0) ELSE 0 END) AS REAL) /
-                        MAX(1, CAST(julianday(date('now', 'localtime')) - julianday(purchase_date) AS INTEGER) + 1)
+                    WHEN gk.status = 1 AND gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
+                        CAST((gk.price + COALESCE(agg.accumulated_cost, 0)) AS REAL) / gk.usage_num
+                    WHEN gk.status = 1 AND gk.use_by_times = 1 AND (gk.usage_num = 0 OR gk.usage_num IS NULL) THEN
+                        gk.price + COALESCE(agg.accumulated_cost, 0)
+                    WHEN gk.status = 1 AND COALESCE(gk.use_by_times, 0) = 0 THEN
+                        CAST((gk.price + COALESCE(agg.accumulated_cost, 0)) AS REAL) /
+                        MAX(1, CAST(julianday(date('now', 'localtime')) - julianday(gk.purchase_date) AS INTEGER) + 1)
                     ELSE 0
                 END
-            ), 2), 0) AS activeDailyPrice
+            , 2)), 2), 0) AS activeDailyPrice
         FROM
-            fortune_goods_keeper
+            fortune_goods_keeper gk
+            LEFT JOIN (
+                SELECT
+                    b.goods_keeper_id AS goods_keeper_id,
+                    COALESCE(ROUND(SUM(
+                        CASE
+                            WHEN b.bill_type = 1 THEN COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                            WHEN b.bill_type = 2 THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                            ELSE 0
+                        END
+                    ), 2), 0) AS accumulated_cost
+                FROM fortune_bill b
+                WHERE b.book_id = #{bookId}
+                  AND b.goods_keeper_id IS NOT NULL
+                  AND b.deleted = 0
+                  AND b.recycle_bin = 0
+                  AND b.confirm = 1
+                  AND b.order_id IS NULL
+                  AND b.bill_type IN (1, 2)
+                GROUP BY b.goods_keeper_id
+            ) agg ON agg.goods_keeper_id = gk.goods_keeper_id
         WHERE
-            book_id = #{bookId}
-            AND deleted = 0
+            gk.book_id = #{bookId}
+            AND gk.deleted = 0
     </select>
 
 </mapper>

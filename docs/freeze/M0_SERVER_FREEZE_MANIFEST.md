@@ -24,7 +24,7 @@
 - **安全过滤器端点**：`SecurityConfig` 注册 **1** 条 `POST /logout` 登出端点。
 - **生效 HTTP 端点总数**：`256 + 1 = 257` 条（M0 全程零新增、零删除、零签名漂移）。
 - **规范化文本规则**：每行格式为 `<HTTP_METHOD> <PATH>`，按 UTF-8 字典序升序排列，行间以单个 `\n`（LF）连接，首尾无多余空行。
-- Endpoints-Canonical-SHA256: `ee3e1afbc3f7317cffa4132283675d06623c8a20658145bd5b0b6d5387942055`
+- Endpoints-Canonical-SHA256: `c18fa888cf2b31f251a873ffe3e32cd2941f3514145e3a10f6fb8446d4b57f3e`
 
 ### 2.2 分控制器映射计数明细
 
@@ -41,7 +41,7 @@
 | 9 | `com.fortuneboot.rest.fortune` | `FortuneFileRest` | 1 |
 | 10 | `com.fortuneboot.rest.fortune` | `FortuneFinanceOrderRest` | 8 |
 | 11 | `com.fortuneboot.rest.fortune` | `FortuneFinanceOrderV2Rest` | 15 |
-| 12 | `com.fortuneboot.rest.fortune` | `FortuneGoodsKeeperRest` | 8 |
+| 12 | `com.fortuneboot.rest.fortune` | `FortuneGoodsKeeperRest` | 10 |
 | 13 | `com.fortuneboot.rest.fortune` | `FortuneGroupRest` | 17 |
 | 14 | `com.fortuneboot.rest.fortune` | `FortuneIncludeRest` | 30 |
 | 15 | `com.fortuneboot.rest.fortune` | `FortuneMemberRest` | 9 |
@@ -57,7 +57,7 @@
 | 25 | `com.fortuneboot.rest.system` | `SysRoleRest` | 12 |
 | 26 | `com.fortuneboot.rest.system` | `SysUserRest` | 10 |
 | 27 | `com.fortuneboot.config` | `SecurityConfig` (`POST /logout`) | 1 |
-| **合计** | — | **26 个控制器 + SecurityConfig** | **257** |
+| **合计** | — | **26 个控制器 + SecurityConfig** | **259** |
 
 ### 2.3 全量 257 条字典序生效 HTTP 端点清单
 
@@ -118,6 +118,8 @@ GET /fortune/finance/order/{bookId}/getUsingFinanceOrderList
 GET /fortune/goods/keeper/file/{keeperId}/getByGoodsKeeperId
 GET /fortune/goods/keeper/getPage
 GET /fortune/goods/keeper/{bookId}/getGoodsKeeperStatistics
+GET /fortune/goods/keeper/{bookId}/options
+GET /fortune/goods/keeper/{bookId}/{goodsKeeperId}/bills
 GET /fortune/goods/keeper/{bookId}/{keeperId}/files
 GET /fortune/group/getBookTemplate
 GET /fortune/group/getCurrencyTemplate

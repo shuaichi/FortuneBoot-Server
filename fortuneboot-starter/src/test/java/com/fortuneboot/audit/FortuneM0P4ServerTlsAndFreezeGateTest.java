@@ -78,8 +78,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTest {
 
     private static final int EXPECTED_CONTROLLER_COUNT = 26;
-    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 256;
-    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 257;
+    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 258;
+    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 259;
 
     private static final Pattern FP_LINE_PATTERN =
             Pattern.compile("\\[TLS-PIN-AUDIT]\\s+SHA-256\\(cert\\.der\\)\\s*:\\s*([0-9a-f]{64})");

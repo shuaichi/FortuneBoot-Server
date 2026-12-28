@@ -185,6 +185,9 @@ public class FortuneBillService {
     @Autowired(required = false)
     private FortuneBillRequestHasher fortuneBillRequestHasher;
 
+    @Autowired(required = false)
+    private FortuneGoodsKeeperRepo fortuneGoodsKeeperRepo;
+
     private volatile TransactionTemplate cachedWriteTxTemplate;
     private volatile TransactionTemplate cachedReadOnlyTxTemplate;
     private volatile Boolean cachedIsMysql;
@@ -420,6 +423,7 @@ public class FortuneBillService {
             this.fillMember(list);
             this.fillPayee(list);
             this.fillOrder(list);
+            this.fillGoodsKeeper(list);
             // 批量填充是否存在附件，避免N+1
             this.fillHasFiles(list);
             // 批量填充附加费用（手续费/优惠）
@@ -609,6 +613,54 @@ public class FortuneBillService {
         }
     }
 
+
+    private void fillGoodsKeeper(List<FortuneBillBo> list) {
+        if (fortuneGoodsKeeperRepo == null) {
+            return;
+        }
+        List<Long> keeperIds = list.stream()
+                .map(FortuneBillBo::getGoodsKeeperId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (CollectionUtils.isEmpty(keeperIds)) {
+            return;
+        }
+        Map<Long, FortuneGoodsKeeperEntity> keeperMap = fortuneGoodsKeeperRepo.listByIds(keeperIds).stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(FortuneGoodsKeeperEntity::getGoodsKeeperId, Function.identity(), (a, b) -> a));
+        for (FortuneBillBo billBo : list) {
+            FortuneGoodsKeeperEntity keeper = keeperMap.get(billBo.getGoodsKeeperId());
+            if (keeper != null) {
+                billBo.setGoodsKeeperName(keeper.getGoodsName());
+            }
+        }
+    }
+
+    private void validateGoodsKeeperBinding(FortuneBillModel billModel) {
+        Long goodsKeeperId = billModel.getGoodsKeeperId();
+        if (goodsKeeperId == null) {
+            return;
+        }
+        Integer billType = billModel.getBillType();
+        boolean ordinaryIncomeOrExpense = (Objects.equals(billType, BillTypeEnum.EXPENSE.getValue())
+                || Objects.equals(billType, BillTypeEnum.INCOME.getValue()))
+                && billModel.getOrderId() == null;
+        if (!ordinaryIncomeOrExpense) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID,
+                    "仅普通收入或支出账单允许关联归物");
+        }
+        if (fortuneGoodsKeeperRepo != null) {
+            FortuneGoodsKeeperEntity keeper = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
+            if (keeper == null) {
+                throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, goodsKeeperId, "归物");
+            }
+            if (!Objects.equals(keeper.getBookId(), billModel.getBookId())) {
+                throw new ApiException(ErrorCode.Business.GOODS_KEEPER_BOOK_NOT_MATCH);
+            }
+        }
+    }
+
     private void fillOrder(List<FortuneBillBo> list) {
         List<Long> orderIds = list.stream()
                 .map(FortuneBillBo::getOrderId)
@@ -761,6 +813,7 @@ public class FortuneBillService {
         if (Objects.isNull(fortuneBillModel.getTradeTime())) {
             fortuneBillModel.setTradeTime(resolveCurrentServerSecond());
         }
+        this.validateGoodsKeeperBinding(fortuneBillModel);
 
         // 收款人校验提前
         if (Objects.nonNull(addCommand.getPayeeId())) {
@@ -1060,6 +1113,7 @@ public class FortuneBillService {
         // 3. 更新账单主体信息（M0-S4：modifyCommand.getTradeTime() == null 时保留原账单历史 tradeTime）
         originalBill.loadModifyCommand(modifyCommand);
         strategy = strategyFactory.getStrategy(originalBill.getBillType());
+        this.validateGoodsKeeperBinding(originalBill);
 
         // 4. 交易对象校验
         if (Objects.nonNull(modifyCommand.getPayeeId())) {
@@ -1118,12 +1172,14 @@ public class FortuneBillService {
         if (Objects.isNull(originalBill.getAccountId())
                 || Objects.isNull(originalBill.getToAccountId())
                 || Objects.isNull(originalBill.getPayeeId())
+                || Objects.isNull(originalBill.getGoodsKeeperId())
                 || Objects.isNull(originalBill.getRemark())) {
             LambdaUpdateWrapper<FortuneBillEntity> clearWrapper = new LambdaUpdateWrapper<FortuneBillEntity>()
                     .eq(FortuneBillEntity::getBillId, originalBill.getBillId())
                     .set(Objects.isNull(originalBill.getAccountId()), FortuneBillEntity::getAccountId, null)
                     .set(Objects.isNull(originalBill.getToAccountId()), FortuneBillEntity::getToAccountId, null)
                     .set(Objects.isNull(originalBill.getPayeeId()), FortuneBillEntity::getPayeeId, null)
+                    .set(Objects.isNull(originalBill.getGoodsKeeperId()), FortuneBillEntity::getGoodsKeeperId, null)
                     .set(Objects.isNull(originalBill.getRemark()), FortuneBillEntity::getRemark, "");
             fortuneBillRepo.update(null, clearWrapper);
         }

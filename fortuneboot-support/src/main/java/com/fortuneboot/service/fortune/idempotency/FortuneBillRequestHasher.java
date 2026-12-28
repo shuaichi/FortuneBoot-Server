@@ -31,13 +31,6 @@ import java.util.TreeMap;
 
 /**
  * M0-S7 普通流水双部复合规范化 SHA-256 幂等摘要器。
- * <p>
- * 【工程约束 / 防误报】：
- * 1. 必须在服务端自动补齐默认 {@code tradeTime} 之前，基于调用方原始请求入参计算摘要；
- *    否则客户端未传 {@code tradeTime} 发生网络超时重放时，会因服务端当前秒跳变导致摘要漂移误报 28016 冲突。
- * 2. 使用独立 {@code Include.ALWAYS} 规范化 {@code JsonMapper} + {@code TreeMap} 字典序键排列，
- *    将第一部分 {@code data} JSON 结构与第二部分有序 Multipart {@code files} 附件清单（{@code index/originalFilename/size/sha256}）
- *    折叠为唯一 64 位小写十六进制 SHA-256 指纹。
  */
 @Component
 public class FortuneBillRequestHasher {
@@ -84,6 +77,7 @@ public class FortuneBillRequestHasher {
         data.put("categoryAmountPair", normalizeCategories(cmd != null ? cmd.getCategoryAmountPair() : null));
         data.put("confirm", cmd != null && cmd.getConfirm() != null ? cmd.getConfirm() : Boolean.FALSE);
         data.put("extras", normalizeExtras(cmd != null ? cmd.getExtras() : null));
+        data.put("goodsKeeperId", cmd != null ? cmd.getGoodsKeeperId() : null);
         data.put("include", cmd != null && cmd.getInclude() != null ? cmd.getInclude() : Boolean.TRUE);
         data.put("memberIdList", normalizeSortedIdSet(cmd != null ? cmd.getMemberIdList() : null));
         data.put("payeeId", cmd != null ? cmd.getPayeeId() : null);
