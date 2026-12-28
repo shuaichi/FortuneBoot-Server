@@ -237,12 +237,59 @@ public class ResourcesNativeConfig {
                     MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS);
 
             // ================= 4. 定时任务、第三方基础工具、Druid 过滤器 =================
-            hints.reflection().registerType(TypeReference.of("com.fortuneboot.job.FortuneRecurringBillJob"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS);
+            hints.resources().registerPattern("org/quartz/**");
+            hints.reflection().registerType(TypeReference.of("com.fortuneboot.job.FortuneRecurringBillJob"),
+                    MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS, MemberCategory.ACCESS_DECLARED_FIELDS);
+            String[] quartzReflectTypes = new String[]{
+                    "org.quartz.simpl.RAMJobStore",
+                    "org.quartz.simpl.SimpleThreadPool",
+                    "org.quartz.simpl.SimpleInstanceIdGenerator",
+                    "org.quartz.simpl.CascadingClassLoadHelper",
+                    "org.quartz.simpl.InitThreadContextClassLoadHelper",
+                    "org.quartz.simpl.PropertySettingJobFactory",
+                    "org.quartz.impl.DefaultThreadExecutor",
+                    "org.quartz.impl.JobDetailImpl",
+                    "org.quartz.impl.triggers.CronTriggerImpl",
+                    "org.quartz.impl.triggers.SimpleTriggerImpl",
+                    "org.quartz.JobDataMap"
+            };
+            for (String quartzType : quartzReflectTypes) {
+                hints.reflection().registerType(TypeReference.of(quartzType),
+                        MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+                        MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+                        MemberCategory.INVOKE_PUBLIC_METHODS,
+                        MemberCategory.ACCESS_DECLARED_FIELDS);
+            }
             hints.reflection().registerType(TypeReference.of("com.alibaba.druid.filter.stat.StatFilter"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS);
             hints.reflection().registerType(TypeReference.of("com.alibaba.druid.wall.WallFilter"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS);
             hints.reflection().registerType(TypeReference.of("com.alibaba.druid.filter.logging.Slf4jLogFilter"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS);
-            hints.reflection().registerType(TypeReference.of("cn.hutool.core.map.MapUtil"), MemberCategory.INVOKE_PUBLIC_METHODS);
-            hints.reflection().registerType(TypeReference.of("cn.hutool.core.util.StrUtil"), MemberCategory.INVOKE_PUBLIC_METHODS);
+
+            // 【工程约束 / 防误报】Hutool 树结构（分类树/菜单树 Jackson 输出）与 UserAgent（登录日志解析与在线会话序列化）
+            // 在 GraalVM 25 下通过 Jackson / BeanUtil 访问全部 public 方法与字段，需完整注册避免树接口或在线用户列表反射报错。
+            String[] hutoolReflectTypes = new String[]{
+                    "cn.hutool.core.map.MapUtil",
+                    "cn.hutool.core.util.StrUtil",
+                    "cn.hutool.core.bean.BeanUtil",
+                    "cn.hutool.core.convert.Convert",
+                    "cn.hutool.core.lang.tree.Node",
+                    "cn.hutool.core.lang.tree.Tree",
+                    "cn.hutool.core.lang.tree.TreeNode",
+                    "cn.hutool.core.lang.tree.TreeNodeConfig",
+                    "cn.hutool.http.useragent.UserAgent",
+                    "cn.hutool.http.useragent.Browser",
+                    "cn.hutool.http.useragent.OS",
+                    "cn.hutool.http.useragent.Platform",
+                    "cn.hutool.http.useragent.Engine"
+            };
+            for (String hutoolType : hutoolReflectTypes) {
+                hints.reflection().registerType(TypeReference.of(hutoolType),
+                        MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+                        MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+                        MemberCategory.INVOKE_PUBLIC_METHODS,
+                        MemberCategory.INVOKE_DECLARED_METHODS,
+                        MemberCategory.ACCESS_PUBLIC_FIELDS,
+                        MemberCategory.ACCESS_DECLARED_FIELDS);
+            }
             hints.reflection().registerType(TypeReference.of("org.springframework.security.core.authority.SimpleGrantedAuthority"), MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS, MemberCategory.INVOKE_PUBLIC_METHODS, MemberCategory.ACCESS_DECLARED_FIELDS);
 
             // ================= 5. OSHI 与 JNA (服务器监控核心) =================

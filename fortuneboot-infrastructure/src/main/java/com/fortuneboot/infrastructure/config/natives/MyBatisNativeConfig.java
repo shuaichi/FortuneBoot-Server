@@ -4,17 +4,47 @@ import com.baomidou.mybatisplus.annotation.IEnum;
 import com.baomidou.mybatisplus.core.MybatisParameterHandler;
 import com.baomidou.mybatisplus.core.MybatisXMLLanguageDriver;
 import com.baomidou.mybatisplus.core.conditions.AbstractWrapper;
+import com.baomidou.mybatisplus.core.conditions.ISqlSegment;
+import com.baomidou.mybatisplus.core.conditions.SharedString;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.segments.AbstractISegmentList;
+import com.baomidou.mybatisplus.core.conditions.segments.GroupBySegmentList;
+import com.baomidou.mybatisplus.core.conditions.segments.HavingSegmentList;
+import com.baomidou.mybatisplus.core.conditions.segments.MergeSegments;
+import com.baomidou.mybatisplus.core.conditions.segments.NormalSegmentList;
+import com.baomidou.mybatisplus.core.conditions.segments.OrderBySegmentList;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.core.handlers.CompositeEnumTypeHandler;
 import com.baomidou.mybatisplus.core.handlers.MybatisEnumTypeHandler;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.core.metadata.OrderItem;
+import com.baomidou.mybatisplus.core.metadata.TableFieldInfo;
+import com.baomidou.mybatisplus.core.metadata.TableInfo;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.core.toolkit.LambdaUtils;
+import com.baomidou.mybatisplus.core.toolkit.support.ColumnCache;
+import com.baomidou.mybatisplus.core.toolkit.support.IdeaProxyLambdaMeta;
+import com.baomidou.mybatisplus.core.toolkit.support.LambdaMeta;
+import com.baomidou.mybatisplus.core.toolkit.support.ReflectLambdaMeta;
 import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.core.toolkit.support.SerializedLambda;
+import com.baomidou.mybatisplus.core.toolkit.support.ShadowLambdaMeta;
 import com.baomidou.mybatisplus.extension.handlers.FastjsonTypeHandler;
 import com.baomidou.mybatisplus.extension.handlers.GsonTypeHandler;
 import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.BlockAttackInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.plugins.pagination.PageDTO;
+import com.baomidou.mybatisplus.extension.repository.AbstractRepository;
+import com.baomidou.mybatisplus.extension.repository.CrudRepository;
+import com.baomidou.mybatisplus.extension.repository.IRepository;
+import com.baomidou.mybatisplus.extension.service.IService;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import org.apache.commons.logging.LogFactory;
 import org.apache.ibatis.annotations.DeleteProvider;
@@ -51,6 +81,7 @@ import org.apache.ibatis.reflection.wrapper.MapWrapper;
 import org.apache.ibatis.reflection.wrapper.ObjectWrapper;
 import org.apache.ibatis.scripting.defaults.RawLanguageDriver;
 import org.apache.ibatis.scripting.xmltags.XMLLanguageDriver;
+import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionFactoryBean;
 import org.mybatis.spring.SqlSessionTemplate;
@@ -84,9 +115,35 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.MonthDay;
+import java.time.OffsetDateTime;
+import java.time.OffsetTime;
+import java.time.Period;
+import java.time.Year;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.chrono.ChronoLocalDate;
+import java.time.chrono.ChronoLocalDateTime;
+import java.time.chrono.ChronoZonedDateTime;
+import java.time.temporal.Temporal;
+import java.time.temporal.TemporalAccessor;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @Configuration(proxyBeanMethods = false)
@@ -105,10 +162,24 @@ public class MyBatisNativeConfig {
 
     static class MyBaitsRuntimeHintsRegistrar implements RuntimeHintsRegistrar {
 
+        private static final MemberCategory[] FULL_REFLECTION = new MemberCategory[]{
+                MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+                MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+                MemberCategory.INVOKE_PUBLIC_METHODS,
+                MemberCategory.INVOKE_DECLARED_METHODS,
+                MemberCategory.ACCESS_PUBLIC_FIELDS,
+                MemberCategory.ACCESS_DECLARED_FIELDS
+        };
+
+        private static final MemberCategory[] JDK_PUBLIC_REFLECTION = new MemberCategory[]{
+                MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+                MemberCategory.INVOKE_PUBLIC_METHODS,
+                MemberCategory.ACCESS_PUBLIC_FIELDS
+        };
+
         @Override
         public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
             Stream.of(RawLanguageDriver.class,
-                    // TODO 增加了MybatisXMLLanguageDriver.class
                     XMLLanguageDriver.class, MybatisXMLLanguageDriver.class,
                     RuntimeSupport.class,
                     ProxyFactory.class,
@@ -119,13 +190,14 @@ public class MyBatisNativeConfig {
                     Jdk14LoggingImpl.class,
                     StdOutImpl.class,
                     NoLoggingImpl.class,
+                    SqlSession.class,
                     SqlSessionFactory.class,
+                    SqlSessionTemplate.class,
                     PerpetualCache.class,
                     FifoCache.class,
                     LruCache.class,
                     SoftCache.class,
                     WeakCache.class,
-                    //TODO 增加了MybatisSqlSessionFactoryBean.class
                     SqlSessionFactoryBean.class, MybatisSqlSessionFactoryBean.class,
                     ArrayList.class,
                     HashMap.class,
@@ -143,38 +215,78 @@ public class MyBatisNativeConfig {
                     "org/apache/ibatis/builder/xml/*.xsd"
             ).forEach(hints.resources()::registerPattern);
 
+            // 【工程约束 / 防误报】MyBatis-Plus LambdaUtils.extract 同时存在两条路径：
+            // 1) 反射调用捕获 Lambda 实例上的 writeReplace() 获取 java.lang.invoke.SerializedLambda -> ReflectLambdaMeta；
+            // 2) 回退路径通过 ObjectOutputStream 序列化并替换为 com.baomidou.mybatisplus.core.toolkit.support.SerializedLambda -> ShadowLambdaMeta。
+            // GraalVM 25 下不仅需要注册序列化元数据，还必须显式赋予构造函数、方法与字段反射权限（不可无参调用 registerType，否则生成空 {}）。
             hints.serialization().registerType(SerializedLambda.class);
             hints.serialization().registerType(SFunction.class);
             hints.serialization().registerType(java.lang.invoke.SerializedLambda.class);
-            hints.reflection().registerType(SFunction.class);
-            hints.reflection().registerType(SerializedLambda.class);
-            hints.reflection().registerType(java.lang.invoke.SerializedLambda.class);
+            Stream.of(
+                    SFunction.class,
+                    SerializedLambda.class,
+                    java.lang.invoke.SerializedLambda.class,
+                    Object[].class,
+                    LambdaUtils.class,
+                    ColumnCache.class,
+                    LambdaMeta.class,
+                    ReflectLambdaMeta.class,
+                    ShadowLambdaMeta.class,
+                    IdeaProxyLambdaMeta.class,
+                    TableInfo.class,
+                    TableFieldInfo.class,
+                    TableInfoHelper.class
+            ).forEach(type -> hints.reflection().registerType(type, FULL_REFLECTION));
 
             hints.proxies().registerJdkProxy(StatementHandler.class);
             hints.proxies().registerJdkProxy(Executor.class);
             hints.proxies().registerJdkProxy(ResultSetHandler.class);
             hints.proxies().registerJdkProxy(ParameterHandler.class);
 
-//        hints.reflection().registerType(MybatisPlusInterceptor.class);
-            hints.reflection().registerType(AbstractWrapper.class, MemberCategory.values());
-            hints.reflection().registerType(LambdaQueryWrapper.class, MemberCategory.values());
-            hints.reflection().registerType(LambdaUpdateWrapper.class, MemberCategory.values());
-            hints.reflection().registerType(UpdateWrapper.class, MemberCategory.values());
-            hints.reflection().registerType(QueryWrapper.class, MemberCategory.values());
+            // 注册 MyBatis-Plus Wrapper 动态 SQL 片段、分页模型及拦截器反射元数据（供内置 BaseMapper OGNL 表达式 ew.xxx 调用）
+            Stream.of(
+                    AbstractWrapper.class,
+                    LambdaQueryWrapper.class,
+                    LambdaUpdateWrapper.class,
+                    UpdateWrapper.class,
+                    QueryWrapper.class,
+                    MergeSegments.class,
+                    AbstractISegmentList.class,
+                    NormalSegmentList.class,
+                    GroupBySegmentList.class,
+                    HavingSegmentList.class,
+                    OrderBySegmentList.class,
+                    ISqlSegment.class,
+                    SharedString.class,
+                    Page.class,
+                    PageDTO.class,
+                    OrderItem.class,
+                    IPage.class,
+                    MybatisPlusInterceptor.class,
+                    PaginationInnerInterceptor.class,
+                    BlockAttackInnerInterceptor.class,
+                    OptimisticLockerInnerInterceptor.class,
+                    AbstractRepository.class,
+                    CrudRepository.class,
+                    IRepository.class,
+                    ServiceImpl.class,
+                    IService.class
+            ).forEach(type -> hints.reflection().registerType(type, FULL_REFLECTION));
 
-            hints.reflection().registerType(BoundSql.class, MemberCategory.ACCESS_DECLARED_FIELDS);
+            hints.reflection().registerType(BoundSql.class, FULL_REFLECTION);
             hints.reflection().registerType(RoutingStatementHandler.class, MemberCategory.ACCESS_DECLARED_FIELDS);
             hints.reflection().registerType(BaseStatementHandler.class, MemberCategory.ACCESS_DECLARED_FIELDS);
             hints.reflection().registerType(MybatisParameterHandler.class, MemberCategory.ACCESS_DECLARED_FIELDS);
 
-
             hints.reflection().registerType(IEnum.class, MemberCategory.INVOKE_PUBLIC_METHODS);
             // register typeHandler
-            hints.reflection().registerType(CompositeEnumTypeHandler.class, MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS);
-            hints.reflection().registerType(FastjsonTypeHandler.class, MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS);
-            hints.reflection().registerType(GsonTypeHandler.class, MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS);
-            hints.reflection().registerType(JacksonTypeHandler.class, MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS);
-            hints.reflection().registerType(MybatisEnumTypeHandler.class, MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS);
+            hints.reflection().registerType(CompositeEnumTypeHandler.class, FULL_REFLECTION);
+            hints.reflection().registerType(FastjsonTypeHandler.class, FULL_REFLECTION);
+            hints.reflection().registerType(GsonTypeHandler.class, FULL_REFLECTION);
+            hints.reflection().registerType(JacksonTypeHandler.class, FULL_REFLECTION);
+            hints.reflection().registerType(MybatisEnumTypeHandler.class, FULL_REFLECTION);
+
+            registerJdkOgnlAndValueTypes(hints);
 
             // 报错找不到 getSqlSessionFactory
             try {
@@ -182,6 +294,171 @@ public class MyBatisNativeConfig {
             } catch (NoSuchMethodException e) {
                 throw new RuntimeException(e);
             }
+        }
+
+        /**
+         * 【工程约束 / 防误报】GraalVM 25 (JEP 严格可达性元数据模式) 下，连 JDK 标准库接口/类的方法若通过
+         * Method.invoke 反射调用（例如 MyBatis XML / @Select("<script>") 中的 OGNL 表达式
+         * {@code !billTypes.isEmpty()}、{@code query.accountIds.size() > 0}、{@code <foreach>} 迭代器，
+         * 以及传入 {@code List.of(...)} / {@code Set.of(...)} / {@code Stream.toList()} / {@code Collections.emptyList()}
+         * 等包级私有不可变集合时 OgnlRuntime 回退解析到 {@code java.util.Collection#isEmpty()} 接口方法），
+         * 未注册都会在运行时直接抛出 {@code org.graalvm.nativeimage.MissingReflectionRegistrationError}。
+         * 此处统一注册所有 JDK 集合接口、实现类、不可变/包装集合运行时具体类以及常用标量/时间/数值类型，彻底消除逐个补洞。
+         */
+        private void registerJdkOgnlAndValueTypes(RuntimeHints hints) {
+            // 1. JDK 集合与迭代核心接口 + 常用集合实现类
+            Stream.of(
+                    Iterable.class,
+                    Iterator.class,
+                    ListIterator.class,
+                    Collection.class,
+                    List.class,
+                    Set.class,
+                    SortedSet.class,
+                    NavigableSet.class,
+                    Queue.class,
+                    Deque.class,
+                    Map.class,
+                    Map.Entry.class,
+                    SortedMap.class,
+                    NavigableMap.class,
+                    RandomAccess.class,
+                    AbstractCollection.class,
+                    AbstractList.class,
+                    AbstractSequentialList.class,
+                    AbstractSet.class,
+                    AbstractQueue.class,
+                    AbstractMap.class,
+                    ArrayList.class,
+                    LinkedList.class,
+                    ArrayDeque.class,
+                    PriorityQueue.class,
+                    Vector.class,
+                    HashSet.class,
+                    LinkedHashSet.class,
+                    TreeSet.class,
+                    EnumSet.class,
+                    HashMap.class,
+                    LinkedHashMap.class,
+                    TreeMap.class,
+                    IdentityHashMap.class,
+                    WeakHashMap.class,
+                    EnumMap.class,
+                    Properties.class,
+                    Hashtable.class,
+                    ConcurrentMap.class,
+                    ConcurrentHashMap.class,
+                    CopyOnWriteArrayList.class,
+                    CopyOnWriteArraySet.class
+            ).forEach(type -> hints.reflection().registerType(type, JDK_PUBLIC_REFLECTION));
+
+            // 2. JDK 内部包级私有不可变集合与包装集合（通过运行时实例动态取 getClass()，无需编译期 --add-opens）
+            Set<Class<?>> runtimeCollectionClasses = new LinkedHashSet<>(Arrays.asList(
+                    Arrays.asList(1).getClass(),
+                    List.of().getClass(),
+                    List.of(1).getClass(),
+                    List.of(1, 2).getClass(),
+                    List.of(1, 2, 3).getClass(),
+                    Stream.of(1).toList().getClass(),
+                    List.of(1, 2, 3).subList(0, 1).getClass(),
+                    Set.of().getClass(),
+                    Set.of(1).getClass(),
+                    Set.of(1, 2).getClass(),
+                    Set.of(1, 2, 3).getClass(),
+                    Map.of().getClass(),
+                    Map.of(1, 1).getClass(),
+                    Map.of(1, 1, 2, 2).getClass(),
+                    Map.entry(1, 1).getClass(),
+                    Collections.emptyList().getClass(),
+                    Collections.emptySet().getClass(),
+                    Collections.emptySortedSet().getClass(),
+                    Collections.emptyNavigableSet().getClass(),
+                    Collections.emptyMap().getClass(),
+                    Collections.emptySortedMap().getClass(),
+                    Collections.emptyNavigableMap().getClass(),
+                    Collections.emptyIterator().getClass(),
+                    Collections.emptyListIterator().getClass(),
+                    Collections.singletonList(1).getClass(),
+                    Collections.singleton(1).getClass(),
+                    Collections.singletonMap(1, 1).getClass(),
+                    Collections.unmodifiableCollection(new ArrayList<>()).getClass(),
+                    Collections.unmodifiableList(new ArrayList<>()).getClass(),
+                    Collections.unmodifiableList(new LinkedList<>()).getClass(),
+                    Collections.unmodifiableSet(new HashSet<>()).getClass(),
+                    Collections.unmodifiableSortedSet(new TreeSet<>()).getClass(),
+                    Collections.unmodifiableNavigableSet(new TreeSet<>()).getClass(),
+                    Collections.unmodifiableMap(new HashMap<>()).getClass(),
+                    Collections.unmodifiableSortedMap(new TreeMap<>()).getClass(),
+                    Collections.unmodifiableNavigableMap(new TreeMap<>()).getClass(),
+                    Collections.synchronizedCollection(new ArrayList<>()).getClass(),
+                    Collections.synchronizedList(new ArrayList<>()).getClass(),
+                    Collections.synchronizedSet(new HashSet<>()).getClass(),
+                    Collections.synchronizedMap(new HashMap<>()).getClass(),
+                    new HashMap<>(Map.of(1, 1)).keySet().getClass(),
+                    new HashMap<>(Map.of(1, 1)).values().getClass(),
+                    new HashMap<>(Map.of(1, 1)).entrySet().getClass(),
+                    new LinkedHashMap<>(Map.of(1, 1)).keySet().getClass(),
+                    new LinkedHashMap<>(Map.of(1, 1)).values().getClass(),
+                    new LinkedHashMap<>(Map.of(1, 1)).entrySet().getClass()
+            ));
+            for (Class<?> runtimeClass : runtimeCollectionClasses) {
+                hints.reflection().registerType(runtimeClass,
+                        MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS,
+                        MemberCategory.INVOKE_PUBLIC_METHODS,
+                        MemberCategory.INVOKE_DECLARED_METHODS,
+                        MemberCategory.ACCESS_PUBLIC_FIELDS);
+            }
+
+            // 3. JDK 常用标量、字符串、数值、日期时间类型（供 OGNL 比较/方法调用、MyBatis TypeHandler、Hutool Convert 及 SpEL 反射使用）
+            Stream.of(
+                    Object.class,
+                    Class.class,
+                    Comparable.class,
+                    CharSequence.class,
+                    String.class,
+                    StringBuilder.class,
+                    Enum.class,
+                    Number.class,
+                    Boolean.class,
+                    Byte.class,
+                    Short.class,
+                    Integer.class,
+                    Long.class,
+                    Float.class,
+                    Double.class,
+                    Character.class,
+                    BigDecimal.class,
+                    BigInteger.class,
+                    RoundingMode.class,
+                    Optional.class,
+                    UUID.class,
+                    Locale.class,
+                    TimeZone.class,
+                    Date.class,
+                    Calendar.class,
+                    java.sql.Date.class,
+                    java.sql.Time.class,
+                    java.sql.Timestamp.class,
+                    Temporal.class,
+                    TemporalAccessor.class,
+                    ChronoLocalDate.class,
+                    ChronoLocalDateTime.class,
+                    ChronoZonedDateTime.class,
+                    LocalDate.class,
+                    LocalTime.class,
+                    LocalDateTime.class,
+                    Year.class,
+                    YearMonth.class,
+                    MonthDay.class,
+                    Instant.class,
+                    Duration.class,
+                    Period.class,
+                    ZoneId.class,
+                    ZoneOffset.class,
+                    ZonedDateTime.class,
+                    OffsetDateTime.class,
+                    OffsetTime.class
+            ).forEach(type -> hints.reflection().registerType(type, JDK_PUBLIC_REFLECTION));
         }
     }
 
@@ -233,8 +510,8 @@ public class MyBatisNativeConfig {
                     registerSqlProviderTypes(method, hints, InsertProvider.class, InsertProvider::value, InsertProvider::type);
                     registerSqlProviderTypes(method, hints, UpdateProvider.class, UpdateProvider::value, UpdateProvider::type);
                     registerSqlProviderTypes(method, hints, DeleteProvider.class, DeleteProvider::value, DeleteProvider::type);
-                    Class<?> returnType = MyBatisMapperTypeUtils.resolveReturnClass(mapperInterfaceType, method);
-                    registerReflectionTypeIfNecessary(returnType, hints);
+                    MyBatisMapperTypeUtils.resolveReturnClasses(mapperInterfaceType, method)
+                            .forEach(x -> registerReflectionTypeIfNecessary(x, hints));
                     MyBatisMapperTypeUtils.resolveParameterClasses(mapperInterfaceType, method)
                             .forEach(x -> registerReflectionTypeIfNecessary(x, hints));
                 }
@@ -252,7 +529,7 @@ public class MyBatisNativeConfig {
         }
 
         private void registerReflectionTypeIfNecessary(Class<?> type, RuntimeHints hints) {
-            if (!type.isPrimitive() && !type.getName().startsWith("java")) {
+            if (type != null && !type.isPrimitive() && !type.getName().startsWith("java")) {
                 hints.reflection().registerType(type, MemberCategory.values());
             }
         }
@@ -264,36 +541,44 @@ public class MyBatisNativeConfig {
             // NOP
         }
 
-        static Class<?> resolveReturnClass(Class<?> mapperInterface, Method method) {
+        static Set<Class<?>> resolveReturnClasses(Class<?> mapperInterface, Method method) {
             Type resolvedReturnType = TypeParameterResolver.resolveReturnType(method, mapperInterface);
-            return typeToClass(resolvedReturnType, method.getReturnType());
+            Set<Class<?>> result = new LinkedHashSet<>();
+            collectClasses(resolvedReturnType, method.getReturnType(), result);
+            return result;
         }
 
         static Set<Class<?>> resolveParameterClasses(Class<?> mapperInterface, Method method) {
-            return Stream.of(TypeParameterResolver.resolveParamTypes(method, mapperInterface))
-                    .map(x -> typeToClass(x, x instanceof Class ? (Class<?>) x : Object.class)).collect(Collectors.toSet());
-        }
-
-        private static Class<?> typeToClass(Type src, Class<?> fallback) {
-            Class<?> result = null;
-            if (src instanceof Class<?>) {
-                if (((Class<?>) src).isArray()) {
-                    result = ((Class<?>) src).getComponentType();
-                } else {
-                    result = (Class<?>) src;
-                }
-            } else if (src instanceof ParameterizedType) {
-                ParameterizedType parameterizedType = (ParameterizedType) src;
-                int index = (parameterizedType.getRawType() instanceof Class
-                        && Map.class.isAssignableFrom((Class<?>) parameterizedType.getRawType())
-                        && parameterizedType.getActualTypeArguments().length > 1) ? 1 : 0;
-                Type actualType = parameterizedType.getActualTypeArguments()[index];
-                result = typeToClass(actualType, fallback);
-            }
-            if (result == null) {
-                result = fallback;
+            Set<Class<?>> result = new LinkedHashSet<>();
+            for (Type paramType : TypeParameterResolver.resolveParamTypes(method, mapperInterface)) {
+                collectClasses(paramType, paramType instanceof Class ? (Class<?>) paramType : Object.class, result);
             }
             return result;
+        }
+
+        private static void collectClasses(Type src, Class<?> fallback, Set<Class<?>> collector) {
+            if (src instanceof Class<?> clazz) {
+                collector.add(clazz.isArray() ? clazz.getComponentType() : clazz);
+                return;
+            }
+            if (src instanceof ParameterizedType parameterizedType) {
+                if (parameterizedType.getRawType() instanceof Class<?> rawClass) {
+                    collector.add(rawClass);
+                }
+                for (Type actualType : parameterizedType.getActualTypeArguments()) {
+                    collectClasses(actualType, null, collector);
+                }
+                return;
+            }
+            if (src instanceof WildcardType wildcardType) {
+                for (Type upperBound : wildcardType.getUpperBounds()) {
+                    collectClasses(upperBound, null, collector);
+                }
+                return;
+            }
+            if (fallback != null) {
+                collector.add(fallback);
+            }
         }
 
     }
