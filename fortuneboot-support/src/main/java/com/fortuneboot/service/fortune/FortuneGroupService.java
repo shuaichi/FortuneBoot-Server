@@ -89,6 +89,9 @@ public class FortuneGroupService {
 
     private final FinanceOrderReferenceGuard financeOrderReferenceGuard;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.fortuneboot.service.fortune.deposit.DepositReferenceGuard depositReferenceGuard;
+
     /**
      * 用户repo
      */
@@ -250,7 +253,13 @@ public class FortuneGroupService {
         List<Long> bookIds = bookList.stream().map(FortuneBookEntity::getBookId).toList();
         if (checkOrderHistory) {
             financeOrderReferenceGuard.ensureBooksHaveNoOrderHistory(bookIds);
+            if (depositReferenceGuard != null) {
+                depositReferenceGuard.ensureBooksHaveNoDepositHistory(bookIds);
+            }
         } else if (CollectionUtils.isNotEmpty(bookIds)) {
+            if (depositReferenceGuard != null) {
+                depositReferenceGuard.cascadeRemoveForAccountDeletion(bookIds);
+            }
             for (int start = 0; start < bookIds.size(); start += 500) {
                 List<Long> chunk = bookIds.subList(start, Math.min(start + 500, bookIds.size()));
                 fortuneFinanceOrderAuditRepo.remove(

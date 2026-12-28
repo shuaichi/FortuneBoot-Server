@@ -1,4 +1,4 @@
-# FortuneBoot-Server v1.8.2-freeze 服务端不可变封版清单（G-M0-01 & G-M0-04）
+# FortuneBoot-Server v1.9.0 服务端不可变封版清单（兼容 M0 v1.8.2-freeze 基线）
 
 本文档为好记（FortuneBoot）v3.0 冻结规范 **M0 阶段服务端封版权威清单**，由自动化门禁测试 `FortuneM0P4ServerTlsAndFreezeGateTest` 在每次构建期针对真实 Spring Web 上下文、DTO 字节码反射元数据与容器配置文件执行逐项一致性校验。任何未获架构解冻批准的端点增删改、`@Size` 校验回退或明文密钥入库均会导致门禁硬阻断。
 
@@ -24,7 +24,7 @@
 - **安全过滤器端点**：`SecurityConfig` 注册 **1** 条 `POST /logout` 登出端点。
 - **生效 HTTP 端点总数**：`256 + 1 = 257` 条（M0 全程零新增、零删除、零签名漂移）。
 - **规范化文本规则**：每行格式为 `<HTTP_METHOD> <PATH>`，按 UTF-8 字典序升序排列，行间以单个 `\n`（LF）连接，首尾无多余空行。
-- Endpoints-Canonical-SHA256: `ee3e1afbc3f7317cffa4132283675d06623c8a20658145bd5b0b6d5387942055`
+- Endpoints-Canonical-SHA256: `d37e3498a6b35b1616b5a1a3fd050777f00d21ab62087deaacd3a6402171b8de`
 
 ### 2.2 分控制器映射计数明细
 
@@ -38,10 +38,11 @@
 | 6 | `com.fortuneboot.rest.fortune` | `FortuneBookRest` | 12 |
 | 7 | `com.fortuneboot.rest.fortune` | `FortuneCategoryRest` | 11 |
 | 8 | `com.fortuneboot.rest.fortune` | `FortuneCurrencyRest` | 2 |
+| 8a | `com.fortuneboot.rest.fortune` | `FortuneDepositRest` | 17 |
 | 9 | `com.fortuneboot.rest.fortune` | `FortuneFileRest` | 1 |
 | 10 | `com.fortuneboot.rest.fortune` | `FortuneFinanceOrderRest` | 8 |
 | 11 | `com.fortuneboot.rest.fortune` | `FortuneFinanceOrderV2Rest` | 15 |
-| 12 | `com.fortuneboot.rest.fortune` | `FortuneGoodsKeeperRest` | 8 |
+| 12 | `com.fortuneboot.rest.fortune` | `FortuneGoodsKeeperRest` | 10 |
 | 13 | `com.fortuneboot.rest.fortune` | `FortuneGroupRest` | 17 |
 | 14 | `com.fortuneboot.rest.fortune` | `FortuneIncludeRest` | 30 |
 | 15 | `com.fortuneboot.rest.fortune` | `FortuneMemberRest` | 9 |
@@ -57,7 +58,7 @@
 | 25 | `com.fortuneboot.rest.system` | `SysRoleRest` | 12 |
 | 26 | `com.fortuneboot.rest.system` | `SysUserRest` | 10 |
 | 27 | `com.fortuneboot.config` | `SecurityConfig` (`POST /logout`) | 1 |
-| **合计** | — | **26 个控制器 + SecurityConfig** | **257** |
+| **合计** | — | **27 个控制器 + SecurityConfig** | **276** |
 
 ### 2.3 全量 257 条字典序生效 HTTP 端点清单
 
@@ -105,6 +106,13 @@ GET /fortune/category/getListPage
 GET /fortune/category/getPage
 GET /fortune/category/{bookId}/getEnableList
 GET /fortune/currency
+GET /fortune/deposit/exportHuman
+GET /fortune/deposit/exportMachine
+GET /fortune/deposit/getPage
+GET /fortune/deposit/overview
+GET /fortune/deposit/reminders
+GET /fortune/deposit/shareSnapshot
+GET /fortune/deposit/{bookId}/{depositId}
 GET /fortune/finance/order/getPage
 GET /fortune/finance/order/v2/page
 GET /fortune/finance/order/v2/{bookId}/options
@@ -118,6 +126,8 @@ GET /fortune/finance/order/{bookId}/getUsingFinanceOrderList
 GET /fortune/goods/keeper/file/{keeperId}/getByGoodsKeeperId
 GET /fortune/goods/keeper/getPage
 GET /fortune/goods/keeper/{bookId}/getGoodsKeeperStatistics
+GET /fortune/goods/keeper/{bookId}/options
+GET /fortune/goods/keeper/{bookId}/{goodsKeeperId}/bills
 GET /fortune/goods/keeper/{bookId}/{keeperId}/files
 GET /fortune/group/getBookTemplate
 GET /fortune/group/getCurrencyTemplate
@@ -268,6 +278,16 @@ POST /fortune/bill/{bookId}/import
 POST /fortune/book/base/add
 POST /fortune/category/add
 POST /fortune/currency/refresh
+POST /fortune/deposit/add
+POST /fortune/deposit/addExtraInterest
+POST /fortune/deposit/confirmInstallment
+POST /fortune/deposit/earlyWithdraw
+POST /fortune/deposit/modify
+POST /fortune/deposit/previewEarlyWithdraw
+POST /fortune/deposit/previewSchedule
+POST /fortune/deposit/removeExtraInterest
+POST /fortune/deposit/removeInstallmentConfirm
+POST /fortune/deposit/void
 POST /fortune/finance/order/add
 POST /fortune/finance/order/v2/create
 POST /fortune/finance/order/v2/{bookId}/{orderId}/entries

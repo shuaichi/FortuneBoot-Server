@@ -77,6 +77,9 @@ public class FortuneAccountService {
     @Autowired(required = false)
     private com.fortuneboot.repository.fortune.FortuneBookRepo fortuneBookRepo;
 
+    @Autowired(required = false)
+    private com.fortuneboot.service.fortune.deposit.DepositReferenceGuard depositReferenceGuard;
+
     public FortuneAccountService(FortuneAccountRepo fortuneAccountRepo,
                                  FortuneAccountFactory fortuneAccountFactory,
                                  FortuneBillRepo fortuneBillRepo,
@@ -119,6 +122,9 @@ public class FortuneAccountService {
     }
 
     public void add(FortuneAccountAddCommand addCommand) {
+        if (Objects.equals(AccountTypeEnum.DEPOSIT.getValue(), addCommand.getAccountType())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_ACCOUNT_MANAGED_READONLY);
+        }
         addCommand.setCurrencyCode(
                 FortuneCurrencyValidator.normalizeAndValidate(addCommand.getCurrencyCode(), applicationScopeBo));
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.create();
@@ -139,8 +145,14 @@ public class FortuneAccountService {
         // 【工程陷阱说明 / 防误报】：必须在事务内第一条普通 SELECT（loadById）之前先执行 lockGroupScope（UPDATE 行锁），
         // 避免 MySQL REPEATABLE READ 在加锁前生成陈旧 MVCC ReadView，导致后续 existAnyAccountReferenceIncludeDeleted 漏判并发新提交账单。
         financeOrderReferenceGuard.lockGroupScope(modifyCommand.getGroupId());
+        if (Objects.equals(AccountTypeEnum.DEPOSIT.getValue(), modifyCommand.getAccountType())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_ACCOUNT_MANAGED_READONLY);
+        }
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(modifyCommand.getAccountId());
         fortuneAccountModel.checkGroupId(modifyCommand.getGroupId());
+        if (Objects.equals(AccountTypeEnum.DEPOSIT.getValue(), fortuneAccountModel.getAccountType())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_ACCOUNT_MANAGED_READONLY);
+        }
         if (StringUtils.isNotBlank(modifyCommand.getCurrencyCode())
                 && !StringUtils.equalsIgnoreCase(fortuneAccountModel.getCurrencyCode(), modifyCommand.getCurrencyCode())) {
             if (Boolean.TRUE.equals(fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(modifyCommand.getAccountId()))) {
@@ -148,6 +160,10 @@ public class FortuneAccountService {
             }
             if (Objects.nonNull(recurringBillReferenceGuard)) {
                 recurringBillReferenceGuard.ensureAccountNotReferenced(
+                        modifyCommand.getGroupId(), modifyCommand.getAccountId(), fortuneAccountModel.getAccountName());
+            }
+            if (Objects.nonNull(depositReferenceGuard)) {
+                depositReferenceGuard.ensureAccountNotReferenced(
                         modifyCommand.getGroupId(), modifyCommand.getAccountId(), fortuneAccountModel.getAccountName());
             }
         }
@@ -182,6 +198,9 @@ public class FortuneAccountService {
                                         SFunction<FortuneAccountEntity, T> column, T value) {
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
         fortuneAccountModel.checkGroupId(groupId);
+        if (Objects.equals(AccountTypeEnum.DEPOSIT.getValue(), fortuneAccountModel.getAccountType())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_ACCOUNT_MANAGED_READONLY);
+        }
         LambdaUpdateWrapper<FortuneAccountEntity> wrapper = new LambdaUpdateWrapper<FortuneAccountEntity>()
                 .eq(FortuneAccountEntity::getAccountId, accountId)
                 .eq(FortuneAccountEntity::getGroupId, groupId)
@@ -200,12 +219,18 @@ public class FortuneAccountService {
         financeOrderReferenceGuard.lockGroupScope(groupId);
         FortuneAccountModel fortuneAccountModel = fortuneAccountFactory.loadById(accountId);
         fortuneAccountModel.checkGroupId(groupId);
+        if (Objects.equals(AccountTypeEnum.DEPOSIT.getValue(), fortuneAccountModel.getAccountType())) {
+            throw new ApiException(ErrorCode.Business.DEPOSIT_ACCOUNT_MANAGED_READONLY);
+        }
         Boolean exist = fortuneBillRepo.existAnyAccountReferenceIncludeDeleted(accountId);
         if (exist) {
             throw new ApiException(ErrorCode.Business.ACCOUNT_USED_CANNOT_REMOVE, fortuneAccountModel.getAccountName());
         }
         if (Objects.nonNull(recurringBillReferenceGuard)) {
             recurringBillReferenceGuard.ensureAccountNotReferenced(groupId, accountId, fortuneAccountModel.getAccountName());
+        }
+        if (Objects.nonNull(depositReferenceGuard)) {
+            depositReferenceGuard.ensureAccountNotReferenced(groupId, accountId, fortuneAccountModel.getAccountName());
         }
         clearBookDefaultAccountReferences(groupId, accountId);
         fortuneAccountModel.deleteById();
@@ -578,6 +603,9 @@ public class FortuneAccountService {
             FortuneAccountEntity lockedAccount = fortuneAccountRepo.selectByIdForUpdate(adjustCommand.getAccountId());
             if (lockedAccount == null) {
                 throw new ApiException(ErrorCode.Business.COMMON_OBJECT_NOT_FOUND, adjustCommand.getAccountId(), "账户");
+            }
+            if (Objects.equals(AccountTypeEnum.DEPOSIT.getValue(), lockedAccount.getAccountType())) {
+                throw new ApiException(ErrorCode.Business.DEPOSIT_ACCOUNT_MANAGED_READONLY);
             }
             FortuneBookModel bookModel = fortuneBookFactory.loadById(adjustCommand.getBookId());
             if (preGroupId != null && !Objects.equals(preGroupId, bookModel.getGroupId())) {

@@ -1,387 +1,302 @@
 <div align="center">
 
-# 🌟 FortuneBoot v1.8.1
+# 🌟 FortuneBoot-Server（好记）v1.9.0
 
-**基于领域驱动设计 (DDD) 与 GraalVM 构建的现代化精要财务记账平台**
+**基于领域驱动设计（DDD）与 GraalVM Native Image 构建的开源自托管个人/家庭财务记账后端引擎**
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.8.1-green.svg" alt="Release">
-  <img src="https://img.shields.io/badge/JDK-25+-green.svg" alt="JDK">
-  <img src="https://img.shields.io/badge/Spring%20Boot-4.0.5-blue.svg" alt="Spring Boot">
-  <img src="https://img.shields.io/badge/GraalVM-Native_Image-orange.svg" alt="GraalVM">
-  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License">
+  <img src="https://img.shields.io/badge/Release-v1.9.0-16a34a.svg" alt="Release v1.9.0">
+  <img src="https://img.shields.io/badge/JDK-25%2B-22c55e.svg" alt="JDK 25+">
+  <img src="https://img.shields.io/badge/Spring%20Boot-4.0.5-2563eb.svg" alt="Spring Boot 4.0.5">
+  <img src="https://img.shields.io/badge/GraalVM-Native_Image_25-ea580c.svg" alt="GraalVM Native Image">
+  <img src="https://img.shields.io/badge/Database-SQLite_%7C_MySQL_8.0%2B-0891b2.svg" alt="SQLite & MySQL">
+  <img src="https://img.shields.io/badge/License-MIT-3b82f6.svg" alt="MIT License">
   <img src="https://img.shields.io/badge/Author-%E5%BC%9B%E7%A5%9E%E9%99%8D%E4%B8%B4-ff69b4.svg" alt="Author">
   <img src="https://img.shields.io/badge/Copyright-@shuaichi-%23ff3f59.svg" alt="Copyright">
 </p>
 
-[在线体验](https://demo.fortuneboot.com/) | [官方网站](https://www.fortuneboot.com/) | [前端源码](https://github.com/shuaichi/FortuneBoot-Ui) | [提交 Issue](https://github.com/shuaichi/FortuneBoot/issues)
+[在线体验](https://demo.fortuneboot.com/) · [官方网站](https://www.fortuneboot.com/) · [Web 前端源码](https://github.com/shuaichi/FortuneBoot-Ui) · [移动端 App 下载](https://www.fortuneboot.com/archives/hao-ji-appxia-zai) · [保姆级部署教程](https://github.com/shuaichi/FortuneBoot-Deploy) · [提交 Issue](https://github.com/shuaichi/FortuneBoot-Server/issues)
 
-> 演示账号密码：`admin` / `admin123`
+> 演示环境账号密码：`admin` / `admin123`
 
 </div>
 
-<br>
+---
 
-## 📖 项目简介
+## 📖 项目简介与开源生态矩阵
 
-**FortuneBoot** 是一套完全开源的家庭与小微商户记账管理系统。我们致力于提供精简可靠、代码规范的财务数据中心。
-不仅适合作为个人日常的财务管家，其纯粹的 **DDD（领域驱动设计）** 架构也非常适合作为 Java 开发者学习新一代微服务架构的极佳案例。
+**FortuneBoot（好记）** 是一套完全开源、零云端锁定的个人、家庭与小微团队自托管财务记账管理系统。后端工程 `FortuneBoot-Server` 采用纯粹的 **领域驱动设计（DDD）**、**策略管线模式** 与 **GraalVM 25 原生编译架构**，在提供严谨复式账务一致性与跨币种核算能力的同时，实现了单二进制文件无 JVM、无 Redis、无 Nginx 依赖的极致轻量化运行，非常适合部署于家庭 NAS、轻量云服务器或作为现代 Java 25 + Spring Boot 4 工程样板学习参考。
 
-### ✨ 核心硬核特性
-- 🏗️ **纯粹的 DDD 架构实践**：划分 Domain / Command / Query，彻底告别贫血模型，业务逻辑高度内聚。
-- 🚀 **GraalVM Native Image 支持**：可编译为原生机器码，实现 **毫秒级启动** 与 **极低内存占用**。
-- 🪶 **去除 Redis 强依赖 (v1.5.0)**：登录令牌持久化至数据库，部署架构极致轻量化。
-- 🔄 **Flyway 无感数据库迁移**：告别手动导 SQL！启动即自动建表与刷入初始数据。
-- 🔀 **MySQL / SQLite 双引擎**：支持 MySQL 生产级部署，同时内置 SQLite 模式，实现**真正的零配置开箱即用**。
+| 仓库 / 入口 | 角色定位 | 地址 |
+| :--- | :--- | :--- |
+| **FortuneBoot-Server** | 核心后端服务、Flyway 双库迁移与 GraalVM Native 容器镜像构建 | [github.com/shuaichi/FortuneBoot-Server](https://github.com/shuaichi/FortuneBoot-Server) |
+| **FortuneBoot-Ui** | 基于 Vue 3.5 + Vite 8 + Tailwind CSS 4 的现代化 Web 管理工作台 | [github.com/shuaichi/FortuneBoot-Ui](https://github.com/shuaichi/FortuneBoot-Ui) |
+| **FortuneBoot-Deploy** | Docker / NAS（群晖、飞牛、极空间、绿联、1Panel、宝塔）部署与迁移指南 | [github.com/shuaichi/FortuneBoot-Deploy](https://github.com/shuaichi/FortuneBoot-Deploy) |
+| **FortuneBoot-App** | 支持 iOS / Android 及自签 TLS 指纹扫码配对的原生移动客户端 | [好记 App 官方下载页](https://www.fortuneboot.com/archives/hao-ji-appxia-zai) |
+
+---
+
+## ✨ 核心架构与 v1.9.0 硬核特性
+
+- 🏗️ **纯粹 DDD 分层与策略管线**：严格解耦 `Command / Query / Entity / Model / Repository / Strategy / Adapter`；普通收支、跨币种转账、余额调整、单据分录（V2）与存单派生流水统一走 `BillStrategy` 策略管线与分组悲观锁落账，彻底杜绝贫血模型与跨服务循环依赖。
+- 🚀 **GraalVM Native Image 毫秒级冷启动**：全链路消除动态反射与 AWT 图形库依赖，原生二进制镜像在 NAS 与 1C1G 轻量主机上实现毫秒级启动与百兆级内存占用。
+- 🪶 **零外部中间件强依赖**：内置 **SQLite 3（WAL 模式）** 与 **MySQL 8.0+ / MariaDB** 双数据库引擎自动切换；登录会话持久化至 `sys_login_token` 表结合 Guava 本地高频缓存，无需额外部署 Redis。
+- 🔄 **Flyway 双库智能基线与平滑迁移**：启动期根据表/列累积结构特征自动识别历史版本库并设定 Baseline；`v1.9.0` 将 12 月全部结构升级、多币种纠偏、幂等分页与定存归物脚本收敛至单一 `V1.9.0__upgrade_v1_9_0.sql`，空库与存量库一键无感升级。
+- 💱 **全链路多币种折算与防静默降级守卫**：内置全球 170+ 货币汇率模板，每笔流水精确落盘账户入账金额 `converted_amount` 与账本本位币金额 `book_converted_amount`；对缺失外币汇率的历史异常流水建立 `fortune_migration_quarantine` 隔离审计机制，严防跨币种原币裸加污染净资产与统计报表。
+- 🔒 **全局分组锁序、乐观修订号键集分页与双部 SHA-256 幂等**：写路径严格遵循「事务外预读 `groupId` → 事务首句 `lockGroup` → 业务 CAS → 账户 `ROUND(balance + delta, 4)` 原子调账」全局锁序；支持 `fortune_book.bill_revision` 一致性快照键集分页（Keyset Pagination）与 `(book_id, request_id)` 90 天双部 SHA-256 幂等回放。
+- 🛡️ **零域名自签 TLS 8443 与容器非 Root 自动降权**：容器默认启用 ECDSA P-256 X.509 v3 SAN 自签 HTTPS（`8443` 端口），启动时强校验私钥 `0600` 权限、与静态附件目录物理隔离，并在终端打印 64 位 `SHA-256(cert.der)` 指纹与 `fortuneboot-pin://` 扫码配对二维码，随后通过 `setpriv` 自动降权至 `fortuneboot (10001:10001)` 运行。
+- 🏦 **固定存款（存单）总账-子账本模型（v1.9.0 新增）**：按 `(groupId, currencyCode)` 懒加载唯一托管总账账户 `固定存款（{币种}）`（`AccountType=5`，后端全写接口 `33019` 硬只读防护），彻底解决“12/36 存单法”账户爆炸问题；支持 `30/360（对年对月）`、`Actual/365`、`Actual/360` 三大计息基准、「新购划转 / 历史存量补录」双入账模式、到期一键续存、提前支取差额自动正负冲销，以及零 AWT 纯 JSON 家庭分享快照接口。
+- 📦 **单据账本 V2 与无状态账单关联归物（v1.8.0 ~ v1.9.0）**：完整覆盖报销单、借出单、借入单生命周期、分录审计与历史单据安全对账回填；支持收支账单直接关联「归物（GoodsKeeper）」，按 `book_converted_amount` 实时无状态聚合全周期持有净成本（`购买原价 + 关联支出 - 关联回血`），内置已售出防双计保护。
 
 ---
 
 ## 🛠️ 技术栈清单
 
-| 技术                   | 说明                 | 版本            |
-|----------------------|--------------------|---------------|
-| Spring Boot          | 核心框架               | 4.0.5         |
-| MyBatis-Plus         | ORM 框架             | 3.5.16        |
-| Druid                | 数据库连接池（MySQL 模式）   | 1.2.28        |
-| HikariCP             | 数据库连接池（SQLite 模式）  | 随 Spring Boot |
-| Flyway               | 数据库版本迁移            | 12.2.0        |
-| Spring Security      | 安全认证               | 随 Spring Boot |
-| SpringDoc OpenAPI    | API 文档（Swagger UI） | 3.0.2         |
-| Quartz               | 定时任务调度             | 随 Spring Boot |
-| GraalVM Native Image | 原生镜像编译             | 25.0.2        |
-| Hutool               | Java 工具库           | 5.8.44        |
-| Guava                | Google 工具库（缓存实现）   | 33.5.0-jre    |
-| Lombok               | 代码简化               | 1.18.44       |
-| JJWT                 | JWT Token 生成与解析    | 0.13.0        |
-| ip2region            | 离线 IP 地址库          | 3.3.6         |
-| POI                  | Excel 导入导出         | 5.5.1         |
-| MySQL Connector      | MySQL 驱动           | 8.4.0         |
-| SQLite JDBC          | SQLite 驱动          | 3.51.3.0      |
-| JDK                  | Java 开发工具包         | 25+           |
+| 技术组件 | 领域职责 | 版本 |
+| :--- | :--- | :--- |
+| **JDK** | Java 语言与运行时基座（推荐 GraalVM JDK 25） | `25+` |
+| **Spring Boot** | 核心应用框架与原生 AOT 支撑 | `4.0.5` |
+| **Spring Security** | 认证鉴权、方法级 `@PreAuthorize` RBAC 与安全过滤器链 | 随 Spring Boot |
+| **MyBatis-Plus** | ORM 数据访问、多方言 `databaseId`（`mysql` / `sqlite`）适配 | `3.5.16` |
+| **Flyway** | 双数据库版本化自动迁移与存量库智能基线探测 | `12.2.0` |
+| **Druid / HikariCP** | 数据库连接池（MySQL 模式启用 Druid，SQLite 模式启用单写连接 HikariCP） | `1.2.28` / 内置 |
+| **Quartz** | 周期记账（Cron）、每日资产负债快照与幂等收据 TTL 清理调度 | 随 Spring Boot |
+| **GraalVM Native Image** | 原生机器码编译（`native-maven-plugin 0.11.5`） | `25` |
+| **SpringDoc OpenAPI** | OpenAPI 3 / Swagger UI 在线接口契约文档 | `3.0.2` |
+| **JJWT** | JWT 会话签名与解析（配合数据库令牌续期与踢下线） | `0.13.0` |
+| **Guava** | 本地高性能内存缓存模板 | `33.5.0-jre` |
+| **Hutool** | 通用工具集与 RSA/对称加解密支撑 | `5.8.44` |
+| **Apache POI** | 账单、单据对账与存单台账 Excel 导入导出（含公式注入防护） | `5.5.1` |
+| **ip2region** | 离线 IP 归属地定位库 | `3.3.6` |
+| **MySQL Connector / SQLite JDBC** | 双数据库底层 JDBC 驱动 | `8.4.0` / `3.51.3.0` |
+| **Lombok** | 编译期样板代码精简 | `1.18.44` |
 
 ---
 
-## 🧱 DDD 架构设计
+## 🧱 DDD 模块架构设计
 
-### 模块划分
+### 工程目录结构
 
-```
+```text
 FortuneBoot-Server
-├── fortuneboot-starter        -- 应用启动入口（Spring Boot Application）
-├── fortuneboot-rest           -- REST API 接口层（Controller）
-├── fortuneboot-support        -- 业务逻辑层（Service、Model、Repository、策略模式）
-├── fortuneboot-dao            -- 数据访问层（MyBatis-Plus Mapper）
-├── fortuneboot-domain         -- 领域模型层（Entity、DTO、VO、Command、Query、BO）
-├── fortuneboot-infrastructure -- 基础设施层（配置、安全、异常处理、缓存、过滤器）
-├── fortuneboot-common         -- 通用工具模块（枚举、工具类、异常定义）
-└── sql/                       -- 数据库脚本（已迁移至 Flyway，仅作参考保留）
+├── fortuneboot-starter         # 应用启动入口、静态前端托管、GraalVM Native 配置与全量集成测试套件
+├── fortuneboot-rest            # REST 接口层（common 登录/配置/文件、fortune 记账核心、system 系统管理）
+├── fortuneboot-support         # 领域业务层（Application/Domain Service、Model/Factory、Repository、BillStrategy、Adapter、Guard）
+├── fortuneboot-dao             # 数据持久层（MyBatis-Plus Mapper 与 MySQL/SQLite 双方言 XML）
+├── fortuneboot-domain          # 领域契约层（Entity、Command、Query、VO、DTO、BO）
+├── fortuneboot-infrastructure  # 基础设施层（双数据源自动装配、Flyway、Security、TLS 指纹审计、全局异常、限流、XSS 过滤）
+├── fortuneboot-common          # 公共核心层（ResponseDTO、PageDTO、业务枚举、错误码、本地密钥引导、工具类）
+├── docs/freeze/                # 服务端 API 契约不可变封版清单（SHA-256 端点门禁校验）
+├── sql/                        # 全量参考脚本 fortune-all.sql 与手工增量参考脚本（正常启动由 Flyway 自动接管）
+├── Dockerfile                  # 三阶段全源码构建镜像（前端构建 -> GraalVM Native 编译 -> Debian 13 Slim 运行时）
+├── Dockerfile.runtime          # CI 多架构（amd64/arm64）预编译原生二进制极简运行时镜像
+└── docker-entrypoint.sh        # 容器零域名自签 TLS 引导、0600 私钥门禁、配对二维码渲染与 10001 非 Root 降权脚本
 ```
 
-### 模块依赖关系
+### 模块依赖拓扑
 
 ```mermaid
 graph TB
-    A[fortuneboot-starter] --> B[fortuneboot-rest]
-    B --> C[fortuneboot-support]
-    C --> D[fortuneboot-dao]
-    C --> G[fortuneboot-common]
-    D --> E[fortuneboot-domain]
-    E --> F[fortuneboot-infrastructure]
-    F --> G[fortuneboot-common]
+    A["fortuneboot-starter (启动入口与集成测试)"] --> B["fortuneboot-rest (REST 控制器层)"]
+    B --> C["fortuneboot-support (领域模型 / 策略管线 / 服务层)"]
+    C --> D["fortuneboot-dao (MyBatis-Plus Mapper 层)"]
+    C --> G["fortuneboot-common (公共契约与枚举层)"]
+    D --> E["fortuneboot-domain (Entity / Command / Query / VO)"]
+    E --> F["fortuneboot-infrastructure (安全 / 双数据源 / Flyway / TLS)"]
+    F --> G
 ```
 
-### 各模块职责
+---
 
-| 模块                           | 职责说明                                                                                                      |
-|------------------------------|-----------------------------------------------------------------------------------------------------------|
-| `fortuneboot-starter`        | Spring Boot 启动类 `ApplicationStarter`，打包入口，GraalVM Native Image 配置                                         |
-| `fortuneboot-rest`           | HTTP 接口定义，按 `common`（登录/文件）、`fortune`（记账业务）、`system`（系统管理）分包                                              |
-| `fortuneboot-support`        | 核心业务逻辑，包含 Service 层、领域模型（Model/Factory）、Repository 接口与实现、缓存服务、权限服务、账单策略模式、定时任务                            |
-| `fortuneboot-dao`            | MyBatis-Plus Mapper 接口，按 `fortune`（记账）和 `system`（系统）分包                                                    |
-| `fortuneboot-domain`         | 领域对象定义：Entity（数据库实体）、DTO/VO（数据传输）、Command（写操作入参）、Query（查询入参）、BO（业务对象）                                     |
-| `fortuneboot-infrastructure` | 基础设施：数据源自动配置（MySQL/SQLite 切换）、Flyway 迁移、Spring Security 配置、全局异常处理、XSS 过滤、API 前缀重写、限流注解、GraalVM Native 适配等 |
-| `fortuneboot-common`         | 通用基础：响应体封装、分页查询基类、枚举定义、错误码、国际化、IP 工具、Jackson 工具、文件上传工具等                                                   |
+## 🎯 核心业务模块全景
+
+### 1. 家庭与个人财务核心域（`fortune`）
+
+| 业务模块 | 核心能力说明 |
+| :--- | :--- |
+| **分组与多账本协作** | 以「分组（Group）」为资产总账边界，组内支持多账本隔离、4 套内置场景模板及家庭成员邀请协同（管理员 / 编辑 / 访客细粒度角色）。 |
+| **全类型账户与每日快照** | 覆盖活期、信用账户、资产账户、贷款账户与系统托管的**固定存款总账账户（`AccountType=5`）**；Quartz 每日自动生成 `fortune_balance_snapshot` 支撑净资产历史曲线。 |
+| **高阶账单流水引擎** | 支持支出、收入、跨币种转账、余额调整与单据/存单派生流水；支持单笔多分类分摊、多标签、家庭成员归属、交易对象、多格式附件上传、待确认流水核销及 Excel 事务级导入导出。 |
+| **固定存款（存单）管理** | `GL + Sub-Ledger` 架构，支持整存整取 / 定期付息 / 大额存单 / 通知存款、三大计息基准（`30/360`、`Actual/365`、`Actual/360`）、新购划转与历史存量补录、7 天到期提醒、分期派息确认、额外贴息、一键本金/本息转存、提前支取自动正负冲销及家庭财富分享快照。 |
+| **单据闭环工作台（V2）** | 覆盖**报销单、借出单、借入单**的创建、分录挂接、待确认核销、结清归档、重开、全链路 JSON 审计日志及历史单据对账安全回填。 |
+| **归物（全周期持有成本）** | 记录大宗物品服役周期、按天/按次使用成本；支持普通收支账单直接关联归物（配件、维修、保养、二手回血），实时按账本本位币无状态聚合真实累计净投入，并内置已售出防双计保护。 |
+| **周期记账（Cron）** | 基于 Quartz + Cron 表达式自动执行房贷、房租、定投、订阅扣费与工资入账，支持停机错漏恢复策略与执行日志追踪。 |
+| **多维统计与安全回收站** | 收入/支出趋势、分类/标签/交易对象/成员占比、资产负债分布；账本、账户、分类、标签、交易对象均配备引用守卫（`ReferenceGuard`）与两阶段回收站防误删保护。 |
+
+### 2. 系统治理与安全支撑域（`system` & `common`）
+
+| 支撑模块 | 核心能力说明 |
+| :--- | :--- |
+| **零硬编码密钥自举** | 未显式配置 `TOKEN_SECRET` 或 RSA 密钥对时，`LocalSecretBootstrap` 自动在数据目录原子生成并持久化实例专属 `.fortuneboot-secrets.properties`（`0600` 权限），兼顾零配置体验与重启会话持久性。 |
+| **密码传输加密与初始口令防护** | `/getConfig` 动态协商 RSA 公钥加密口令传输；`AdminCredentialBootstrap` 支持通过环境变量自定义或首次启动随机化默认 `admin` 密码。 |
+| **RBAC、审计与运维监控** | 菜单/按钮级权限、数据权限隔离、操作日志、登录日志、在线用户强退、系统参数动态配置、通知公告及主机/JVM 运行监控。 |
 
 ---
 
-## 🎯 业务功能模块
+## 🚀 本地开发快速开始
 
-### 💰 财务高阶功能
-| 功能模块 | 说明 |
-|---|---|
-| **多维账本体系** | 支持多账本隔离；支持高达 3 级的树形分类、交易对象管理与标签交叉统计。 |
-| **单据闭环管理** | 专为职场人设计，完美串联“垫付 -> 创建报销/借款单 -> 挂靠账单 -> 销账”全流程。 |
-| **周期记账 (Cron)** | 基于 Quartz + CRON 表达式，实现房贷、工资等固定收支的自动入账与错漏补偿。 |
-| **归物 (资产成本化)** | 记录物品生命周期，自动计算日均/次均使用成本，帮你认清真实消费损耗。 |
-| **安全回收站** | 账户、账本、分类、标签删除前均进入回收站，支持一键恢复，防止数据断裂。 |
-| **多维度统计报表** | 资产负债概览、趋势折线图、收支分类/标签饼图分析。 |
+### 环境要求
 
-### ⚙️ 系统基础支撑
-| 功能模块 | 说明 |
-|---|---|
-| **权限与安全** | 精确到按钮级别的 RBAC 权限；支持数据范围隔离（全部/仅本人）。 |
-| **多租户/分组** | 用户邀请机制，支持家庭成员、合伙人共同记账，数据绝对隔离。 |
-| **日志与审计** | 详细记录登录行为、操作日志，支持接口响应耗时与异常堆栈追踪。 |
-| **系统监控** | 查看服务器 CPU、内存、磁盘、JVM 运行状态，支持强制踢人下线。 |
+- **JDK**：`25+`（需构建原生二进制时推荐使用 GraalVM JDK 25）
+- **Maven**：`3.9+`
+- **数据库**：零配置使用内置 **SQLite**（默认），或生产部署使用 **MySQL 8.0+ / MariaDB 10.6+**
 
-### 菜单页面
+### 方式一：SQLite 零配置一键启动（推荐本地开发与功能体验）
 
-| 功能              | 说明                                     |
-|-----------------|----------------------------------------|
-| 分组管理            | 记账的组织单位，一个组包含用户、账户、账本                  |
-| 账户管理            | 对应现实中的银行卡、钱包等存钱场所，支持账户余额调整             |
-| 账本管理            | 类似生活中的账簿，一个账本下包含分类、标签、交易对象、账单          |
-| 分类管理            | 划分和归集交易的框架，支持树形结构，是统计报表最重要的维度          |
-| 标签管理            | 给账单打标签，支持标签关联管理，方便筛选特定特征的账单            |
-| 交易对象管理          | 映射现实中的收款/付款对象（如：京东商城、支付宝等）             |
-| 账单管理            | 核心交易记录，支持 6 种账单类型（收入、支出、转账、调整、垫付、报销等）  |
-| 币种管理            | 多币种支持，内置全球主流币种模板                       |
-| 归物（GoodsKeeper） | 记录物品持有信息，计算日均/次均使用成本                   |
-| 周期记账            | 通过 Quartz + CRON 表达式实现定时自动记账，支持补录和恢复机制 |
-| 单据管理            | 创建报销单/借款单，关联多笔账单，便捷管理报销流程              |
-| 统计报表            | 分类统计、标签统计、交易对象统计、趋势分析、资产负债概览           |
-| 回收站             | 账户、账本、分类、标签、交易对象支持软删除，需先移入回收站再彻底删除     |
-| 文件管理            | 支持账单关联文件/图片上传                          |
-| 用户管理   | 系统用户配置，支持用户注册事件驱动初始化              |
-| 角色管理   | 角色权限分配，支持数据权限（全部数据/仅本人数据）         |
-| 菜单管理   | 系统菜单与按钮权限配置                       |
-| 参数管理   | 系统动态配置项管理                         |
-| 通知公告   | 系统通知与公告信息管理                       |
-| 操作日志   | 记录系统操作日志，支持查询与导出                  |
-| 登录日志   | 记录登录行为，包含登录异常信息                   |
-| 在线用户   | 活跃用户状态监控，支持强制下线                   |
-| 服务监控   | 查看系统 CPU、内存、磁盘、JVM 等运行信息          |
-| API 文档 | 基于 SpringDoc 自动生成 Swagger UI 接口文档 |
+仓库默认已配置为 SQLite 模式（`db.type: ${DB_TYPE:sqlite}`），无需安装 MySQL 或 Redis，无需手动执行任何 SQL：
 
----
-
-## 🚀 快速开始
-
-### 环境准备
-
-- **JDK 25+**（推荐使用 GraalVM JDK）
-- **Maven 3.9+**
-- **MySQL 8.0+**（可选，也可使用 SQLite 零配置启动）
-- **Node.js 22+**（仅前端开发需要）
-
-
-### 方式一：SQLite 零配置启动（推荐初体验）
-无需安装任何数据库或 Redis，直接克隆代码即可运行！
 ```bash
 git clone https://github.com/shuaichi/FortuneBoot-Server.git
 cd FortuneBoot-Server
-mvn clean install -DskipTests
+mvn clean package -DskipTests
+java -jar fortuneboot-starter/target/fortuneboot-starter-1.0.0.jar
 ```
-确保 `fortuneboot-starter/src/main/resources/application.yml` 中配置为：
-```yaml
-db:
-  type: sqlite
-  sqlite:
-    path: ./data/fortuneboot.db
+
+启动后，Flyway 会自动在 `./data/fortuneboot.db` 创建完整表结构并写入初始菜单、角色、默认账本与全球货币汇率模板，服务默认监听 `http://localhost:8080`。
+
+### 方式二：MySQL 8.0+ 模式启动
+
+1. 创建 UTF-8 数据库：
+
+```sql
+CREATE DATABASE IF NOT EXISTS fortune_boot CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 ```
-运行 `ApplicationStarter` 类，Flyway 会自动创建 `fortuneboot.db` 并初始化数据！
 
- **启动成功标志**
-   ```
-    ____   _                _
-   / ___| | |_  __ _  _ __ | |_   _   _  _ __
-   \___ \ | __|/ _` || '__|| __| | | | || '_ \
-    ___) || |_| (_| || |   | |_  | |_| || |_) |
-   |____/  \__|\__,_||_|    \__|  \__,_|| .__/
-                                        |_|
-   ```
-### 方式二：MySQL 生产级启动
-1. 在 MySQL 中新建数据库 `fortune_boot`。
-2. **配置数据库**
-
-    修改 `application-dev.yml` (或 `prod`) 中的数据库连接：
-   ```yaml
-   spring:
-     datasource:
-       druid:
-         url: jdbc:mysql://localhost:3306/fortune_boot?...
-         username: root
-         password: your_password
-   ```
-   > 无需手动导入 SQL！项目使用 Flyway 自动创建表结构和初始化数据。
-3. **编译并启动**
-   ```bash
-   mvn clean install -DskipTests
-   ```
-   找到 `fortuneboot-starter` 模块中的 `ApplicationStarter` 类，直接运行即可。
-
-### 前端启动
-
-前端项目地址：[FortuneBoot-Ui](https://github.com/shuaichi/FortuneBoot-Ui)
+2. 通过环境变量切换到 MySQL 模式启动（Flyway 自动完成建表或增量升级，**切勿提前手工导入旧版残缺 SQL**）：
 
 ```bash
-git clone https://github.com/shuaichi/FortuneBoot-Ui.git
-cd FortuneBoot-Ui
-pnpm install
-pnpm run dev
+DB_TYPE=mysql \
+DB_HOST=127.0.0.1 \
+DB_PORT=3306 \
+DB_NAME=fortune_boot \
+DB_USERNAME=root \
+DB_PASSWORD=your_password \
+java -jar fortuneboot-starter/target/fortuneboot-starter-1.0.0.jar
+```
+
+### 运行全量自动化测试门禁
+
+后端测试套件默认基于隔离的临时 SQLite 实例运行，无需外部数据库依赖即可验证全量 330+ 项单元与真实事务集成测试：
+
+```bash
+mvn -B clean test
 ```
 
 ---
 
-## ⚙️ 核心配置与环境变量
+## ⚙️ 核心配置与环境变量参考
 
-### 核心配置文件
+### 环境变量全表（容器与生产部署推荐）
 
-| 文件                      | 说明                                               |
-|-------------------------|--------------------------------------------------|
-| `application.yml`       | 主配置：端口（默认 8080）、数据库类型切换、Flyway 开关、SpringDoc 分组   |
-| `application-basic.yml` | 基础配置：项目名称/版本、RSA 密钥、Token 配置、MyBatis-Plus、日志、国际化 |
-| `application-dev.yml`   | 开发环境：MySQL Druid 连接池配置、Swagger UI 开启、文件基路径       |
-| `application-prod.yml`  | 生产环境：MySQL 连接配置、日志路径、Swagger 可关闭                 |
-
-### 关键配置项
-
-| 配置项                         | 说明                        | 默认值                             |
-|-----------------------------|---------------------------|---------------------------------|
-| `server.port`               | 服务端口                      | `8080`                          |
-| `db.type`                   | 数据库类型（`mysql` / `sqlite`） | `mysql`                         |
-| `db.sqlite.path`            | SQLite 数据库文件路径            | `./data/fortuneboot.db`         |
-| `fortuneboot.api-prefix`    | API 请求前缀（用于前端代理转发）        | `/dev-api`（开发）/ `/prod-api`（生产） |
-| `fortuneboot.file-base-dir` | 文件上传基础目录                  | 按环境配置                           |
-| `fortuneboot.demo-enabled`  | 演示模式开关                    | `true`                          |
-| `token.secret`              | JWT 密钥                    | 内置默认值                 |
-| `token.autoRefreshTime`     | Token 自动刷新时间（分钟）          | `21600`（15天）                    |
-| `spring.profiles.active`    | 激活环境                      | `basic,dev`                     |
-
-### 环境变量支持
-
-以下配置支持通过**环境变量**直接覆盖，极大地提升了容器化部署体验：
-
-| 环境变量              | 对应配置                    |
-|-------------------|-------------------------|
-| `DB_TYPE`         | 数据库类型                   |
-| `DB_HOST`         | MySQL 主机地址              |
-| `DB_PORT`         | MySQL 端口                |
-| `DB_NAME`         | 数据库名称                   |
-| `DB_USERNAME`     | 数据库用户名                  |
-| `DB_PASSWORD`     | 数据库密码                   |
-| `DB_PATH`         | SQLite 文件路径             |
-| `TOKEN_SECRET`    | JWT 密钥（生产环境务必更换）                  |
-| `RSA_PRIVATE_KEY` | RSA 私钥（生产环境务必更换）                  |
-| `RSA_PUBLIC_KEY`  | RSA 公钥（生产环境务必更换）                  |
-| `SWAGGER_ENABLE`  | Swagger UI 开关（生产环境建议关闭） |
+| 环境变量 | 说明 | 默认值（JAR 本地 / Docker 容器） |
+| :--- | :--- | :--- |
+| `DB_TYPE` | 数据库引擎（`sqlite` 或 `mysql`） | `sqlite` |
+| `DB_PATH` | SQLite 数据库文件路径 | `./data/fortuneboot.db`（容器 `/data/fortuneboot.db`） |
+| `DB_HOST` | MySQL 主机地址（`DB_TYPE=mysql` 时生效） | `127.0.0.1` / `localhost` |
+| `DB_PORT` | MySQL 端口 | `3306` |
+| `DB_NAME` | MySQL 数据库名 | `fortune_boot` |
+| `DB_USERNAME` | MySQL 用户名 | `root`（`prod` 环境需显式传入） |
+| `DB_PASSWORD` | MySQL 密码 | 需显式传入 |
+| `FILE_BASE_DIR` | 账单与归物附件持久化根目录（严禁与 TLS 私钥目录混放） | 本地按 Profile / 容器 `/data/fortuneboot` |
+| `SERVER_TIMEZONE` | 服务端业务与定时任务标准时区（同步注入 `/getConfig`） | `Asia/Shanghai` |
+| `TLS_ENABLED` | 容器入口是否启用零域名自签 HTTPS（仅 Docker 镜像入口生效） | 容器默认 `true`（反代 HTTP 场景设为 `false`） |
+| `SERVER_PORT` | HTTP/HTTPS 监听端口 | JAR 默认 `8080`；容器 TLS 开启时默认 `8443` |
+| `TLS_EXTRA_SANS` | 容器首次生成自签证书时追加的局域网 IP / 域名 SAN（逗号分隔） | 空（自动探测容器网卡 IP，可配如 `IP:192.168.1.10,DNS:nas.local`） |
+| `FORTUNEBOOT_ADMIN_PASSWORD` | 首次启动自动将默认初始 `admin` 密码重置为该强口令 | 空（保持演示初始口令并打印安全告警） |
+| `FORTUNEBOOT_RANDOMIZE_DEFAULT_ADMIN` | 设为 `true` 时首次启动自动为默认 `admin` 生成高强度随机口令 | `false` |
+| `FORTUNEBOOT_SECRET_FILE` | 实例持久化密钥文件路径（自动保存 JWT 与 RSA 密钥对） | 自动落于数据目录 `.fortuneboot-secrets.properties` |
+| `TOKEN_SECRET` | 自定义固定 JWT 签名密钥（多副本部署必填） | 自动从 `FORTUNEBOOT_SECRET_FILE` 生成或加载 |
+| `TOKEN_AUTO_REFRESH_TIME` | 登录令牌自动续期阈值（分钟） | `21600`（15 天） |
+| `RSA_PRIVATE_KEY` / `RSA_PUBLIC_KEY` | 自定义固定 2048 位 RSA 密钥对（Base64） | 自动从 `FORTUNEBOOT_SECRET_FILE` 生成或加载 |
+| `SWAGGER_ENABLE` | 生产环境是否开启 Swagger / OpenAPI 文档接口 | `dev` 默认开启，`prod` 默认 `false` |
+| `DRUID_STAT_VIEW_ENABLED` | MySQL 模式下是否开启 Druid 监控面板 | `prod` 默认 `false` |
+| `DRUID_USERNAME` / `DRUID_PASSWORD` | Druid 监控面板登录凭证 | 按需配置 |
 
 ---
 
-## 数据库初始化
+## 🗄️ 数据库迁移体系（Flyway `V1.0.0 ~ V1.9.0`）
 
-### 自动迁移（推荐）
+FortuneBoot 完整托管了 MySQL 与 SQLite 双引擎的版本化迁移脚本，**任何新装或跨版本升级用户直接启动新版本服务即可自动完成数据库迁移**：
 
-项目集成了 Flyway 数据库版本迁移工具，**首次启动时会自动创建表结构并初始化数据**，无需手动执行 SQL。
-
-- **MySQL 模式**：迁移脚本位于 `fortuneboot-infrastructure/src/main/resources/db/migration/mysql/`，包含从 V1.0.0 到
-  V1.5.0 的完整增量迁移链
-- **SQLite 模式**：迁移脚本位于 `fortuneboot-infrastructure/src/main/resources/db/migration/sqlite/`，使用 V1.5.0 全量脚本
-
-对于已有数据的 MySQL 实例，Flyway 会通过表/列存在性智能检测当前版本并设置 baseline，无需担心数据丢失。
-
-### 手动执行（参考）
-
-`sql/` 目录下保留了历史 SQL 脚本，仅作参考：
-
-| 文件                          | 说明                      |
-|-----------------------------|-------------------------|
-| `fortune-all.sql`           | 全量建表 + 初始数据脚本           |
-| `fortune-update-v1.1.0.sql` | 新增归物（GoodsKeeper）功能表    |
-| `fortune-update-v1.1.6.sql` | 新增首页金额显示/隐藏配置           |
-| `fortune-update-v1.2.0.sql` | 新增周期记账功能（规则表 + 执行日志表）   |
-| `fortune-update-v1.3.0.sql` | 新增单据管理功能（报销单/借款单）       |
-| `fortune-update-v1.4.0.sql` | 角色/用户新增超级管理员标识          |
-| `fortune-update-v1.5.0.sql` | 新增登录令牌持久化表（去除 Redis 依赖） |
+- **MySQL 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/mysql/`（`V1.0.0` → `V1.8.0` → `V1.9.0__upgrade_v1_9_0.sql`）
+- **SQLite 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/sqlite/`（`V1.5.0` → `V1.8.0` → `V1.9.0__upgrade_v1_9_0.sql`）
+- **离线 DBA 参考脚本（`sql/` 目录）**：`sql/fortune-all.sql` 为同步至 `v1.9.0` 的 MySQL 全量建表与初始数据参考脚本；`sql/fortune-update-v1.9.0.sql` 为从 `v1.8.0 / v1.8.1` 升级至 `v1.9.0` 的单文件手工合并升级参考脚本。
 
 ---
 
-## 部署说明
+## 📦 容器部署与 GraalVM Native 构建
 
-### Docker 部署（推荐）
+### 1. Docker 一键运行（预编译多架构 Native 镜像，内置 Web 前端）
 
-项目提供预构建的 Native Image Docker 镜像，支持 `linux/amd64` 和 `linux/arm64` 架构。
+官方镜像同时推送至 DockerHub（`shuaichi/fortuneboot`）与阿里云镜像仓库（`registry.cn-hangzhou.aliyuncs.com/chishenjianglin/fortuneboot`），支持 `linux/amd64` 与 `linux/arm64`。
+
+**模式 A：零域名 HTTPS 直连模式（容器默认，原生支持移动端 App 扫码绑定 TLS 指纹）**
 
 ```bash
-# SQLite 模式（默认，零配置）
+docker run -d \
+  --name fortuneboot \
+  -p 8443:8443 \
+  -v fortuneboot-data:/data \
+  -e TLS_EXTRA_SANS="IP:192.168.1.100" \
+  shuaichi/fortuneboot:latest
+```
+
+启动后浏览器访问 `https://你的IP:8443`；执行 `docker logs fortuneboot` 可直接查看终端打印的 **64 位证书指纹** 与 **App 扫码配对二维码**。
+
+**模式 B：HTTP 反向代理模式（适合前置 Nginx / Caddy / 1Panel / Lucky / Cloudflare Tunnel 卸载 SSL）**
+
+```bash
 docker run -d \
   --name fortuneboot \
   -p 8080:8080 \
   -v fortuneboot-data:/data \
-  shuaichi/fortuneboot:latest
-
-# MySQL 模式
-docker run -d \
-  --name fortuneboot \
-  -p 8080:8080 \
-  -e DB_TYPE=mysql \
-  -e DB_HOST=mysql-host \
-  -e DB_PORT=3306 \
-  -e DB_NAME=fortune_boot \
-  -e DB_USERNAME=root \
-  -e DB_PASSWORD=your_password \
+  -e TLS_ENABLED=false \
+  -e SERVER_PORT=8080 \
   shuaichi/fortuneboot:latest
 ```
 
-镜像仓库：
+> 更完整的 MySQL `docker-compose.yml`、群晖 / 飞牛 fnOS / 极空间 / 绿联 UGOS Pro 图文教程及数据备份方法，请查阅 **[FortuneBoot-Deploy 部署仓库](https://github.com/shuaichi/FortuneBoot-Deploy)**。
 
-- DockerHub：`shuaichi/fortuneboot`
-- 阿里云：`registry.cn-hangzhou.aliyuncs.com/<namespace>/fortuneboot`
-
-### 本地构建 Native Image
+### 2. 本地编译 GraalVM Native 原生可执行文件
 
 ```bash
-# 需要 GraalVM JDK 25+
 mvn clean install -DskipTests
 mvn package -Pnative -DskipTests -pl fortuneboot-starter
-```
-
-构建产物位于 `fortuneboot-starter/target/fortuneboot-starter`，可直接运行。
-
-### JAR 包部署
-
-```bash
-mvn clean package -DskipTests
-java -jar fortuneboot-starter/target/fortuneboot-starter-1.0.0-exec.jar
+./fortuneboot-starter/target/fortuneboot-starter
 ```
 
 ---
 
-## 📅 版本更新日志
+## 📅 版本演进日志
 
-| 版本 | 发布说明 |
-|---|---|
-| **v1.5.0** | 🚀 **重大重构**：去除 Redis 依赖，登录令牌持久化到数据库；优化 Native Image 构建配置。 |
-| **v1.4.0** | 角色和用户新增超级管理员标识字段。 |
-| **v1.3.0** | 新增单据管理功能（报销单/借款单），账单支持灵活挂靠。 |
-| **v1.2.0** | 新增周期记账功能（Quartz 任务调度 + CRON 表达式），支持断点补偿。 |
-| **v1.1.0** | 独创归物（GoodsKeeper）功能，智能计算物品持有与折旧成本。 |
-| **v1.0.0** | 基础版本发布，涵盖多账本、多租户、RBAC、基础账单流水记录等核心业务。 |
-
----
-
-## 💡 开发者注意事项
-
-- **编码防坑**：IDEA 会自动将 `.properties` 文件编码设置为 ISO-8859-1，请在 **Settings > Editor > File Encodings > Properties Files**
-  中设置为 UTF-8
-- **代码规范**：请导入统一代码格式化模板：**Settings > Editor > Code Style > Java > Import Schema**，选择项目根目录下的
-  `GoogleStyle.xml`
-- **API 调试**：Swagger API 文档地址：`http://localhost:8080/v3/api-docs`，Swagger UI 地址：`http://localhost:8080/swagger-ui/index.html`
-- **链路追踪**：项目中默认开启了 `TraceIdFilter`，请求的 TraceID 会自动注入 MDC，方便通过日志排查问题。
-- **生产建议**：请务必修改 `token.secret`、`rsaPrivateKey`、`rsaPublicKey` 等安全配置，建议关闭 Swagger UI（设置环境变量 `SWAGGER_ENABLE=false`）
+| 版本 | 核心里程碑说明 |
+| :--- | :--- |
+| **v1.9.0** | 🏦 **定存全生命周期、家庭分享与架构封版升级**：新增固定存款（存单）`GL + Sub-Ledger` 模型（`AccountType=5` 只读托管总账、三大计息基准、新购/存量补录双模式、一键续存、提前支取冲销、零 AWT 家庭分享快照）；新增无状态多币种账单关联归物与已售防双计；整合零域名自签 TLS `8443` 指纹配对与 `10001` 非 Root 降权、`fortune_migration_quarantine` 跨币种汇率防静默降级、`bill_revision` 一致性键集分页及双部 SHA-256 幂等收据，并将 12 月全量 SQL 合一至单一 `V1.9.0` Flyway 迁移。 |
+| **v1.8.1** | 历史单据人工对账确认、安全回填报告导出与稳定性优化。 |
+| **v1.8.0** | 全面重构单据账本 V2（报销单 / 借出单 / 借入单），引入乐观锁版本号、分录幂等请求表与完整 JSON 审计轨迹。 |
+| **v1.7.0 ~ v1.7.3** | 新增每日账户余额历史快照（`fortune_balance_snapshot`）支撑净资产趋势图；新增账单附加费分类修复及账户/分类/标签/成员/交易对象自定义图标体系。 |
+| **v1.6.0** | 新增家庭/团队成员维度（`fortune_member`），支持按成员归集与分析收支占比。 |
+| **v1.5.0** | 重大轻量化重构：移除 Redis 依赖，登录令牌持久化至 `sys_login_token`；新增 SQLite 双引擎支持与 GraalVM Native Image 构建管线。 |
+| **v1.4.0** | 角色与用户体系新增超级管理员标识与细粒度保护。 |
+| **v1.3.0** | 初版单据管理功能上线（报销单与借款单挂靠）。 |
+| **v1.2.0** | 新增基于 Quartz + Cron 表达式的周期记账规则与错漏补偿引擎。 |
+| **v1.1.0** | 独创归物（GoodsKeeper）资产持有周期与日均/次均折旧成本核算。 |
+| **v1.0.0** | 首个正式版本发布：多分组、多账本、多币种、树形分类、标签、交易对象、RBAC 权限与核心账单策略。 |
 
 ---
 
-## 🤝 社区与交流
+## 💡 开发者与贡献指南
 
-有任何问题或者建议，欢迎在 _Issues_ 中提出。你的每一次 PR 或 Issue 都是对开源最大的支持！
-
-* **官方 QQ 交流群**：[![加入QQ群](https://img.shields.io/badge/1009576058-blue.svg)](https://qm.qq.com/q/M2zyt7vxyG)
-* 如果觉得项目对您有帮助，请点亮右上角的 **Star ⭐️** 支持我们！
-
+- **文件编码**：在 IntelliJ IDEA 中，请确保 `Settings -> Editor -> File Encodings -> Properties Files` 设为 `UTF-8`。
+- **代码风格**：提交代码前请导入项目根目录下的 `GoogleStyle.xml` 格式化模板。
+- **契约门禁**：新增或修改任何 `@RestController` 端点后，需同步更新 `docs/freeze/M0_SERVER_FREEZE_MANIFEST.md` 并通过 `FortuneM0P4ServerTlsAndFreezeGateTest` 校验，确保 Web 与移动端 App 契约零漂移。
+- **接口文档**：开发环境开启 `SWAGGER_ENABLE=true` 时，可通过 `http://localhost:8080/swagger-ui/index.html` 与 `http://localhost:8080/v3/api-docs` 调试接口。
 
 ---
 
-## 📜 许可证
+## 🤝 社区交流与开源许可
 
-本项目基于 [MIT License](LICENSE) 开源，您可以自由地使用、修改和分发。
+有任何架构探讨、功能建议或 Bug 反馈，欢迎提交 Issue 或 Pull Request！
+
+- **官方 QQ 交流群**：[![加入QQ群](https://img.shields.io/badge/QQ%E7%BE%A4-1009576058-2563eb.svg)](https://qm.qq.com/q/M2zyt7vxyG)
+- **开源协议**：本项目基于 [MIT License](LICENSE) 宽松开源，可自由使用、修改与分发。如果觉得好记对您的个人或家庭理财有帮助，欢迎点亮右上角 **Star ⭐️** 支持项目持续迭代！

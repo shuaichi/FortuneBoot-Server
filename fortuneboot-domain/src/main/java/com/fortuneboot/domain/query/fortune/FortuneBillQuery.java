@@ -116,6 +116,16 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     private Long orderId;
 
     /**
+     * 关联归物ID
+     */
+    private Long goodsKeeperId;
+
+    /**
+     * 关联存单ID
+     */
+    private Long depositId;
+
+    /**
      * 分类id
      */
     @jakarta.validation.constraints.Size(max = 500, message = "筛选集合元素数量不能超过500")
@@ -384,6 +394,8 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
                 .eq(Objects.nonNull(include), "bill.include", include)
                 .eq(Objects.nonNull(recycleBin), "bill.recycle_bin", recycleBin)
                 .eq(Objects.nonNull(orderId), "bill.order_id", orderId)
+                .eq(Objects.nonNull(goodsKeeperId), "bill.goods_keeper_id", goodsKeeperId)
+                .eq(Objects.nonNull(depositId), "bill.deposit_id", depositId)
                 .like(StringUtils.isNotBlank(remark), "bill.remark", remark)
                 .eq("bill.deleted", DeleteEnum.VALID.getValue());
 
@@ -487,7 +499,7 @@ public class FortuneBillQuery extends AbstractLambdaPageQuery<FortuneBillEntity>
     private void applyImportExportableCondition(QueryWrapper<FortuneBillEntity> queryWrapper) {
         queryWrapper.eq("bill.recycle_bin", Boolean.FALSE);
         queryWrapper.apply(
-                "((bill.bill_type IN ({0}, {1}, {2}) AND bill.order_id IS NULL) "
+                "((bill.bill_type IN ({0}, {1}, {2}) AND bill.order_id IS NULL AND bill.deposit_id IS NULL) "
                         + "OR (bill.bill_type IN ({3}, {4}) AND bill.order_id IS NOT NULL "
                         + "AND EXISTS (SELECT 1 FROM fortune_finance_order fo "
                         + "WHERE fo.order_id = bill.order_id AND fo.deleted = 0 "

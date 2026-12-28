@@ -4,9 +4,9 @@ fortuneboot:
   # 名称
   name: 好记
   # 版本
-  version: 1.8.2
+  version: 1.9.0
   # 版权年份
-  copyright-year: 2025
+  copyright-year: 2026
   # 实例演示开关
   demo-enabled: true
   # 获取ip地址开关

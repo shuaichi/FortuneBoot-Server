@@ -77,9 +77,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("G-M0-01 & G-M0-04 服务端终验门禁：257 端点不可变封版清单、零硬编码密钥、容器零域名自签 TLS 8443 与 0600 私钥双层强校验")
 class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTest {
 
-    private static final int EXPECTED_CONTROLLER_COUNT = 26;
-    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 256;
-    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 257;
+    private static final int EXPECTED_CONTROLLER_COUNT = 27;
+    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 275;
+    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 276;
 
     private static final Pattern FP_LINE_PATTERN =
             Pattern.compile("\\[TLS-PIN-AUDIT]\\s+SHA-256\\(cert\\.der\\)\\s*:\\s*([0-9a-f]{64})");
@@ -465,7 +465,7 @@ class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTes
 
             JsonNode versionJson = objectMapper.readTree(versionResp.body());
             assertThat(versionJson.path("code").asInt()).isEqualTo(ErrorCode.SUCCESS.code());
-            assertThat(versionJson.path("data").asText()).isEqualTo("1.8.2");
+            assertThat(versionJson.path("data").asText()).isEqualTo("1.9.0");
 
             HttpsResponse configResp = executeHttpsGet(
                     pinnedSslContext, "https://127.0.0.1:" + httpsPort + "/getConfig");

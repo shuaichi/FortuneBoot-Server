@@ -6,20 +6,25 @@ import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.fortune.GoodsKeeperStatusEnum;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
+import com.fortuneboot.domain.bo.fortune.FortuneGoodsKeeperCostAggBo;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneGoodsKeeperModifyCommand;
+import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
+import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneCategoryEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneFileEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneGoodsKeeperEntity;
 import com.fortuneboot.domain.entity.fortune.FortuneTagEntity;
 import com.fortuneboot.domain.query.fortune.FortuneGoodsKeeperQuery;
 import com.fortuneboot.domain.vo.fortune.FortuneFileVo;
+import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperOptionVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo;
+import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo;
 import com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperVo;
 import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
 import com.fortuneboot.factory.fortune.factory.FortuneGoodsKeeperFactory;
 import com.fortuneboot.factory.fortune.model.FortuneGoodsKeeperModel;
-import com.fortuneboot.domain.entity.fortune.FortuneBookEntity;
+import com.fortuneboot.repository.fortune.FortuneBillRepo;
 import com.fortuneboot.repository.fortune.FortuneBookRepo;
 import com.fortuneboot.repository.fortune.FortuneCategoryRepo;
 import com.fortuneboot.repository.fortune.FortuneFileRepo;
@@ -33,6 +38,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +48,7 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
- * 归物服务
+ * 归物服务（无状态实时索引聚合关联净投入 accumulatedCost，零物理冗余列漂移）
  *
  * @author zhangchi118
  * @date 2025/5/6 10:58
@@ -61,6 +67,9 @@ public class FortuneGoodsKeeperService {
 
     @Autowired(required = false)
     private FortuneBookRepo fortuneBookRepo;
+
+    @Autowired(required = false)
+    private FortuneBillRepo fortuneBillRepo;
 
     @Autowired(required = false)
     private FinanceOrderReferenceGuard financeOrderReferenceGuard;
@@ -96,10 +105,75 @@ public class FortuneGoodsKeeperService {
     public PageDTO<FortuneGoodsKeeperVo> getPage(FortuneGoodsKeeperQuery query) {
         IPage<FortuneGoodsKeeperEntity> page = fortuneGoodsKeeperRepo.page(query.toPage(), query.addQueryCondition());
         List<FortuneGoodsKeeperVo> records = page.getRecords().stream().map(FortuneGoodsKeeperVo::new).toList();
+        this.fillCostAggregation(records);
         this.fillCategory(records);
         this.fillTag(records);
         this.fillHasFiles(records);
         return new PageDTO<>(records, page.getTotal());
+    }
+
+    private void fillCostAggregation(List<FortuneGoodsKeeperVo> dataList) {
+        if (CollectionUtils.isEmpty(dataList)) {
+            return;
+        }
+        Map<Long, List<FortuneGoodsKeeperVo>> byBook = dataList.stream()
+                .filter(vo -> Objects.nonNull(vo) && Objects.nonNull(vo.getBookId()) && Objects.nonNull(vo.getGoodsKeeperId()))
+                .collect(Collectors.groupingBy(FortuneGoodsKeeperVo::getBookId));
+        for (Map.Entry<Long, List<FortuneGoodsKeeperVo>> entry : byBook.entrySet()) {
+            Long bookId = entry.getKey();
+            List<Long> keeperIds = entry.getValue().stream()
+                    .map(FortuneGoodsKeeperVo::getGoodsKeeperId)
+                    .distinct()
+                    .toList();
+            Map<Long, FortuneGoodsKeeperCostAggBo> aggMap =
+                    fortuneGoodsKeeperRepo.aggregateCostMapByKeeperIds(bookId, keeperIds);
+            for (FortuneGoodsKeeperVo vo : entry.getValue()) {
+                FortuneGoodsKeeperCostAggBo agg = aggMap.get(vo.getGoodsKeeperId());
+                if (agg != null) {
+                    vo.applyCostAggregation(agg.getAccumulatedCost(), agg.getLinkedBillCount(), agg.getLinkedIncomeCount());
+                } else {
+                    vo.applyCostAggregation(BigDecimal.ZERO, 0L, 0L);
+                }
+            }
+        }
+    }
+
+    /**
+     * 查询指定账本下的归物下拉选项（实时批量附带多币种折算后的 accumulatedCost 与 netTotalCost）
+     */
+    public List<FortuneGoodsKeeperOptionVo> getOptions(Long bookId) {
+        if (bookId == null) {
+            return Collections.emptyList();
+        }
+        List<FortuneGoodsKeeperEntity> list = fortuneGoodsKeeperRepo.lambdaQuery()
+                .eq(FortuneGoodsKeeperEntity::getBookId, bookId)
+                .orderByAsc(FortuneGoodsKeeperEntity::getStatus)
+                .orderByDesc(FortuneGoodsKeeperEntity::getGoodsKeeperId)
+                .list();
+        if (CollectionUtils.isEmpty(list)) {
+            return Collections.emptyList();
+        }
+        List<Long> keeperIds = list.stream()
+                .map(FortuneGoodsKeeperEntity::getGoodsKeeperId)
+                .filter(Objects::nonNull)
+                .toList();
+        Map<Long, FortuneGoodsKeeperCostAggBo> aggMap =
+                fortuneGoodsKeeperRepo.aggregateCostMapByKeeperIds(bookId, keeperIds);
+        return list.stream()
+                .map(entity -> {
+                    FortuneGoodsKeeperCostAggBo agg = aggMap.get(entity.getGoodsKeeperId());
+                    return new FortuneGoodsKeeperOptionVo(
+                            entity, agg != null ? agg.getAccumulatedCost() : BigDecimal.ZERO);
+                })
+                .toList();
+    }
+
+    /**
+     * 校验指定归物存在且归属于目标账本（防止跨账本越权读取关联流水）
+     */
+    public void ensureKeeperBelongsToBook(Long bookId, Long goodsKeeperId) {
+        FortuneGoodsKeeperModel model = fortuneGoodsKeeperFactory.loadById(goodsKeeperId);
+        model.checkBookId(bookId);
     }
 
     private void fillCategory(List<FortuneGoodsKeeperVo> dataList) {
@@ -282,6 +356,16 @@ public class FortuneGoodsKeeperService {
             if (Objects.nonNull(fortuneFileRepo)) {
                 fortuneFileRepo.removeByGoodsKeeperId(goodsKeeperId);
             }
+            // 解绑已关联该归物的账单外键，防止后续编辑历史账单时命中悬空归物 ID
+            if (Objects.nonNull(fortuneBillRepo)) {
+                boolean cleared = fortuneBillRepo.update(null, new LambdaUpdateWrapper<FortuneBillEntity>()
+                        .eq(FortuneBillEntity::getBookId, bookId)
+                        .eq(FortuneBillEntity::getGoodsKeeperId, goodsKeeperId)
+                        .set(FortuneBillEntity::getGoodsKeeperId, null));
+                if (cleared && Objects.nonNull(fortuneBookRepo)) {
+                    fortuneBookRepo.incrementBillRevision(bookId);
+                }
+            }
             log.info("[归物管理] 删除归物及关联附件成功, bookId={}, goodsKeeperId={}", bookId, goodsKeeperId);
             return null;
         });
@@ -304,9 +388,9 @@ public class FortuneGoodsKeeperService {
     }
 
     /**
-     * 原子递增在役且按次计费归物的使用次数（v1.8.2-compat P3：零触碰附件表，避免全量重传 Base64 附件）
+     * 原子递增在役且按次计费归物的使用次数（v1.8.2-compat P3：零触碰附件表，并实时计入关联净投入 accumulatedCost）
      */
-    public com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo incrementUsage(Long bookId, Long goodsKeeperId) {
+    public FortuneGoodsKeeperUsageIncrementVo incrementUsage(Long bookId, Long goodsKeeperId) {
         return executeWithBookGroupLock(bookId, () -> {
             this.ensureBookUsable(bookId);
             int updated = fortuneGoodsKeeperRepo.incrementUsageAtomic(bookId, goodsKeeperId);
@@ -321,8 +405,15 @@ public class FortuneGoodsKeeperService {
                 throw new ApiException(ErrorCode.Business.COMMON_UNSUPPORTED_OPERATION, "仅在役且按次计费的归物支持增加使用次数");
             }
             FortuneGoodsKeeperEntity latest = fortuneGoodsKeeperRepo.getById(goodsKeeperId);
-            FortuneGoodsKeeperVo vo = new FortuneGoodsKeeperVo(latest);
-            return new com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperUsageIncrementVo(
+            Map<Long, FortuneGoodsKeeperCostAggBo> aggMap =
+                    fortuneGoodsKeeperRepo.aggregateCostMapByKeeperIds(bookId, List.of(goodsKeeperId));
+            FortuneGoodsKeeperCostAggBo agg = aggMap.get(goodsKeeperId);
+            FortuneGoodsKeeperVo vo = new FortuneGoodsKeeperVo(
+                    latest,
+                    agg != null ? agg.getAccumulatedCost() : BigDecimal.ZERO,
+                    agg != null ? agg.getLinkedBillCount() : 0L,
+                    agg != null ? agg.getLinkedIncomeCount() : 0L);
+            return new FortuneGoodsKeeperUsageIncrementVo(
                     latest.getGoodsKeeperId(), latest.getUsageNum(), vo.getDailyAverageCost());
         });
     }

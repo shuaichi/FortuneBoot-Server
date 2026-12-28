@@ -387,6 +387,27 @@ public enum ErrorCode implements ErrorCodeInterface {
         MEMBER_NOT_MATCH_BOOK(32003, "成员与账本不匹配", "Business.MEMBER_NOT_MATCH_BOOK"),
 
         MEMBER_ALREADY_USED(32004, "成员已被使用，不能删除，请删除账单后再试", "Business.MEMBER_ALREADY_USED"),
+
+        // ---------------------------------- DEPOSIT -----------------------------------------------
+        DEPOSIT_NOT_FOUND(33001, "存单不存在", "Business.DEPOSIT_NOT_FOUND"),
+        DEPOSIT_STATUS_INVALID(33002, "当前存单状态不允许执行此操作", "Business.DEPOSIT_STATUS_INVALID"),
+        DEPOSIT_INSTALLMENT_NOT_FOUND(33003, "存单分期记录不存在", "Business.DEPOSIT_INSTALLMENT_NOT_FOUND"),
+        DEPOSIT_INSTALLMENT_ALREADY_CONFIRMED(33004, "该期利息已确认入账，请勿重复操作", "Business.DEPOSIT_INSTALLMENT_ALREADY_CONFIRMED"),
+        DEPOSIT_PARAM_INVALID(33005, "存单参数不合法：{}", "Business.DEPOSIT_PARAM_INVALID"),
+        DEPOSIT_BANK_ACCOUNT_INVALID(33006, "关联银行卡必须是同分组已启用且支持收支划转的活期账户", "Business.DEPOSIT_BANK_ACCOUNT_INVALID"),
+        DEPOSIT_CANNOT_VOID(33007, "存单已产生确认流水或非存续状态，无法直接作废", "Business.DEPOSIT_CANNOT_VOID"),
+        DEPOSIT_AMOUNT_INVALID(33008, "存单或派生利息金额必须大于0", "Business.DEPOSIT_AMOUNT_INVALID"),
+        DEPOSIT_INSTALLMENT_VOIDED(33009, "该期次已作废或属历史已结，无法确认", "Business.DEPOSIT_INSTALLMENT_VOIDED"),
+        DEPOSIT_EXTRA_ACCOUNT_INVALID(33010, "额外利息入账账户必须是同分组同币种且支持收入的启用活期账户", "Business.DEPOSIT_EXTRA_ACCOUNT_INVALID"),
+        DEPOSIT_BILL_LOCKED(33011, "该存单派生流水关键账务字段由存单系统锁定，请前往【存单管理】操作", "Business.DEPOSIT_BILL_LOCKED"),
+        DEPOSIT_CONFIRM_TOO_EARLY(33013, "仅支持在应付息日前7天内或到期后确认入账", "Business.DEPOSIT_CONFIRM_TOO_EARLY"),
+        DEPOSIT_PARAMS_LOCKED(33015, "存单已产生已确认流水，财务计息参数已锁定，仅支持修改名称、收益分类、发卡机构或备注", "Business.DEPOSIT_PARAMS_LOCKED"),
+        DEPOSIT_BILL_NOT_DELETABLE(33016, "该存单本金或提前支取结算流水不支持单笔删除，请前往【存单管理】作废存单", "Business.DEPOSIT_BILL_NOT_DELETABLE"),
+        DEPOSIT_INSTALLMENT_NOT_CONFIRMED(33017, "该期次尚未确认入账，无需撤销确认", "Business.DEPOSIT_INSTALLMENT_NOT_CONFIRMED"),
+        DEPOSIT_EXTRA_NOT_FOUND(33018, "额外利息记录不存在", "Business.DEPOSIT_EXTRA_NOT_FOUND"),
+        DEPOSIT_ACCOUNT_MANAGED_READONLY(33019, "固定存款总账账户由系统自动托管，不支持人工直接增改、调账或删停，请前往【存单管理】操作", "Business.DEPOSIT_ACCOUNT_MANAGED_READONLY"),
+        DEPOSIT_REQUEST_CONFLICT(33020, "存单请求幂等ID已使用且请求参数不一致，请更换requestId后重试", "Business.DEPOSIT_REQUEST_CONFLICT"),
+        DEPOSIT_HISTORY_EXISTS(33021, "存在关联存单记录，无法删除或变更币种", "Business.DEPOSIT_HISTORY_EXISTS"),
         ;
 
         private final int code;
