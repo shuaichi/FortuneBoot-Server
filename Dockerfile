@@ -33,13 +33,17 @@ COPY . .
 COPY --from=node-builder /app/ui/dist/ /app/fortuneboot-starter/src/main/resources/static/
 
 # 先构建父模块，以便生成所有依赖
-RUN mvn clean install -DskipTests
+RUN mvn clean install -Dmaven.test.skip=true
 
 # 设置环境变量，让 GraalVM 采用最大兼容指令集编译
 ENV NATIVE_IMAGE_OPTIONS="-march=compatibility"
 
 # 构建特定的模块（fortuneboot-starter）
-RUN mvn package -Pnative -DskipTests -pl fortuneboot-starter
+RUN mvn package -Pnative -Dmaven.test.skip=true -pl fortuneboot-starter
+
+# ========== 导出阶段：供 --target export 导出 Native 二进制 ==========
+FROM scratch AS export
+COPY --from=builder /app/fortuneboot-starter/target/fortuneboot-starter /fortuneboot-starter
 
 # ========== 第三阶段：运行时镜像 ==========
 FROM debian:13-slim
