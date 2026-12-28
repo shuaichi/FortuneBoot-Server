@@ -35,6 +35,11 @@ public class ResourcesNativeConfig {
             hints.resources().registerPattern("banner.txt");
             hints.resources().registerPattern("mapper/**/*.xml"); // 防止手写 SQL 报 Invalid bound statement
             hints.resources().registerPattern("support/http/resources/**"); // Druid 监控台静态资源
+            hints.resources().registerPattern("support/monitor/**"); // Druid 监控 SQL 与模板资源
+            hints.resources().registerPattern("META-INF/druid/**"); // Druid WallFilter 黑白名单与 SQL Parser 方言词典
+            hints.resources().registerPattern("META-INF/druid-*.properties"); // Druid 驱动与过滤器属性定义
+            hints.resources().registerResourceBundle("com.mysql.cj.LocalizedErrorMessages"); // MySQL JDBC 异常消息包
+            hints.resources().registerPattern("com/mysql/cj/**/*.properties"); // MySQL 时区映射与 TLS 配置资源
             hints.resources().registerPattern("com/sun/jna/**"); // 【关键】JNA 底层 C 动态链接库 (.so / .dll)
 
             // ================= 1.0.1 前端静态资源（Vue3 dist 产物） =================
