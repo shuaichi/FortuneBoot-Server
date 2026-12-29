@@ -411,13 +411,9 @@ CREATE TABLE `fortune_member`
     `deleted`     tinyint(1) DEFAULT '0' COMMENT '删除标志',
     PRIMARY KEY (`member_id`),
     KEY           `idx_book_id` (`book_id`),
-    -- 优化：覆盖常见查询条件（按账本查未删除、启用的成员，并按排序字段排序）
     KEY           `idx_book_deleted_enable_sort` (`book_id`, `deleted`, `enable`, `sort`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账单成员表';
 
--- ----------------------------
--- 2. 账单与成员关系表
--- ----------------------------
 CREATE TABLE `fortune_member_relation`
 (
     `member_relation_id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键',
@@ -429,11 +425,8 @@ CREATE TABLE `fortune_member_relation`
     `update_time`        datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted`            tinyint(1) DEFAULT '0' COMMENT '删除标志',
     PRIMARY KEY (`member_relation_id`),
-    -- 优化：防止同一账单重复关联同一成员
     UNIQUE KEY `uk_bill_member` (`bill_id`, `member_id`),
-    -- 优化：查询某账单下未删除的成员列表
     KEY                  `idx_bill_deleted` (`bill_id`, `deleted`),
-    -- 优化：查询某成员参与的未删除账单
     KEY                  `idx_member_deleted` (`member_id`, `deleted`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账单成员关系表';
 
@@ -900,7 +893,6 @@ create table if not exists sys_user
 
 INSERT INTO sys_user (user_id, role_id, username, nickname, user_type, email, phone_number, sex, avatar, password, status, login_ip, login_date, is_admin, source, creator_id, create_time, updater_id, update_time, remark, deleted) VALUES (1, 1, 'admin', 'fortune', 0, 'fortuneboot1@gmail.com', '15888888883', 0, '/profile/avatar/20230725164110_blob_6b7a989b1cdd4dd396665d2cfd2addc5.png', '$2a$10$o55UFZAtyWnDpRV6dvQe8.c/MjlFacC49ASj2usNXm9BY74SYI/uG', 1, '0:0:0:0:0:0:0:1', '2025-03-06 20:17:33', 1, 0, null, '2022-05-21 08:30:54', 1, '2025-03-06 20:17:33', '管理员', 0);
 
--- 登录令牌持久化表（替代 Redis 存储）
 create table if not exists sys_login_token
 (
     id              bigint auto_increment comment '主键ID'
@@ -917,9 +909,6 @@ create table if not exists sys_login_token
     index idx_user_id (user_id)
 ) comment '登录令牌持久化表';
 
--- ----------------------------
--- 以下增量表与字段已同步至 V1.9.1（对应 V1.6.0 fortune_bill_extra 及 V1.7.2 ~ V1.9.1 迁移）
--- ----------------------------
 CREATE TABLE IF NOT EXISTS `fortune_bill_extra`
 (
     `extra_id`     bigint(20)     NOT NULL AUTO_INCREMENT COMMENT '主键',
@@ -1058,9 +1047,6 @@ CREATE TABLE IF NOT EXISTS `fortune_bill_request`
     KEY `idx_fortune_bill_request_expires` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='M0-S7 普通流水请求幂等收据表';
 
--- ----------------------------
--- V1.9.0 增量同步：账单关联归物、固定存款（存单）全生命周期与菜单授权
--- ----------------------------
 ALTER TABLE `fortune_bill`
     ADD COLUMN `goods_keeper_id` BIGINT NULL COMMENT '关联归物ID（仅普通收支流水可关联）' AFTER `order_ledger_version`,
     ADD COLUMN `deposit_id` BIGINT NULL COMMENT '关联存单ID' AFTER `goods_keeper_id`,
@@ -1162,13 +1148,26 @@ INSERT IGNORE INTO `sys_menu` (`menu_id`, `menu_name`, `menu_type`, `router_name
                                `update_time`, `deleted`)
 VALUES (98, '存单管理', 1, 'FortuneDeposit', 66, '/fortune/deposit/index', 0, '',
         '{"title":"存单管理","icon":"ri:safe-2-line","showLink":true,"showParent":true,"rank":8}',
-        1, '', 1, '2026-12-28 00:00:00', 1, '2026-12-28 00:00:00', 0);
+        1, '', 1, '2026-12-28 00:00:00', 1, '2026-12-28 00:00:00', 0),
+       (99, '存单查询', 0, ' ', 98, '', 1, 'fortune:deposit:query', '{"title":"存单查询"}',
+        1, '', 1, '2026-12-29 00:00:00', 1, '2026-12-29 00:00:00', 0),
+       (100, '存单新增', 0, ' ', 98, '', 1, 'fortune:deposit:add', '{"title":"存单新增"}',
+        1, '', 1, '2026-12-29 00:00:00', 1, '2026-12-29 00:00:00', 0),
+       (101, '存单修改', 0, ' ', 98, '', 1, 'fortune:deposit:edit', '{"title":"存单修改"}',
+        1, '', 1, '2026-12-29 00:00:00', 1, '2026-12-29 00:00:00', 0),
+       (102, '存单作废', 0, ' ', 98, '', 1, 'fortune:deposit:remove', '{"title":"存单作废"}',
+        1, '', 1, '2026-12-29 00:00:00', 1, '2026-12-29 00:00:00', 0),
+       (103, '派息确认', 0, ' ', 98, '', 1, 'fortune:deposit:confirm', '{"title":"派息确认"}',
+        1, '', 1, '2026-12-29 00:00:00', 1, '2026-12-29 00:00:00', 0),
+       (104, '提前支取', 0, ' ', 98, '', 1, 'fortune:deposit:withdraw', '{"title":"提前支取"}',
+        1, '', 1, '2026-12-29 00:00:00', 1, '2026-12-29 00:00:00', 0),
+       (105, '存单导出', 0, ' ', 98, '', 1, 'fortune:deposit:export', '{"title":"存单导出"}',
+        1, '', 1, '2026-12-29 00:00:00', 1, '2026-12-29 00:00:00', 0);
 
-INSERT IGNORE INTO `sys_role_menu` (`role_id`, `menu_id`) VALUES (1, 98), (2, 98), (2, 80), (2, 90);
+INSERT IGNORE INTO `sys_role_menu` (`role_id`, `menu_id`)
+VALUES (1, 66), (1, 98), (1, 99), (1, 100), (1, 101), (1, 102), (1, 103), (1, 104), (1, 105),
+       (2, 66), (2, 80), (2, 90), (2, 98), (2, 99), (2, 100), (2, 101), (2, 102), (2, 103), (2, 104), (2, 105);
 
--- ============================================================
--- 8. V1.9.1 增量同步：用户头像双模动态存储独立二进制表与默认系统参数（DATABASE / attachment/avatar）
--- ============================================================
 CREATE TABLE IF NOT EXISTS sys_user_avatar (
     file_name    VARCHAR(255) NOT NULL PRIMARY KEY COMMENT '头像唯一文件名',
     user_id      BIGINT       NULL COMMENT '上传用户ID',

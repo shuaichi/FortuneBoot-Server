@@ -466,7 +466,7 @@ class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTes
 
             JsonNode versionJson = objectMapper.readTree(versionResp.body());
             assertThat(versionJson.path("code").asInt()).isEqualTo(ErrorCode.SUCCESS.code());
-            assertThat(versionJson.path("data").asText()).isEqualTo("1.9.1");
+            assertThat(versionJson.path("data").asText()).isEqualTo("1.9.2");
 
             HttpsResponse configResp = executeHttpsGet(
                     pinnedSslContext, "https://127.0.0.1:" + httpsPort + "/getConfig");

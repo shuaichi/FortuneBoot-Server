@@ -15,6 +15,9 @@ class FinanceOrderTypeEnumTest {
     @DisplayName("根据编码查询枚举且未知编码返回空")
     void getByValueReturnsNullForUnknownValue() {
         assertThat(FinanceOrderTypeEnum.getByValue(EXPENSE_CLAIM.getValue())).isEqualTo(EXPENSE_CLAIM);
+        assertThat(EXPENSE_CLAIM.getDescription()).isEqualTo("报销单");
+        assertThat(LOAN_OUT.getDescription()).isEqualTo("债权单");
+        assertThat(LOAN_IN.getDescription()).isEqualTo("债务单");
         assertThat(FinanceOrderTypeEnum.getByValue(null)).isNull();
         assertThat(FinanceOrderTypeEnum.getByValue(99)).isNull();
     }

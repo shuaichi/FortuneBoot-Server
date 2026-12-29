@@ -8,7 +8,7 @@
     <artifactId>fortuneboot-server</artifactId>
     <!--  放弃使用 revision字段 子module会安装失败-->
     <!--  https://stackoverflow.com/questions/52173260/how-to-resolve-parent-pom-dependency-issue-failed-to-read-artifact-descriptor -->
-    <version>1.9.1</version>
+    <version>1.9.2</version>
 
     <name>FortuneBoot-Server</name>
     <url>https://www.fortuneboot.com</url>
@@ -61,6 +61,8 @@
         <commons-collections4.version>4.5.0</commons-collections4.version>
         <graalvm.sdk.version>25.0.2</graalvm.sdk.version>
         <native-maven-plugin.version>1.0.0</native-maven-plugin.version>
+        <!-- 默认打包跳过单测；CI 与门禁通过 -DskipTests=false 显式开启全量执行 -->
+        <skipTests>true</skipTests>
     </properties>
 
     <!-- 依赖声明 -->
@@ -336,7 +338,7 @@
                     <version>${maven.surefire.plugin.version}</version>
                     <!-- 想跑test的话  设置成false  -->
                     <configuration>
-                        <skipTests>true</skipTests>
+                        <skipTests>${skipTests}</skipTests>
                     </configuration>
                 </plugin>
                 <plugin>

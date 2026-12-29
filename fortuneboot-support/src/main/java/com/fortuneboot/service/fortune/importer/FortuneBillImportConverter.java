@@ -494,7 +494,7 @@ public class FortuneBillImportConverter {
             return;
         }
         if (!Objects.equals(order.getType(), FinanceOrderTypeEnum.EXPENSE_CLAIM.getValue())) {
-            row.addError("第" + row.getRowNum() + "行：垫付和报销只能关联费用报销单");
+            row.addError("第" + row.getRowNum() + "行：垫付和报销只能关联报销单");
         }
         if (!Objects.equals(order.getStatus(), FinanceOrderStatusEnum.INIT.getValue())
                 && !Objects.equals(order.getStatus(), FinanceOrderStatusEnum.USING.getValue())) {

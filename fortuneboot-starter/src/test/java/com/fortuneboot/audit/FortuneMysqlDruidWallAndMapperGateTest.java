@@ -88,7 +88,8 @@ class FortuneMysqlDruidWallAndMapperGateTest {
             "V1.7.3__category_tag_member_payee_icon.sql",
             "V1.8.0__finance_order_ledger.sql",
             "V1.9.0__upgrade_v1_9_0.sql",
-            "V1.9.1__upgrade_v1_9_1.sql"
+            "V1.9.1__upgrade_v1_9_1.sql",
+            "V1.9.2__upgrade_v1_9_2.sql"
     };
 
     private record SavedTableBinding(Class<?> entityType, org.apache.ibatis.session.Configuration config, String namespace) {
@@ -136,8 +137,12 @@ class FortuneMysqlDruidWallAndMapperGateTest {
 
             // 2. 审计连接池探活与 Flyway 版本探测原生 SQL
             checkSql(provider, "RAW:validationQuery", "SELECT 1 FROM DUAL", violationsReport);
-            checkSql(provider, "RAW:hasV190Markers",
-                    "SELECT 1 FROM sys_menu WHERE menu_id = 98 AND router_name = 'FortuneDeposit'", violationsReport);
+            checkSql(provider, "RAW:hasV192DepositMenuProbe",
+                    "SELECT menu_id FROM sys_menu WHERE deleted = 0 AND status = 1 AND is_button = 0 AND router_name = 'FortuneDeposit' AND path = '/fortune/deposit/index' ORDER BY menu_id ASC LIMIT 1", violationsReport);
+            checkSql(provider, "RAW:hasV192DepositButtonProbe",
+                    "SELECT COUNT(DISTINCT permission) FROM sys_menu WHERE deleted = 0 AND status = 1 AND is_button = 1 AND parent_id = ? AND permission IN ('fortune:deposit:query', 'fortune:deposit:add', 'fortune:deposit:edit', 'fortune:deposit:remove', 'fortune:deposit:confirm', 'fortune:deposit:withdraw', 'fortune:deposit:export')", violationsReport);
+            checkSql(provider, "RAW:hasV192MissingRoleGrantProbe",
+                    "SELECT COUNT(1) FROM sys_role r WHERE r.deleted = 0 AND (r.role_key IN ('admin', 'common') OR r.is_admin = 1 OR r.role_id IN (1, 2) OR EXISTS (SELECT 1 FROM sys_role_menu rm_acc INNER JOIN sys_menu m_acc ON m_acc.menu_id = rm_acc.menu_id WHERE rm_acc.role_id = r.role_id AND m_acc.deleted = 0 AND (m_acc.router_name = 'FortuneAccount' OR m_acc.path = '/fortune/account/index' OR m_acc.menu_name = '账户管理'))) AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm_dep WHERE rm_dep.role_id = r.role_id AND rm_dep.menu_id = ?)", violationsReport);
 
             // 3. 构建 MySQL 模式 SqlSessionFactory 并校验全量 MappedStatement + 分页改写
             SqlSessionFactory mysqlFactory = buildSqlSessionFactory(dummyDs, "mysql");

@@ -14,7 +14,12 @@ import java.util.Objects;
  **/
 @Getter
 public enum FinanceOrderTypeEnum implements BasicEnum<Integer> {
-    EXPENSE_CLAIM(1, "费用报销单"),
+    /*
+     * 【工程约束 / 防误报】全平台（Server / Web / App）单据三大类型唯一标准命名：
+     * 1=报销单（垫付支出 -> 报销回款），2=债权单（借出本金/别人欠我 -> 收回本金），3=债务单（借入本金/我欠别人 -> 归还本金）。
+     * 严禁改回其他非标准历史称呼，必须全端唯一使用「报销单」「债权单」「债务单」，且债权与债务收支方向严禁颠倒。
+     */
+    EXPENSE_CLAIM(1, "报销单"),
     LOAN_OUT(2, "债权单"),
     LOAN_IN(3, "债务单"),
     ;

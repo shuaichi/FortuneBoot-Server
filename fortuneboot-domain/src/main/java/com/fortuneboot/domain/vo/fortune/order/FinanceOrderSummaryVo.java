@@ -30,7 +30,7 @@ public class FinanceOrderSummaryVo {
     private String payableAmount;
 
     /**
-     * 待报销金额（费用报销单）
+     * 待报销金额（报销单）
      */
     private String reimbursementAmount;
 

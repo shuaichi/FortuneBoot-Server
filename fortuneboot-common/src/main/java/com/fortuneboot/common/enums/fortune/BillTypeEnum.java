@@ -133,7 +133,7 @@ public enum BillTypeEnum implements BasicEnum<Integer> {
     }
 
     /**
-     * 费用报销单历史流水类型：垫付、报销。
+     * 报销单历史流水类型：垫付、报销。
      */
     public boolean isClaimType() {
         return this == ADVANCE || this == REIMBURSE;

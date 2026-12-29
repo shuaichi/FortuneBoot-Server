@@ -997,7 +997,7 @@
 | hasFileDesc | String | 包含附件 | 是/否 |
 | remark | String | 备注 | 备注 |
 | orderId | Long | 单据ID | 关联单据 id；普通流水为空 |
-| orderTypeDesc | String | 单据类型 | 费用报销单/债权单/债务单；普通流水为空 |
+| orderTypeDesc | String | 单据类型 | 报销单/债权单/债务单；普通流水为空 |
 | orderComponent | String | 单据组件 | PRINCIPAL/INTEREST/FEE/WRITE_OFF；普通流水为空 |
 | orderConfirm | String | 确认状态 | 关联流水是否确认（是/否） |
 | orderVoided | String | 作废状态 | 关联流水是否作废（是/否） |
@@ -1026,7 +1026,7 @@
 导入规则补充：
 
 - 当前支持流水类型仍为支出（1）/收入（2）/转账（3）/垫付（7）/报销到账（8）；借出（9）、收回本金（10）、借入（11）、归还本金（12）及利息、手续费、差额结清均不支持 Excel 导入。
-- 垫付/报销到账必须填写 `orderId`；目标单据必须属于当前账本、类型为费用报销单、`reconciliationStatus=READY`，且状态为草稿（100，首笔成功后自动转为进行中）或进行中（200）。
+- 垫付/报销到账必须填写 `orderId`；目标单据必须属于当前账本、类型为报销单、`reconciliationStatus=READY`，且状态为草稿（100，首笔成功后自动转为进行中）或进行中（200）。
 - 整批导入保持单一事务；任一行校验或落库失败时，普通行和单据行全部回滚，不产生部分入账。
 
 ### FortuneBillImportErrorVo（账单导入错误行出参，Excel 单行）

@@ -1,11 +1,11 @@
 <div align="center">
 
-# 🌟 FortuneBoot-Server（好记）v1.9.1
+# 🌟 FortuneBoot-Server（好记）v1.9.2
 
 **基于领域驱动设计（DDD）与 GraalVM Native Image 构建的开源自托管个人/家庭财务记账后端引擎**
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.9.1-16a34a.svg" alt="Release v1.9.1">
+  <img src="https://img.shields.io/badge/Release-v1.9.2-16a34a.svg" alt="Release v1.9.2">
   <img src="https://img.shields.io/badge/JDK-25%2B-22c55e.svg" alt="JDK 25+">
   <img src="https://img.shields.io/badge/Spring%20Boot-4.0.5-2563eb.svg" alt="Spring Boot 4.0.5">
   <img src="https://img.shields.io/badge/GraalVM-Native_Image_25-ea580c.svg" alt="GraalVM Native Image">
@@ -36,7 +36,7 @@
 
 ---
 
-## ✨ 核心架构与 v1.9.1 硬核特性
+## ✨ 核心架构与 v1.9.2 硬核特性
 
 - 🏗️ **纯粹 DDD 分层与策略管线**：严格解耦 `Command / Query / Entity / Model / Repository / Strategy / Adapter`；普通收支、跨币种转账、余额调整、单据分录（V2）与存单派生流水统一走 `BillStrategy` 策略管线与分组悲观锁落账，彻底杜绝贫血模型与跨服务循环依赖。
 - 🚀 **GraalVM Native Image 毫秒级冷启动**：全链路消除动态反射与 AWT 图形库依赖，原生二进制镜像在 NAS 与 1C1G 轻量主机上实现毫秒级启动与百兆级内存占用。
@@ -46,7 +46,7 @@
 - 🔒 **全局分组锁序、乐观修订号键集分页与双部 SHA-256 幂等**：写路径严格遵循「事务外预读 `groupId` → 事务首句 `lockGroup` → 业务 CAS → 账户 `ROUND(balance + delta, 4)` 原子调账」全局锁序；支持 `fortune_book.bill_revision` 一致性快照键集分页（Keyset Pagination）与 `(book_id, request_id)` 90 天双部 SHA-256 幂等回放。
 - 🛡️ **零域名自签 TLS 8443 与容器非 Root 自动降权**：容器默认启用 ECDSA P-256 X.509 v3 SAN 自签 HTTPS（`8443` 端口），启动时强校验私钥 `0600` 权限、与静态附件目录物理隔离，并在终端打印 64 位 `SHA-256(cert.der)` 指纹与 `fortuneboot-pin://` 扫码配对二维码，随后通过 `setpriv` 自动降权至 `fortuneboot (10001:10001)` 运行。
 - 🏦 **固定存款（存单）总账-子账本模型（v1.9.0 新增）**：按 `(groupId, currencyCode)` 懒加载唯一托管总账账户 `固定存款（{币种}）`（`AccountType=5`，后端全写接口 `33019` 硬只读防护），彻底解决“12/36 存单法”账户爆炸问题；支持 `30/360（对年对月）`、`Actual/365`、`Actual/360` 三大计息基准、「新购划转 / 历史存量补录」双入账模式、到期一键续存、提前支取差额自动正负冲销，以及零 AWT 纯 JSON 家庭分享快照接口。
-- 📦 **单据账本 V2 与无状态账单关联归物（v1.8.0 ~ v1.9.0）**：完整覆盖报销单、借出单、借入单生命周期、分录审计与历史单据安全对账回填；支持收支账单直接关联「归物（GoodsKeeper）」，按 `book_converted_amount` 实时无状态聚合全周期持有净成本（`购买原价 + 关联支出 - 关联回血`），内置已售出防双计保护。
+- 📦 **单据账本 V2 与无状态账单关联归物（v1.8.0 ~ v1.9.0）**：完整覆盖报销单、债权单、债务单生命周期、分录审计与历史单据安全对账回填；支持收支账单直接关联「归物（GoodsKeeper）」，按 `book_converted_amount` 实时无状态聚合全周期持有净成本（`购买原价 + 关联支出 - 关联回血`），内置已售出防双计保护。
 
 ---
 
@@ -118,7 +118,7 @@ graph TB
 | **全类型账户与每日快照** | 覆盖活期、信用账户、资产账户、贷款账户与系统托管的**固定存款总账账户（`AccountType=5`）**；Quartz 每日自动生成 `fortune_balance_snapshot` 支撑净资产历史曲线。 |
 | **高阶账单流水引擎** | 支持支出、收入、跨币种转账、余额调整与单据/存单派生流水；支持单笔多分类分摊、多标签、家庭成员归属、交易对象、多格式附件上传、待确认流水核销及 Excel 事务级导入导出。 |
 | **固定存款（存单）管理** | `GL + Sub-Ledger` 架构，支持整存整取 / 定期付息 / 大额存单 / 通知存款、三大计息基准（`30/360`、`Actual/365`、`Actual/360`）、新购划转与历史存量补录、7 天到期提醒、分期派息确认、额外贴息、一键本金/本息转存、提前支取自动正负冲销及家庭财富分享快照。 |
-| **单据闭环工作台（V2）** | 覆盖**报销单、借出单、借入单**的创建、分录挂接、待确认核销、结清归档、重开、全链路 JSON 审计日志及历史单据对账安全回填。 |
+| **单据闭环工作台（V2）** | 覆盖**报销单、债权单、债务单**的创建、分录挂接、待确认核销、结清归档、重开、全链路 JSON 审计日志及历史单据对账安全回填。 |
 | **归物（全周期持有成本）** | 记录大宗物品服役周期、按天/按次使用成本；支持普通收支账单直接关联归物（配件、维修、保养、二手回血），实时按账本本位币无状态聚合真实累计净投入，并内置已售出防双计保护。 |
 | **周期记账（Cron）** | 基于 Quartz + Cron 表达式自动执行房贷、房租、定投、订阅扣费与工资入账，支持停机错漏恢复策略与执行日志追踪。 |
 | **多维统计与安全回收站** | 收入/支出趋势、分类/标签/交易对象/成员占比、资产负债分布；账本、账户、分类、标签、交易对象均配备引用守卫（`ReferenceGuard`）与两阶段回收站防误删保护。 |
@@ -149,7 +149,7 @@ graph TB
 git clone https://github.com/shuaichi/FortuneBoot-Server.git
 cd FortuneBoot-Server
 mvn clean package -DskipTests
-java -jar fortuneboot-starter/target/fortuneboot-starter-1.9.1-exec.jar
+java -jar fortuneboot-starter/target/fortuneboot-starter-1.9.2-exec.jar
 ```
 
 启动后，Flyway 会自动在 `./data/fortuneboot.db` 创建完整表结构并写入初始菜单、角色、默认账本与全球货币汇率模板，服务默认监听 `http://localhost:8080`。
@@ -171,7 +171,7 @@ DB_PORT=3306 \
 DB_NAME=fortune_boot \
 DB_USERNAME=root \
 DB_PASSWORD=your_password \
-java -jar fortuneboot-starter/target/fortuneboot-starter-1.9.1-exec.jar
+java -jar fortuneboot-starter/target/fortuneboot-starter-1.9.2-exec.jar
 ```
 
 ### 运行全量自动化测试门禁
@@ -214,13 +214,13 @@ mvn -B clean test
 
 ---
 
-## 🗄️ 数据库迁移体系（Flyway `V1.0.0 ~ V1.9.1`）
+## 🗄️ 数据库迁移体系（Flyway `V1.0.0 ~ V1.9.2`）
 
 FortuneBoot 完整托管了 MySQL 与 SQLite 双引擎的版本化迁移脚本，**任何新装或跨版本升级用户直接启动新版本服务即可自动完成数据库迁移**：
 
-- **MySQL 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/mysql/`（`V1.0.0` → `V1.9.0` → `V1.9.1__upgrade_v1_9_1.sql`）
-- **SQLite 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/sqlite/`（`V1.5.0` → `V1.9.0` → `V1.9.1__upgrade_v1_9_1.sql`）
-- **离线 DBA 参考脚本（`sql/` 目录）**：`sql/fortune-all.sql` 为同步至 `v1.9.1` 的 MySQL 全量建表与初始数据参考脚本；`sql/fortune-update-v1.9.0.sql` 为 `v1.8.x -> v1.9.0` 手工升级脚本；`sql/fortune-update-v1.9.1.sql` 为 `v1.9.0 -> v1.9.1` 增量升级脚本。
+- **MySQL 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/mysql/`（`V1.0.0` → `V1.9.0` → `V1.9.1` → `V1.9.2__upgrade_v1_9_2.sql`）
+- **SQLite 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/sqlite/`（`V1.5.0` → `V1.9.0` → `V1.9.1` → `V1.9.2__upgrade_v1_9_2.sql`）
+- **离线 DBA 参考脚本（`sql/` 目录）**：`sql/fortune-all.sql` 为同步至 `v1.9.2` 的 MySQL 全量建表与初始数据参考脚本（零 `--` 单行注释）；`sql/fortune-update-v1.9.0.sql` 为 `v1.8.x -> v1.9.0` 手工升级脚本；`sql/fortune-update-v1.9.1.sql` 为 `v1.9.0 -> v1.9.1` 增量升级脚本；`sql/fortune-update-v1.9.2.sql` 为 `v1.9.1 -> v1.9.2` 存单菜单与存量角色权限补挂脚本。
 
 ---
 
@@ -271,10 +271,11 @@ mvn package -Pnative -DskipTests -pl fortuneboot-starter
 
 | 版本 | 核心里程碑说明 |
 | :--- | :--- |
+| **v1.9.2** | 🛠️ **存量升级存单菜单自动补挂、后台线程零刷屏与全栈单据命名统一**：新增 `V1.9.2` 双库幂等增量迁移脚本（严守已发版 `V1.9.0` / `V1.9.1` 0 字节漂移与 Druid WallFilter 零注释铁律），防主键冲突补挂「存单管理」菜单、7 项子按钮权限并向所有拥有「账户管理」的存量角色及内置角色自动授权；重构 `CustomMetaObjectHandler` 非抛异常安全上下文判定并保护显式预设审计字段，根治启动与定时任务红色告警刷屏；全平台统一单据三大类型命名为「报销单 / 债权单 / 债务单」。 |
 | **v1.9.1** | 🔐 **头像双模存储、存单异日次月起付与 Web-App 一键配对**：独立拆分 `V1.9.1` Flyway 双库增量脚本（严守 `V1.9.0` CRC32 零漂移），新增 `sys_user_avatar` BLOB / 安全磁盘双模动态存储、三级零 404 回退强缓存读取与超管无损迁移；修正周期付息存单异日固定 `payDay` 次月合并起付与 `30/360` 到期尾差封顶找平；新增已登录态 `GET /system/user/profile/appPairingInfo` 与 `FORTUNEBOOT_TLS_CERT_SHA256` 一键扫码配对支持。 |
 | **v1.9.0** | 🏦 **定存全生命周期、家庭分享与架构封版升级**：新增固定存款（存单）`GL + Sub-Ledger` 模型（`AccountType=5` 只读托管总账、三大计息基准、新购/存量补录双模式、一键续存、提前支取冲销、零 AWT 家庭分享快照）；新增无状态多币种账单关联归物与已售防双计；整合零域名自签 TLS `8443` 指纹配对与 `10001` 非 Root 降权、`fortune_migration_quarantine` 跨币种汇率防静默降级、`bill_revision` 一致性键集分页及双部 SHA-256 幂等收据，并将 12 月全量 SQL 合一至单一 `V1.9.0` Flyway 迁移。 |
 | **v1.8.1** | 历史单据人工对账确认、安全回填报告导出与稳定性优化。 |
-| **v1.8.0** | 全面重构单据账本 V2（报销单 / 借出单 / 借入单），引入乐观锁版本号、分录幂等请求表与完整 JSON 审计轨迹。 |
+| **v1.8.0** | 全面重构单据账本 V2（报销单 / 债权单 / 债务单），引入乐观锁版本号、分录幂等请求表与完整 JSON 审计轨迹。 |
 | **v1.7.0 ~ v1.7.3** | 新增每日账户余额历史快照（`fortune_balance_snapshot`）支撑净资产趋势图；新增账单附加费分类修复及账户/分类/标签/成员/交易对象自定义图标体系。 |
 | **v1.6.0** | 新增家庭/团队成员维度（`fortune_member`），支持按成员归集与分析收支占比。 |
 | **v1.5.0** | 重大轻量化重构：移除 Redis 依赖，登录令牌持久化至 `sys_login_token`；新增 SQLite 双引擎支持与 GraalVM Native Image 构建管线。 |

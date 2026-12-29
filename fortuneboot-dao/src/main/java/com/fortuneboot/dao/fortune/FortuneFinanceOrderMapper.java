@@ -12,7 +12,7 @@ import java.util.Collection;
 import java.util.List;
 
 /**
- * 单据表（报销单、借出单、借入单）
+ * 单据表（报销单、债权单、债务单）
  *
  * @Author work.chi.zhang@gmail.com
  * @Date 2024/8/16 18:06

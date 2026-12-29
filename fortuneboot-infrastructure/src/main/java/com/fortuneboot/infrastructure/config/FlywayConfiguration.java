@@ -20,6 +20,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -36,11 +37,39 @@ public class FlywayConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(FlywayConfiguration.class);
 
+    static final String V192_DEPOSIT_MENU_PROBE_SQL =
+            "SELECT menu_id FROM sys_menu "
+                    + "WHERE deleted = 0 AND status = 1 AND is_button = 0 "
+                    + "AND router_name = 'FortuneDeposit' AND path = '/fortune/deposit/index' "
+                    + "ORDER BY menu_id ASC LIMIT 1";
+
+    static final String V192_DEPOSIT_BUTTON_PROBE_SQL =
+            "SELECT COUNT(DISTINCT permission) FROM sys_menu "
+                    + "WHERE deleted = 0 AND status = 1 AND is_button = 1 AND parent_id = ? "
+                    + "AND permission IN ("
+                    + "'fortune:deposit:query', 'fortune:deposit:add', 'fortune:deposit:edit', "
+                    + "'fortune:deposit:remove', 'fortune:deposit:confirm', 'fortune:deposit:withdraw', "
+                    + "'fortune:deposit:export')";
+
+    static final String V192_MISSING_ROLE_GRANT_PROBE_SQL =
+            "SELECT COUNT(1) FROM sys_role r "
+                    + "WHERE r.deleted = 0 "
+                    + "AND (r.role_key IN ('admin', 'common') OR r.is_admin = 1 OR r.role_id IN (1, 2) "
+                    + "OR EXISTS ("
+                    + "SELECT 1 FROM sys_role_menu rm_acc "
+                    + "INNER JOIN sys_menu m_acc ON m_acc.menu_id = rm_acc.menu_id "
+                    + "WHERE rm_acc.role_id = r.role_id AND m_acc.deleted = 0 "
+                    + "AND (m_acc.router_name = 'FortuneAccount' OR m_acc.path = '/fortune/account/index' OR m_acc.menu_name = '账户管理')"
+                    + ")) "
+                    + "AND NOT EXISTS ("
+                    + "SELECT 1 FROM sys_role_menu rm_dep WHERE rm_dep.role_id = r.role_id AND rm_dep.menu_id = ?"
+                    + ")";
+
     /**
      * 【工程约束 / 防误报】GraalVM native image 下无法通过目录枚举发现 SQL 文件，
      * 因此必须显式维护每个数据库类型对应的迁移脚本清单，并与 db/migration/{sqlite,mysql} 目录保持 1:1 严格对齐。
-     * 严禁修改任何已发布（<= V1.9.0）历史脚本内容（哪怕多一个空格或换行）以免破坏存量升级库 Flyway CRC32 checksum；
-     * v1.9.1 起新增的头像双模存储表与参数独立拆分至 V1.9.1__upgrade_v1_9_1.sql。
+     * 严禁修改任何已发布（<= V1.9.1）历史脚本内容（哪怕多一个空格或换行）以免破坏存量升级库 Flyway CRC32 checksum；
+     * v1.9.2 存单管理菜单、子按钮权限与存量角色授权补挂独立拆分至 V1.9.2__upgrade_v1_9_2.sql。
      */
     static final Map<String, String[]> MIGRATION_FILES = Map.of(
             DbType.SQLITE.getDb(), new String[]{
@@ -53,7 +82,8 @@ public class FlywayConfiguration {
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.9.0__upgrade_v1_9_0.sql",
-                    "V1.9.1__upgrade_v1_9_1.sql"
+                    "V1.9.1__upgrade_v1_9_1.sql",
+                    "V1.9.2__upgrade_v1_9_2.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -71,7 +101,8 @@ public class FlywayConfiguration {
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.9.0__upgrade_v1_9_0.sql",
-                    "V1.9.1__upgrade_v1_9_1.sql"
+                    "V1.9.1__upgrade_v1_9_1.sql",
+                    "V1.9.2__upgrade_v1_9_2.sql"
             }
     );
 
@@ -226,17 +257,28 @@ public class FlywayConfiguration {
                 return "0";
             }
 
+            /*
+             * 【工程约束 / 防误报】针对无 flyway_schema_history 的手工建库基线探测：
+             * 1. hasV190Markers 仅校验 v1.9.0 表与字段结构（不以 menu_id=98 硬绑定，防止存量手工库因菜单主键占用缺菜单时误降级回跑 V1.9.0 DDL）；
+             * 2. 若已具备 sys_user_avatar（v1.9.1），但尚未完整挂载「存单管理」菜单、7 项子按钮权限或角色授权，必须判定为 "1.9.1"，
+             *    从而驱动 Flyway 自动补执行 V1.9.2__upgrade_v1_9_2.sql；仅当菜单、按钮与授权全部齐备时才判定为 "1.9.2"。
+             */
             boolean v160 = hasV160Markers(metaData, catalog);
             boolean v170 = v160 && hasV170Markers(metaData, catalog);
             boolean v172 = v170 && hasV172Markers(metaData, catalog);
             boolean v173 = v172 && hasV173Markers(metaData, catalog);
             boolean v180 = v173 && hasV180Markers(metaData, catalog);
-            boolean v190 = v180 && hasV190Markers(metaData, catalog, conn);
+            boolean v190 = v180 && hasV190Markers(metaData, catalog);
             boolean v191 = v190 && hasV191Markers(metaData, catalog);
+            boolean v192 = v191 && hasV192Markers(conn);
 
             if (DbType.SQLITE.getDb().equals(dbType)) {
+                if (v192) {
+                    log.info(">>> SQLite 检测到 V1.9.2 累积完整结构与菜单授权特征，当前版本 >= V1.9.2");
+                    return "1.9.2";
+                }
                 if (v191) {
-                    log.info(">>> SQLite 检测到 V1.9.1 累积完整结构特征，当前版本 >= V1.9.1");
+                    log.info(">>> SQLite 检测到 V1.9.1 累积完整结构特征（待补齐 V1.9.2 菜单授权），当前版本 = V1.9.1");
                     return "1.9.1";
                 }
                 if (v190) {
@@ -283,9 +325,14 @@ public class FlywayConfiguration {
             boolean mysqlV180 = mysqlV173 && v180;
             boolean mysqlV190 = mysqlV180 && v190;
             boolean mysqlV191 = mysqlV190 && v191;
+            boolean mysqlV192 = mysqlV191 && v192;
 
+            if (mysqlV192) {
+                log.info(">>> MySQL 检测到 V1.9.2 累积完整结构与菜单授权特征，当前版本 >= V1.9.2");
+                return "1.9.2";
+            }
             if (mysqlV191) {
-                log.info(">>> MySQL 检测到 V1.9.1 累积完整结构特征，当前版本 >= V1.9.1");
+                log.info(">>> MySQL 检测到 V1.9.1 累积完整结构特征（待补齐 V1.9.2 菜单授权），当前版本 = V1.9.1");
                 return "1.9.1";
             }
             if (mysqlV190) {
@@ -373,8 +420,8 @@ public class FlywayConfiguration {
                 && hasColumn(metaData, catalog, "fortune_finance_order", "reconciliation_status");
     }
 
-    private boolean hasV190Markers(DatabaseMetaData metaData, String catalog, Connection conn) {
-        boolean schemaReady = hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
+    private boolean hasV190Markers(DatabaseMetaData metaData, String catalog) {
+        return hasColumn(metaData, catalog, "fortune_bill", "book_converted_amount")
                 && hasColumn(metaData, catalog, "fortune_file", "goods_keeper_id")
                 && hasTable(metaData, catalog, "fortune_migration_quarantine")
                 && hasTable(metaData, catalog, "fortune_bill_request")
@@ -385,19 +432,43 @@ public class FlywayConfiguration {
                 && hasTable(metaData, catalog, "fortune_deposit_extra")
                 && hasColumn(metaData, catalog, "fortune_bill", "deposit_id")
                 && hasColumn(metaData, catalog, "fortune_bill", "deposit_bill_role");
-        if (!schemaReady) {
-            return false;
-        }
-        try (var stmt = conn.createStatement();
-             var rs = stmt.executeQuery("SELECT 1 FROM sys_menu WHERE menu_id = 98 AND router_name = 'FortuneDeposit'")) {
-            return rs.next();
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private boolean hasV191Markers(DatabaseMetaData metaData, String catalog) {
         return hasTable(metaData, catalog, "sys_user_avatar");
+    }
+
+    private boolean hasV192Markers(Connection conn) {
+        Long depositMenuId = null;
+        try (PreparedStatement menuStmt = conn.prepareStatement(V192_DEPOSIT_MENU_PROBE_SQL);
+             ResultSet menuRs = menuStmt.executeQuery()) {
+            if (menuRs.next()) {
+                depositMenuId = menuRs.getLong(1);
+            }
+        } catch (Exception e) {
+            return false;
+        }
+        if (depositMenuId == null) {
+            return false;
+        }
+        try (PreparedStatement btnStmt = conn.prepareStatement(V192_DEPOSIT_BUTTON_PROBE_SQL)) {
+            btnStmt.setLong(1, depositMenuId);
+            try (ResultSet btnRs = btnStmt.executeQuery()) {
+                if (!btnRs.next() || btnRs.getInt(1) < 7) {
+                    return false;
+                }
+            }
+        } catch (Exception e) {
+            return false;
+        }
+        try (PreparedStatement grantStmt = conn.prepareStatement(V192_MISSING_ROLE_GRANT_PROBE_SQL)) {
+            grantStmt.setLong(1, depositMenuId);
+            try (ResultSet grantRs = grantStmt.executeQuery()) {
+                return grantRs.next() && grantRs.getInt(1) == 0;
+            }
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private boolean hasTable(DatabaseMetaData metaData, String catalog, String tableName) {
