@@ -39,8 +39,8 @@ public class FlywayConfiguration {
     /**
      * 【工程约束 / 防误报】GraalVM native image 下无法通过目录枚举发现 SQL 文件，
      * 因此必须显式维护每个数据库类型对应的迁移脚本清单，并与 db/migration/{sqlite,mysql} 目录保持 1:1 严格对齐。
-     * 严禁修改任何已发布（<= V1.8.0）历史脚本内容以免破坏存量升级库 Flyway checksum；
-     * 2026 年 12 月全部开发增量已统一收敛合并为单一 V1.9.0__upgrade_v1_9_0.sql。
+     * 严禁修改任何已发布（<= V1.9.0）历史脚本内容（哪怕多一个空格或换行）以免破坏存量升级库 Flyway CRC32 checksum；
+     * v1.9.1 起新增的头像双模存储表与参数独立拆分至 V1.9.1__upgrade_v1_9_1.sql。
      */
     static final Map<String, String[]> MIGRATION_FILES = Map.of(
             DbType.SQLITE.getDb(), new String[]{
@@ -52,7 +52,8 @@ public class FlywayConfiguration {
                     "V1.7.2__account_icon.sql",
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
-                    "V1.9.0__upgrade_v1_9_0.sql"
+                    "V1.9.0__upgrade_v1_9_0.sql",
+                    "V1.9.1__upgrade_v1_9_1.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -69,7 +70,8 @@ public class FlywayConfiguration {
                     "V1.7.2__account_icon.sql",
                     "V1.7.3__category_tag_member_payee_icon.sql",
                     "V1.8.0__finance_order_ledger.sql",
-                    "V1.9.0__upgrade_v1_9_0.sql"
+                    "V1.9.0__upgrade_v1_9_0.sql",
+                    "V1.9.1__upgrade_v1_9_1.sql"
             }
     );
 
@@ -175,6 +177,7 @@ public class FlywayConfiguration {
 
         SpringLoadableResource(String locationPath, Resource resource) {
             this.locationPath = locationPath;
+            resource.getFilename();
             this.resource = resource;
         }
 
@@ -229,8 +232,13 @@ public class FlywayConfiguration {
             boolean v173 = v172 && hasV173Markers(metaData, catalog);
             boolean v180 = v173 && hasV180Markers(metaData, catalog);
             boolean v190 = v180 && hasV190Markers(metaData, catalog, conn);
+            boolean v191 = v190 && hasV191Markers(metaData, catalog);
 
             if (DbType.SQLITE.getDb().equals(dbType)) {
+                if (v191) {
+                    log.info(">>> SQLite 检测到 V1.9.1 累积完整结构特征，当前版本 >= V1.9.1");
+                    return "1.9.1";
+                }
                 if (v190) {
                     log.info(">>> SQLite 检测到 V1.9.0 累积完整结构特征，当前版本 >= V1.9.0");
                     return "1.9.0";
@@ -274,7 +282,12 @@ public class FlywayConfiguration {
             boolean mysqlV173 = mysqlV172 && v173;
             boolean mysqlV180 = mysqlV173 && v180;
             boolean mysqlV190 = mysqlV180 && v190;
+            boolean mysqlV191 = mysqlV190 && v191;
 
+            if (mysqlV191) {
+                log.info(">>> MySQL 检测到 V1.9.1 累积完整结构特征，当前版本 >= V1.9.1");
+                return "1.9.1";
+            }
             if (mysqlV190) {
                 log.info(">>> MySQL 检测到 V1.9.0 累积完整结构特征，当前版本 >= V1.9.0");
                 return "1.9.0";
@@ -371,8 +384,7 @@ public class FlywayConfiguration {
                 && hasTable(metaData, catalog, "fortune_deposit_installment")
                 && hasTable(metaData, catalog, "fortune_deposit_extra")
                 && hasColumn(metaData, catalog, "fortune_bill", "deposit_id")
-                && hasColumn(metaData, catalog, "fortune_bill", "deposit_bill_role")
-                && hasTable(metaData, catalog, "sys_user_avatar");
+                && hasColumn(metaData, catalog, "fortune_bill", "deposit_bill_role");
         if (!schemaReady) {
             return false;
         }
@@ -382,6 +394,10 @@ public class FlywayConfiguration {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private boolean hasV191Markers(DatabaseMetaData metaData, String catalog) {
+        return hasTable(metaData, catalog, "sys_user_avatar");
     }
 
     private boolean hasTable(DatabaseMetaData metaData, String catalog, String tableName) {

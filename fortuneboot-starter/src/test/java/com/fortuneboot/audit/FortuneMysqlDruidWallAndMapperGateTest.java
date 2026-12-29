@@ -87,7 +87,8 @@ class FortuneMysqlDruidWallAndMapperGateTest {
             "V1.7.2__account_icon.sql",
             "V1.7.3__category_tag_member_payee_icon.sql",
             "V1.8.0__finance_order_ledger.sql",
-            "V1.9.0__upgrade_v1_9_0.sql"
+            "V1.9.0__upgrade_v1_9_0.sql",
+            "V1.9.1__upgrade_v1_9_1.sql"
     };
 
     private record SavedTableBinding(Class<?> entityType, org.apache.ibatis.session.Configuration config, String namespace) {

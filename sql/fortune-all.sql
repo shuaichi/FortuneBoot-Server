@@ -918,7 +918,7 @@ create table if not exists sys_login_token
 ) comment '登录令牌持久化表';
 
 -- ----------------------------
--- 以下增量表与字段已同步至 V1.9.0（对应 V1.6.0 fortune_bill_extra 及 V1.7.2 ~ V1.9.0 迁移）
+-- 以下增量表与字段已同步至 V1.9.1（对应 V1.6.0 fortune_bill_extra 及 V1.7.2 ~ V1.9.1 迁移）
 -- ----------------------------
 CREATE TABLE IF NOT EXISTS `fortune_bill_extra`
 (
@@ -1167,7 +1167,7 @@ VALUES (98, '存单管理', 1, 'FortuneDeposit', 66, '/fortune/deposit/index', 0
 INSERT IGNORE INTO `sys_role_menu` (`role_id`, `menu_id`) VALUES (1, 98), (2, 98), (2, 80), (2, 90);
 
 -- ============================================================
--- 8. 用户头像双模动态存储独立二进制表与默认系统参数（DATABASE / attachment/avatar）
+-- 8. V1.9.1 增量同步：用户头像双模动态存储独立二进制表与默认系统参数（DATABASE / attachment/avatar）
 -- ============================================================
 CREATE TABLE IF NOT EXISTS sys_user_avatar (
     file_name    VARCHAR(255) NOT NULL PRIMARY KEY COMMENT '头像唯一文件名',

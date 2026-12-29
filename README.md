@@ -1,11 +1,11 @@
 <div align="center">
 
-# 🌟 FortuneBoot-Server（好记）v1.9.0
+# 🌟 FortuneBoot-Server（好记）v1.9.1
 
 **基于领域驱动设计（DDD）与 GraalVM Native Image 构建的开源自托管个人/家庭财务记账后端引擎**
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Release-v1.9.0-16a34a.svg" alt="Release v1.9.0">
+  <img src="https://img.shields.io/badge/Release-v1.9.1-16a34a.svg" alt="Release v1.9.1">
   <img src="https://img.shields.io/badge/JDK-25%2B-22c55e.svg" alt="JDK 25+">
   <img src="https://img.shields.io/badge/Spring%20Boot-4.0.5-2563eb.svg" alt="Spring Boot 4.0.5">
   <img src="https://img.shields.io/badge/GraalVM-Native_Image_25-ea580c.svg" alt="GraalVM Native Image">
@@ -36,7 +36,7 @@
 
 ---
 
-## ✨ 核心架构与 v1.9.0 硬核特性
+## ✨ 核心架构与 v1.9.1 硬核特性
 
 - 🏗️ **纯粹 DDD 分层与策略管线**：严格解耦 `Command / Query / Entity / Model / Repository / Strategy / Adapter`；普通收支、跨币种转账、余额调整、单据分录（V2）与存单派生流水统一走 `BillStrategy` 策略管线与分组悲观锁落账，彻底杜绝贫血模型与跨服务循环依赖。
 - 🚀 **GraalVM Native Image 毫秒级冷启动**：全链路消除动态反射与 AWT 图形库依赖，原生二进制镜像在 NAS 与 1C1G 轻量主机上实现毫秒级启动与百兆级内存占用。
@@ -149,7 +149,7 @@ graph TB
 git clone https://github.com/shuaichi/FortuneBoot-Server.git
 cd FortuneBoot-Server
 mvn clean package -DskipTests
-java -jar fortuneboot-starter/target/fortuneboot-starter-1.0.0.jar
+java -jar fortuneboot-starter/target/fortuneboot-starter-1.9.1-exec.jar
 ```
 
 启动后，Flyway 会自动在 `./data/fortuneboot.db` 创建完整表结构并写入初始菜单、角色、默认账本与全球货币汇率模板，服务默认监听 `http://localhost:8080`。
@@ -171,7 +171,7 @@ DB_PORT=3306 \
 DB_NAME=fortune_boot \
 DB_USERNAME=root \
 DB_PASSWORD=your_password \
-java -jar fortuneboot-starter/target/fortuneboot-starter-1.0.0.jar
+java -jar fortuneboot-starter/target/fortuneboot-starter-1.9.1-exec.jar
 ```
 
 ### 运行全量自动化测试门禁
@@ -214,13 +214,13 @@ mvn -B clean test
 
 ---
 
-## 🗄️ 数据库迁移体系（Flyway `V1.0.0 ~ V1.9.0`）
+## 🗄️ 数据库迁移体系（Flyway `V1.0.0 ~ V1.9.1`）
 
 FortuneBoot 完整托管了 MySQL 与 SQLite 双引擎的版本化迁移脚本，**任何新装或跨版本升级用户直接启动新版本服务即可自动完成数据库迁移**：
 
-- **MySQL 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/mysql/`（`V1.0.0` → `V1.8.0` → `V1.9.0__upgrade_v1_9_0.sql`）
-- **SQLite 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/sqlite/`（`V1.5.0` → `V1.8.0` → `V1.9.0__upgrade_v1_9_0.sql`）
-- **离线 DBA 参考脚本（`sql/` 目录）**：`sql/fortune-all.sql` 为同步至 `v1.9.0` 的 MySQL 全量建表与初始数据参考脚本；`sql/fortune-update-v1.9.0.sql` 为从 `v1.8.0 / v1.8.1` 升级至 `v1.9.0` 的单文件手工合并升级参考脚本。
+- **MySQL 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/mysql/`（`V1.0.0` → `V1.9.0` → `V1.9.1__upgrade_v1_9_1.sql`）
+- **SQLite 迁移链**：`fortuneboot-infrastructure/src/main/resources/db/migration/sqlite/`（`V1.5.0` → `V1.9.0` → `V1.9.1__upgrade_v1_9_1.sql`）
+- **离线 DBA 参考脚本（`sql/` 目录）**：`sql/fortune-all.sql` 为同步至 `v1.9.1` 的 MySQL 全量建表与初始数据参考脚本；`sql/fortune-update-v1.9.0.sql` 为 `v1.8.x -> v1.9.0` 手工升级脚本；`sql/fortune-update-v1.9.1.sql` 为 `v1.9.0 -> v1.9.1` 增量升级脚本。
 
 ---
 
@@ -271,6 +271,7 @@ mvn package -Pnative -DskipTests -pl fortuneboot-starter
 
 | 版本 | 核心里程碑说明 |
 | :--- | :--- |
+| **v1.9.1** | 🔐 **头像双模存储、存单异日次月起付与 Web-App 一键配对**：独立拆分 `V1.9.1` Flyway 双库增量脚本（严守 `V1.9.0` CRC32 零漂移），新增 `sys_user_avatar` BLOB / 安全磁盘双模动态存储、三级零 404 回退强缓存读取与超管无损迁移；修正周期付息存单异日固定 `payDay` 次月合并起付与 `30/360` 到期尾差封顶找平；新增已登录态 `GET /system/user/profile/appPairingInfo` 与 `FORTUNEBOOT_TLS_CERT_SHA256` 一键扫码配对支持。 |
 | **v1.9.0** | 🏦 **定存全生命周期、家庭分享与架构封版升级**：新增固定存款（存单）`GL + Sub-Ledger` 模型（`AccountType=5` 只读托管总账、三大计息基准、新购/存量补录双模式、一键续存、提前支取冲销、零 AWT 家庭分享快照）；新增无状态多币种账单关联归物与已售防双计；整合零域名自签 TLS `8443` 指纹配对与 `10001` 非 Root 降权、`fortune_migration_quarantine` 跨币种汇率防静默降级、`bill_revision` 一致性键集分页及双部 SHA-256 幂等收据，并将 12 月全量 SQL 合一至单一 `V1.9.0` Flyway 迁移。 |
 | **v1.8.1** | 历史单据人工对账确认、安全回填报告导出与稳定性优化。 |
 | **v1.8.0** | 全面重构单据账本 V2（报销单 / 借出单 / 借入单），引入乐观锁版本号、分录幂等请求表与完整 JSON 审计轨迹。 |

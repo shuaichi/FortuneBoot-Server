@@ -78,7 +78,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@DisplayName("v1.9.0 存单异日次月起付与总额守恒、头像双模沙箱存储与 App 安全配对综合门禁测试")
+@DisplayName("v1.9.1 存单异日次月起付与总额守恒、头像双模沙箱存储与 App 安全配对综合门禁测试")
 class FortuneDepositPayDayAndAvatarPairingSqliteTest extends AbstractSqliteIntegrationTest {
 
     @Autowired
