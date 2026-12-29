@@ -1,17 +1,17 @@
 package com.fortuneboot.rest.system;
 
 import jakarta.validation.Valid;
-import com.fortuneboot.common.constant.Constants.UploadSubDir;
 import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.exception.ApiException;
 import com.fortuneboot.common.exception.error.ErrorCode;
-import com.fortuneboot.common.utils.file.FileUploadUtils;
 import com.fortuneboot.customize.accessLog.AccessLog;
 import com.fortuneboot.domain.common.dto.UploadFileDTO;
+import com.fortuneboot.domain.dto.user.AppPairingInfoDTO;
+import com.fortuneboot.service.system.AppPairingInfoService;
+import com.fortuneboot.service.system.AvatarStorageService;
 import com.fortuneboot.service.system.UserApplicationService;
 import com.fortuneboot.domain.command.user.UpdateProfileCommand;
-import com.fortuneboot.domain.command.user.UpdateUserAvatarCommand;
 import com.fortuneboot.domain.command.user.UpdateUserPasswordCommand;
 import com.fortuneboot.domain.command.user.DeleteAccountCommand;
 import com.fortuneboot.domain.dto.user.UserProfileDTO;
@@ -48,6 +48,8 @@ import org.springframework.web.multipart.MultipartFile;
 public class SysProfileRest extends BaseController {
 
     private final UserApplicationService userApplicationService;
+    private final AvatarStorageService avatarStorageService;
+    private final AppPairingInfoService appPairingInfoService;
 
     /**
      * 个人信息
@@ -58,6 +60,19 @@ public class SysProfileRest extends BaseController {
         SystemLoginUser user = AuthenticationUtils.getSystemLoginUser();
         UserProfileDTO userProfile = userApplicationService.getUserProfile(user.getUserId());
         return ResponseDTO.ok(userProfile);
+    }
+
+    /**
+     * 获取移动端 App 连接与自签 TLS 证书 64 位指纹配对信息（仅限已登录用户访问，严禁匿名暴露）
+     */
+    @Operation(summary = "获取连接手机 App 配对信息与 TLS 安全指纹")
+    @GetMapping("/appPairingInfo")
+    public ResponseDTO<AppPairingInfoDTO> appPairingInfo() {
+        SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
+        if (loginUser == null || loginUser.getUserId() == null) {
+            throw new ApiException(ErrorCode.Client.COMMON_NO_AUTHORIZATION, "/system/user/profile/appPairingInfo");
+        }
+        return ResponseDTO.ok(appPairingInfoService.getAppPairingInfo());
     }
 
     /**
@@ -88,20 +103,18 @@ public class SysProfileRest extends BaseController {
     }
 
     /**
-     * 头像上传
+     * 头像上传（支持数据库 BLOB 与安全磁盘双模动态存储）
      */
     @Operation(summary = "修改个人头像")
     @AccessLog(title = "用户头像", businessType = BusinessTypeEnum.MODIFY)
     @RateLimit(key = "upload_avatar:", time = 300, maxCount = 10, limitType = LimitType.SYSTEM_USER)
     @PostMapping("/avatar")
     public ResponseDTO<UploadFileDTO> avatar(@RequestParam("avatarfile") MultipartFile file) {
-        if (file.isEmpty()) {
+        if (file == null || file.isEmpty()) {
             throw new ApiException(ErrorCode.Business.USER_UPLOAD_FILE_FAILED);
         }
         SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
-        String avatarUrl = FileUploadUtils.uploadAvatar(UploadSubDir.AVATAR_PATH, file);
-
-        userApplicationService.updateUserAvatar(new UpdateUserAvatarCommand(loginUser.getUserId(), avatarUrl));
+        String avatarUrl = avatarStorageService.uploadAndBindUserAvatar(loginUser.getUserId(), file);
         return ResponseDTO.ok(new UploadFileDTO(avatarUrl));
     }
 

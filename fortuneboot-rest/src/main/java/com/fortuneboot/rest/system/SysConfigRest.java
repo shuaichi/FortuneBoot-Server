@@ -5,9 +5,15 @@ import com.fortuneboot.common.core.base.BaseController;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.customize.accessLog.AccessLog;
+import com.fortuneboot.domain.command.system.AvatarStorageConfigUpdateCommand;
 import com.fortuneboot.domain.command.system.ConfigAddCommand;
 import com.fortuneboot.domain.dto.configKeyDTO;
+import com.fortuneboot.domain.dto.system.AvatarStorageConfigDTO;
+import com.fortuneboot.domain.dto.system.AvatarStorageMigrateResultDTO;
+import com.fortuneboot.infrastructure.user.AuthenticationUtils;
+import com.fortuneboot.infrastructure.user.web.SystemLoginUser;
 import com.fortuneboot.service.cache.CacheCenter;
+import com.fortuneboot.service.system.AvatarStorageService;
 import com.fortuneboot.service.system.ConfigApplicationService;
 import com.fortuneboot.domain.command.system.ConfigUpdateCommand;
 import com.fortuneboot.domain.dto.ConfigDTO;
@@ -43,6 +49,7 @@ import java.util.List;
 public class SysConfigRest extends BaseController {
 
     private final ConfigApplicationService configApplicationService;
+    private final AvatarStorageService avatarStorageService;
 
     /**
      * 获取参数配置列表
@@ -124,5 +131,43 @@ public class SysConfigRest extends BaseController {
         return ResponseDTO.ok();
     }
 
+    /**
+     * 超管专属：查询头像双模存储配置与各介质存量统计
+     */
+    @Operation(summary = "获取头像存储策略（仅超级管理员）")
+    @PreAuthorize("@permission.has('system:config:list')")
+    @GetMapping("/config/avatarStorage")
+    public ResponseDTO<AvatarStorageConfigDTO> getAvatarStorageConfig() {
+        SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
+        AvatarStorageService.requireSuperAdmin(loginUser);
+        return ResponseDTO.ok(avatarStorageService.getStorageConfigForSuperAdmin(loginUser));
+    }
+
+    /**
+     * 超管专属：修改头像双模存储配置（数据库 BLOB / 容器沙箱子路径）
+     */
+    @Operation(summary = "更新头像存储策略（仅超级管理员）")
+    @PreAuthorize("@permission.has('system:config:edit')")
+    @AccessLog(title = "头像存储策略", businessType = BusinessTypeEnum.MODIFY)
+    @PutMapping("/config/avatarStorage")
+    public ResponseDTO<AvatarStorageConfigDTO> updateAvatarStorageConfig(
+            @Valid @RequestBody AvatarStorageConfigUpdateCommand command) {
+        SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
+        AvatarStorageService.requireSuperAdmin(loginUser);
+        return ResponseDTO.ok(avatarStorageService.updateStorageConfigForSuperAdmin(loginUser, command));
+    }
+
+    /**
+     * 超管专属：一键将存量头像归集迁移至当前所选存储介质
+     */
+    @Operation(summary = "一键迁移存量头像（仅超级管理员）")
+    @PreAuthorize("@permission.has('system:config:edit')")
+    @AccessLog(title = "头像存量迁移", businessType = BusinessTypeEnum.MODIFY)
+    @PostMapping("/config/avatarStorage/migrate")
+    public ResponseDTO<AvatarStorageMigrateResultDTO> migrateAvatarStorage() {
+        SystemLoginUser loginUser = AuthenticationUtils.getSystemLoginUser();
+        AvatarStorageService.requireSuperAdmin(loginUser);
+        return ResponseDTO.ok(avatarStorageService.migrateAvatarsForSuperAdmin(loginUser));
+    }
 
 }

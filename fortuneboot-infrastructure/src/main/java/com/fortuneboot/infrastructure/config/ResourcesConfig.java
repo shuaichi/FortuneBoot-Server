@@ -1,7 +1,5 @@
 package com.fortuneboot.infrastructure.config;
 
-import com.fortuneboot.common.config.FortuneBootConfig;
-import com.fortuneboot.common.constant.Constants;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
@@ -10,7 +8,11 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * 通用配置
+ * 通用静态资源配置
+ *
+ * <p>【工程约束 / 防误报】用户头像 {@code /profile/avatar/{fileName}} 已升级为由动态控制器
+ * {@code AvatarAccessRest} 托管（支持数据库 BLOB / 安全磁盘双模实时热切换、三级零 404 回退、
+ * 强 ETag 304 协商及 immutable 缓存头），此处不再注册写死启动期磁盘目录的静态处理器。
  *
  * @author valarchie
  */
@@ -20,17 +22,6 @@ public class ResourcesConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
-        /* 仅暴露头像静态目录，统一使用规范化绝对路径，避免相对 file-base-dir 与上传目录不一致 */
-        java.nio.file.Path avatarDir = com.fortuneboot.common.utils.file.FileUploadUtils.getNormalizedBaseDir()
-                .resolve("avatar")
-                .normalize();
-        String avatarUri = avatarDir.toUri().toString();
-        if (!avatarUri.endsWith("/")) {
-            avatarUri = avatarUri + "/";
-        }
-        registry.addResourceHandler("/" + Constants.RESOURCE_PREFIX + "/avatar/**")
-                .addResourceLocations(avatarUri);
-
         /* 前端静态资源（Vite 产物带 hash，可长期缓存） */
         registry.addResourceHandler("/assets/**")
             .addResourceLocations("classpath:/static/assets/")

@@ -26,6 +26,15 @@ public class MybatisPlusActiveRecordContextSyncListener extends AbstractTestExec
 
     private static volatile Configuration lastSyncedConfiguration;
 
+    /**
+     * 【工程约束 / 防误报】当非 SpringBootTest 的离线门禁测试（如 FortuneMysqlDruidWallAndMapperGateTest）
+     * 在内存中临时构造独立 MybatisSqlSessionFactoryBean 审计完 SQL 后，显式失效同步游标，
+     * 确保后续复用的 @SpringBootTest 上下文在 beforeTestMethod 时强制将全部 Entity TableInfo 与 SqlHelper.FACTORY 重绑回主上下文。
+     */
+    public static synchronized void invalidateSyncState() {
+        lastSyncedConfiguration = null;
+    }
+
     @Override
     public int getOrder() {
         return 2500;

@@ -232,10 +232,11 @@ if [ "${TLS_ACTIVE}" = "true" ]; then
     echo "[TLS-PIN-AUDIT] ================================================================"
 
     # 必须携带 file: 资源前缀，防止 Spring ServletWebServerApplicationContext 将前导 / 解析为 ServletContextResource
+    FORTUNEBOOT_TLS_CERT_SHA256="${CERT_FP_SHA256}"
     SERVER_SSL_ENABLED=true
     SERVER_SSL_CERTIFICATE="file:${REAL_CERT_FILE}"
     SERVER_SSL_CERTIFICATE_PRIVATE_KEY="file:${REAL_KEY_FILE}"
-    export SERVER_PORT SERVER_SSL_ENABLED SERVER_SSL_CERTIFICATE SERVER_SSL_CERTIFICATE_PRIVATE_KEY
+    export SERVER_PORT SERVER_SSL_ENABLED SERVER_SSL_CERTIFICATE SERVER_SSL_CERTIFICATE_PRIVATE_KEY FORTUNEBOOT_TLS_CERT_SHA256
 fi
 
 # 3. 特权平滑移交与降权运行（root -> fortuneboot 10001:10001）

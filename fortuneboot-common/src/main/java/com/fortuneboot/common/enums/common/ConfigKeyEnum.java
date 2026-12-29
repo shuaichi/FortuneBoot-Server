@@ -7,7 +7,6 @@ import java.util.List;
 
 import lombok.AllArgsConstructor;
 import lombok.Getter;
-import org.apache.commons.lang3.StringUtils;
 
 /**
  * 系统配置
@@ -27,7 +26,9 @@ public enum ConfigKeyEnum implements BasicEnum<String> {
     CAPTCHA("sys.account.captchaOnOff", "账号自助-验证码开关", "[\"true\",\"false\"]", "false", Boolean.TRUE, "是否开启验证码功能（true开启，false关闭）"),
     REGISTER("sys.account.registerUser", "账号自助-是否开启用户注册功能", "[\"true\",\"false\"]", "true", Boolean.TRUE, "是否开启注册用户功能（true开启，false关闭）"),
     ICP("sys.config.icp", "系统配置-ICP备案", null, "暂未配置ICP备案号", Boolean.TRUE, "ICP备案号"),
-    DISPLAY("sys.config.display", "首页大屏-金额显示/隐藏设置", "[\"true\",\"false\"]", "true", Boolean.TRUE, "金额显示格式化");
+    DISPLAY("sys.config.display", "首页大屏-金额显示/隐藏设置", "[\"true\",\"false\"]", "true", Boolean.TRUE, "金额显示格式化"),
+    AVATAR_STORAGE_MODE("sys.avatar.storageMode", "头像存储-存储介质模式", "[\"DATABASE\",\"LOCAL_DISK\"]", "DATABASE", Boolean.TRUE, "头像存储介质（DATABASE数据库BLOB，LOCAL_DISK容器安全目录）"),
+    AVATAR_DISK_SUB_DIR("sys.avatar.diskSubDir", "头像存储-磁盘相对子目录", null, "attachment/avatar", Boolean.TRUE, "基于FILE_BASE_DIR的头像相对子目录（默认attachment/avatar）");
 
     private final String value;
     private final String description;
@@ -40,6 +41,11 @@ public enum ConfigKeyEnum implements BasicEnum<String> {
     // 新增方法，将所有枚举项返回给前端
     public static List<ConfigKeyEnum> getAllConfigKeys() {
         return Arrays.stream(values()).toList();
+    }
+
+    public static boolean isSuperAdminAvatarStorageKey(String configKey) {
+        return AVATAR_STORAGE_MODE.getValue().equals(configKey)
+                || AVATAR_DISK_SUB_DIR.getValue().equals(configKey);
     }
 
 }

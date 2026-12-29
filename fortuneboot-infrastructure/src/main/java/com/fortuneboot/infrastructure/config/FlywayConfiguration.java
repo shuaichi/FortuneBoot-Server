@@ -371,7 +371,8 @@ public class FlywayConfiguration {
                 && hasTable(metaData, catalog, "fortune_deposit_installment")
                 && hasTable(metaData, catalog, "fortune_deposit_extra")
                 && hasColumn(metaData, catalog, "fortune_bill", "deposit_id")
-                && hasColumn(metaData, catalog, "fortune_bill", "deposit_bill_role");
+                && hasColumn(metaData, catalog, "fortune_bill", "deposit_bill_role")
+                && hasTable(metaData, catalog, "sys_user_avatar");
         if (!schemaReady) {
             return false;
         }

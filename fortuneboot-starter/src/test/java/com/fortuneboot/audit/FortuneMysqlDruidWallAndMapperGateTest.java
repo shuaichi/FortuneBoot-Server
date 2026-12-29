@@ -25,6 +25,8 @@ import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerIntercept
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.plugins.pagination.dialects.MySqlDialect;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.baomidou.mybatisplus.extension.toolkit.SqlHelper;
+import com.fortuneboot.integrationTest.MybatisPlusActiveRecordContextSyncListener;
 import com.fortuneboot.common.core.page.AbstractLambdaPageQuery;
 import com.fortuneboot.common.core.page.AbstractQuery;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
@@ -95,6 +97,7 @@ class FortuneMysqlDruidWallAndMapperGateTest {
     @DisplayName("全量 MySQL Flyway 脚本、MyBatis 双库 Mapper 与动态 Query 均通过 Druid WallFilter (commentAllow=false) 且表列 1:1 对齐")
     void allMysqlStatementsAndMappersPassDruidWallAndSchemaGate() throws Exception {
         List<SavedTableBinding> savedBindings = snapshotTableInfoBindings();
+        SqlSessionFactory savedSqlHelperFactory = SqlHelper.FACTORY;
         try {
             DruidDataSource dummyDs = new DruidDataSource();
             dummyDs.setUrl("jdbc:mysql://localhost:3306/fortune_boot?useUnicode=true&characterEncoding=utf8");
@@ -205,7 +208,7 @@ class FortuneMysqlDruidWallAndMapperGateTest {
                     .as("全量 MySQL SQL 防火墙与双库注释审计应零违规")
                     .isEmpty();
         } finally {
-            restoreTableInfoBindings(savedBindings);
+            restoreTableInfoBindings(savedBindings, savedSqlHelperFactory);
         }
     }
 
@@ -661,9 +664,32 @@ class FortuneMysqlDruidWallAndMapperGateTest {
         return list;
     }
 
-    private void restoreTableInfoBindings(List<SavedTableBinding> savedBindings) {
-        for (SavedTableBinding b : savedBindings) {
-            TableInfoHelper.initTableInfo(new MapperBuilderAssistant(b.config(), b.namespace()), b.entityType());
+    @SuppressWarnings("unchecked")
+    private void restoreTableInfoBindings(List<SavedTableBinding> savedBindings, SqlSessionFactory savedSqlHelperFactory)
+            throws ReflectiveOperationException {
+        /*
+         * 【工程约束 / 防误报】离线构造 MybatisSqlSessionFactoryBean 会改写全局 TABLE_INFO_CACHE 与 SqlHelper.FACTORY。
+         * 恢复时必须显式调用 assistant.setCurrentNamespace(b.namespace())（否则 currentNamespace 为 null 会导致后续
+         * ActiveRecord Model.insert() 抛出 null.insert），驱逐非 Entity 直系子类缓存键，并触发监听器游标失效。
+         */
+        var cacheField = TableInfoHelper.class.getDeclaredField("TABLE_INFO_CACHE");
+        cacheField.setAccessible(true);
+        var tableInfoCache = (Map<Class<?>, TableInfo>) cacheField.get(null);
+        if (savedBindings.isEmpty()) {
+            tableInfoCache.clear();
+        } else {
+            Set<Class<?>> savedEntities = new HashSet<>();
+            for (SavedTableBinding b : savedBindings) {
+                savedEntities.add(b.entityType());
+            }
+            tableInfoCache.keySet().removeIf(clazz -> !savedEntities.contains(clazz));
+            for (SavedTableBinding b : savedBindings) {
+                MapperBuilderAssistant assistant = new MapperBuilderAssistant(b.config(), b.namespace());
+                assistant.setCurrentNamespace(b.namespace());
+                TableInfoHelper.initTableInfo(assistant, b.entityType());
+            }
         }
+        SqlHelper.FACTORY = savedSqlHelperFactory;
+        MybatisPlusActiveRecordContextSyncListener.invalidateSyncState();
     }
 }

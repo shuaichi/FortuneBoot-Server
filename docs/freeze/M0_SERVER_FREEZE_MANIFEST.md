@@ -24,7 +24,7 @@
 - **安全过滤器端点**：`SecurityConfig` 注册 **1** 条 `POST /logout` 登出端点。
 - **生效 HTTP 端点总数**：`256 + 1 = 257` 条（M0 全程零新增、零删除、零签名漂移）。
 - **规范化文本规则**：每行格式为 `<HTTP_METHOD> <PATH>`，按 UTF-8 字典序升序排列，行间以单个 `\n`（LF）连接，首尾无多余空行。
-- Endpoints-Canonical-SHA256: `d37e3498a6b35b1616b5a1a3fd050777f00d21ab62087deaacd3a6402171b8de`
+- Endpoints-Canonical-SHA256: `c0fb656366a2e71989371df0d7e0460287c0d07ecec539d5dd65e4b0a3a0eb3a`
 
 ### 2.2 分控制器映射计数明细
 
@@ -50,15 +50,16 @@
 | 17 | `com.fortuneboot.rest.fortune` | `FortuneRecurringBillRest` | 9 |
 | 18 | `com.fortuneboot.rest.fortune` | `FortuneTagRest` | 17 |
 | 19 | `com.fortuneboot.rest.system` | `MonitorRest` | 3 |
-| 20 | `com.fortuneboot.rest.system` | `SysConfigRest` | 7 |
+| 19a | `com.fortuneboot.rest.system` | `AvatarAccessRest` | 1 |
+| 20 | `com.fortuneboot.rest.system` | `SysConfigRest` | 10 |
 | 21 | `com.fortuneboot.rest.system` | `SysLogsRest` | 6 |
 | 22 | `com.fortuneboot.rest.system` | `SysMenuRest` | 6 |
 | 23 | `com.fortuneboot.rest.system` | `SysNoticeRest` | 6 |
-| 24 | `com.fortuneboot.rest.system` | `SysProfileRest` | 5 |
+| 24 | `com.fortuneboot.rest.system` | `SysProfileRest` | 6 |
 | 25 | `com.fortuneboot.rest.system` | `SysRoleRest` | 12 |
 | 26 | `com.fortuneboot.rest.system` | `SysUserRest` | 10 |
 | 27 | `com.fortuneboot.config` | `SecurityConfig` (`POST /logout`) | 1 |
-| **合计** | — | **27 个控制器 + SecurityConfig** | **276** |
+| **合计** | — | **28 个控制器 + SecurityConfig** | **281** |
 
 ### 2.3 全量 257 条字典序生效 HTTP 端点清单
 
@@ -192,6 +193,8 @@ GET /logs/operationLogs
 GET /logs/operationLogs/excel
 GET /monitor/onlineUsers
 GET /monitor/serverInfo
+GET /profile/avatar/{fileName}
+GET /system/config/avatarStorage
 GET /system/config/getSystemConfigOptions
 GET /system/config/{configId}
 GET /system/configs
@@ -206,6 +209,7 @@ GET /system/role/{roleId}
 GET /system/role/{roleId}/allocated/list
 GET /system/role/{roleId}/unallocated/list
 GET /system/user/profile
+GET /system/user/profile/appPairingInfo
 GET /system/users
 GET /system/users/excel
 GET /system/users/excelTemplate
@@ -306,6 +310,7 @@ POST /login
 POST /logout
 POST /register
 POST /system/config/addSystemConfig
+POST /system/config/avatarStorage/migrate
 POST /system/menus
 POST /system/notices
 POST /system/role
@@ -328,6 +333,7 @@ PUT /fortune/member/modify
 PUT /fortune/payee/modify
 PUT /fortune/recurring/bill/modifyRule
 PUT /fortune/tag/modify
+PUT /system/config/avatarStorage
 PUT /system/config/{configId}
 PUT /system/menus/{menuId}
 PUT /system/notices/{noticeId}

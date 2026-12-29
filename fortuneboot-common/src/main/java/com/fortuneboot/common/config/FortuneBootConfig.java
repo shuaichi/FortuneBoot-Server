@@ -57,6 +57,23 @@ public class FortuneBootConfig {
 
     public static void restoreRawFileBaseDir(String rawFileBaseDir) {
         FortuneBootConfig.fileBaseDir = rawFileBaseDir;
+        FortuneBootConfig.rawRootBaseDir = deriveRawRootFromFileBaseDir(rawFileBaseDir);
+    }
+
+    private static String deriveRawRootFromFileBaseDir(String dir) {
+        if (dir == null || dir.isBlank()) {
+            return dir;
+        }
+        String trimmed = dir.trim();
+        String unixSuffix = "/" + Constants.RESOURCE_PREFIX;
+        String winSuffix = "\\" + Constants.RESOURCE_PREFIX;
+        if (trimmed.endsWith(unixSuffix)) {
+            return trimmed.substring(0, trimmed.length() - unixSuffix.length());
+        }
+        if (trimmed.endsWith(winSuffix)) {
+            return trimmed.substring(0, trimmed.length() - winSuffix.length());
+        }
+        return trimmed;
     }
 
     /**
@@ -102,9 +119,14 @@ public class FortuneBootConfig {
     private static boolean demoEnabled;
 
     /**
-     * 上传路径
+     * 上传路径（拼接了 /profile 后缀，保持历史接口兼容）
      */
     private static String fileBaseDir;
+
+    /**
+     * 原始 FILE_BASE_DIR 安全根目录（不含 /profile 后缀，如 /data/fortuneboot）
+     */
+    private static String rawRootBaseDir;
 
     /**
      * 获取地址开关
@@ -132,8 +154,16 @@ public class FortuneBootConfig {
         return fileBaseDir;
     }
 
+    public static String getRawRootBaseDir() {
+        if (rawRootBaseDir != null && !rawRootBaseDir.isBlank()) {
+            return rawRootBaseDir;
+        }
+        return deriveRawRootFromFileBaseDir(fileBaseDir);
+    }
+
     public void setFileBaseDir(String fileBaseDir) {
-        FortuneBootConfig.fileBaseDir = fileBaseDir  + File.separator + Constants.RESOURCE_PREFIX;
+        FortuneBootConfig.rawRootBaseDir = fileBaseDir;
+        FortuneBootConfig.fileBaseDir = fileBaseDir + File.separator + Constants.RESOURCE_PREFIX;
     }
 
     public static String getApiPrefix() {

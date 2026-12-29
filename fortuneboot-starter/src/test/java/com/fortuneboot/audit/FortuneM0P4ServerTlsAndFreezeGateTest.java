@@ -77,9 +77,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("G-M0-01 & G-M0-04 服务端终验门禁：257 端点不可变封版清单、零硬编码密钥、容器零域名自签 TLS 8443 与 0600 私钥双层强校验")
 class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTest {
 
-    private static final int EXPECTED_CONTROLLER_COUNT = 27;
-    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 275;
-    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 276;
+    private static final int EXPECTED_CONTROLLER_COUNT = 28;
+    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 280;
+    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 281;
 
     private static final Pattern FP_LINE_PATTERN =
             Pattern.compile("\\[TLS-PIN-AUDIT]\\s+SHA-256\\(cert\\.der\\)\\s*:\\s*([0-9a-f]{64})");
@@ -304,6 +304,7 @@ class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTes
                 .doesNotContain("BEGIN PRIVATE KEY")
                 .contains("SERVER_PORT=8443")
                 .contains("SERVER_SSL_ENABLED=true")
+                .contains("FORTUNEBOOT_TLS_CERT_SHA256=" + fp1)
                 .contains("SERVER_SSL_CERTIFICATE=file:" + certFile.toRealPath())
                 .contains("SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:" + keyFile.toRealPath())
                 .contains("SERVER_TIMEZONE=Asia/Shanghai");

@@ -26,7 +26,9 @@ import java.util.Objects;
  * <p>
  * 支持三大标准计息基准：
  * 1. 对年对月（30/360，国内银行整存整取默认）：整期精确采用 本金 × 年利率 × 月数 / 12；
- *    非对齐付息日产生的零头破期采用国内商业银行标准（整月×30 + 零头实算天数）/ 360；
+ *    非对齐付息日遵循国内商业银行存单标准（“当月购买当月不付息，次月/下一周期固定付息日首次合并结付”），
+ *    首期零头破期按（整月×30 + 零头实算天数）/ 360，中间完整周期按 stepMonths×30，
+ *    到期最后一期按「全期标准应得总利息 − 前序已计利息之和」（下限兜底 0.00）找平封顶，确保全年总利息零超发漂移；
  * 2. Actual/365：本金 × 年利率 × 实际相隔天数 / 365；
  * 3. Actual/360：本金 × 年利率 × 实际相隔天数 / 360。
  */
@@ -39,6 +41,7 @@ public class DepositScheduleCalculator {
     public DepositSchedulePlan calculate(DepositScheduleCommand cmd) {
         validateParameters(cmd);
 
+        BigDecimal zeroScaled = BigDecimal.ZERO.setScale(DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING);
         BigDecimal principal = cmd.getPrincipal().setScale(DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING);
         BigDecimal annualRate = cmd.getAnnualRate();
         LocalDate startDate = cmd.getStartDate();
@@ -67,15 +70,36 @@ public class DepositScheduleCalculator {
         List<PeriodSlice> slices = buildSlices(startDate, maturityDate, termMonths,
                 cmd.getInterestType(), cmd.getPayFrequency(), cmd.getPayDay());
 
+        BigDecimal expectedFullTermInterest360 = null;
+        if (dayCountEnum == DepositDayCountEnum.THIRTY_360) {
+            if (annualRate.compareTo(BigDecimal.ZERO) == 0 || termMonths <= 0) {
+                expectedFullTermInterest360 = zeroScaled;
+            } else {
+                expectedFullTermInterest360 = principal.multiply(annualRate)
+                        .multiply(BigDecimal.valueOf(termMonths * 30L))
+                        .divide(DIVISOR_36000, DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING);
+            }
+        }
+
         List<DepositScheduleInstallment> installments = new ArrayList<>(slices.size());
-        BigDecimal totalInterest = BigDecimal.ZERO.setScale(DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING);
+        BigDecimal totalInterest = zeroScaled;
 
         for (int i = 0; i < slices.size(); i++) {
             PeriodSlice slice = slices.get(i);
             boolean isFinal = (i == slices.size() - 1);
             int actualDays = (int) ChronoUnit.DAYS.between(slice.start(), slice.end());
-            BigDecimal interest = computePeriodInterest(principal, annualRate, dayCountEnum, slice, actualDays);
-            BigDecimal principalDue = isFinal ? principal : BigDecimal.ZERO.setScale(DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING);
+            BigDecimal interest;
+            if (isFinal && expectedFullTermInterest360 != null) {
+                // 【工程约束 / 防误报】30/360 基准下到期最后一期严格采用「全期标准应得总利息 − 前序已生成各期利息之和」找平封顶（下限兜底 0.00），
+                // 彻底消除异日付息跨 31 天大月或 2 月产生的天数漂移及分位舍入尾差，保证整单累计总息精确等于票面年化总息。
+                BigDecimal remainder = expectedFullTermInterest360.subtract(totalInterest);
+                interest = remainder.compareTo(zeroScaled) < 0
+                        ? zeroScaled
+                        : remainder.setScale(DepositConstants.AMOUNT_SCALE, DepositConstants.ROUNDING);
+            } else {
+                interest = computePeriodInterest(principal, annualRate, dayCountEnum, slice, actualDays);
+            }
+            BigDecimal principalDue = isFinal ? principal : zeroScaled;
 
             // 【工程约束 / 防误报】历史存量存单补录（fundingMode=2）时：
             // 仅将起存日至今日前的纯利息历史期次（!isFinal && dueDate < today）标为 HISTORICAL_SETTLED(4)，
@@ -185,20 +209,18 @@ public class DepositScheduleCalculator {
             return slices;
         }
 
-        // 自定义异日付息路径（首尾可能存在破月零头期）
+        // 【工程约束 / 防误报】遵循国内商业银行大额/特色存单“当月购买当月不付息，次月/下一周期固定付息日首次合并结付”标准规则：
+        // 自定义异日固定付息首期候选日统一锚定至下一周期（firstYm.plusMonths(stepMonths)），不在起存当月拆出零碎首期。
         LocalDate cursor = startDate;
         YearMonth firstYm = YearMonth.from(startDate);
-        LocalDate firstCandidate;
-        if (stepMonths == 1 && targetPayDay > startDay) {
-            firstCandidate = withClampedDay(firstYm, targetPayDay);
-        } else {
-            firstCandidate = withClampedDay(firstYm.plusMonths(stepMonths), targetPayDay);
-        }
+        LocalDate firstCandidate = withClampedDay(firstYm.plusMonths(stepMonths), targetPayDay);
 
         YearMonth anchorYm = YearMonth.from(firstCandidate);
         LocalDate nextDue = firstCandidate;
+        boolean isFirstSlice = true;
         while (nextDue.isBefore(maturityDate)) {
-            slices.add(new PeriodSlice(cursor, nextDue, null));
+            slices.add(new PeriodSlice(cursor, nextDue, isFirstSlice ? null : stepMonths));
+            isFirstSlice = false;
             cursor = nextDue;
             anchorYm = anchorYm.plusMonths(stepMonths);
             nextDue = withClampedDay(anchorYm, targetPayDay);
