@@ -8,7 +8,9 @@ RUN apk add --no-cache git
 # 克隆 Vue 仓库并构建
 ARG VUE_REPO=https://github.com/shuaichi/FortuneBoot-Ui.git
 ARG VUE_BRANCH=master
-RUN git clone --branch ${VUE_BRANCH} --depth 1 ${VUE_REPO} /app/ui
+ARG VUE_COMMIT=latest
+RUN echo "Building FortuneBoot-Ui (${VUE_BRANCH} @ ${VUE_COMMIT})" \
+    && git clone --branch ${VUE_BRANCH} --depth 1 ${VUE_REPO} /app/ui
 
 WORKDIR /app/ui
 RUN corepack enable && corepack prepare pnpm@10 --activate

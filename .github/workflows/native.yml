@@ -28,6 +28,7 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       minor_version: ${{ steps.meta.outputs.minor_version }}
+      ui_commit: ${{ steps.meta.outputs.ui_commit }}
 
     steps:
       # 注意：这里不设 persist-credentials: false，是为了让下方 git ls-remote 在私有仓库也能认证成功
@@ -86,6 +87,15 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "minor_version=$MINOR_VERSION" >> "$GITHUB_OUTPUT"
 
+          # 5. 获取 FortuneBoot-Ui 最新 Commit SHA，用于精准失效 Docker 前端层缓存 
+          UI_COMMIT=$(git ls-remote https://github.com/shuaichi/FortuneBoot-Ui.git refs/heads/master | awk '{print $1}')   
+          if [ -z "$UI_COMMIT" ]; then
+            echo "::error::无法获取 FortuneBoot-Ui master 最新 Commit SHA"
+            exit 1
+          fi
+          echo "ui_commit=$UI_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "前端最新 Commit (UI_COMMIT): $UI_COMMIT"
+
           echo "::notice::校验通过！即将构建版本 v${VERSION}（次版本标签：${MINOR_VERSION}）"
 
           # 写入 $GITHUB_STEP_SUMMARY 会在本次 Action 运行的总览页渲染成美观的 Markdown 表格
@@ -96,6 +106,7 @@ jobs:
             echo "| 完整版本号 | \`v${VERSION}\` |"
             echo "| 次版本 Tag | \`${MINOR_VERSION}\` |"
             echo "| 触发分支 / Commit | \`${{ github.ref_name }}\` (\`${GITHUB_SHA:0:7}\`) |"
+            echo "| 前端最新 Commit | \`${UI_COMMIT:0:7}\` |"
             echo "| 同名 Tag 已存在 | \`${TAG_EXISTS}\` (允许覆盖: \`${{ inputs.allow_overwrite }}\`) |"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -149,6 +160,8 @@ jobs:
           file: Dockerfile
           target: export
           platforms: ${{ matrix.platform }}
+          build-args: |
+            VUE_COMMIT=${{ needs.prepare.outputs.ui_commit }}
           outputs: type=local,dest=./out/${{ matrix.output_dir }}
           cache-from: type=gha,scope=native-${{ matrix.output_dir }}
           cache-to: type=gha,mode=max,scope=native-${{ matrix.output_dir }}
