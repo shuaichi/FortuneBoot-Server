@@ -11,6 +11,7 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
 
@@ -38,6 +39,40 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
      */
     @Select("SELECT bill_id, recycle_bin, deleted FROM fortune_bill WHERE bill_id = #{billId}")
     FortuneBillEntity selectLifecycleByIdIncludeDeleted(@Param("billId") Long billId);
+
+    @Select("""
+            SELECT * FROM fortune_bill
+            WHERE book_id = #{bookId}
+              AND refund_of_bill_id = #{originBillId}
+              AND bill_type = 13
+              AND recycle_bin = 0
+              AND deleted = 0
+            ORDER BY trade_time DESC, bill_id DESC
+            """)
+    List<FortuneBillEntity> listActiveRefundsByOriginBillId(@Param("bookId") Long bookId,
+                                                            @Param("originBillId") Long originBillId);
+
+    @Select("""
+            SELECT COUNT(1) FROM fortune_bill
+            WHERE book_id = #{bookId}
+              AND refund_of_bill_id = #{originBillId}
+              AND bill_type = 13
+              AND recycle_bin = 0
+              AND deleted = 0
+            """)
+    int countActiveRefundsByOriginBillId(@Param("bookId") Long bookId,
+                                         @Param("originBillId") Long originBillId);
+
+    @Update("""
+            UPDATE fortune_bill
+            SET refunded_amount = #{refundedAmount}
+            WHERE book_id = #{bookId}
+              AND bill_id = #{billId}
+              AND deleted = 0
+            """)
+    int updateRefundedAmount(@Param("bookId") Long bookId,
+                             @Param("billId") Long billId,
+                             @Param("refundedAmount") BigDecimal refundedAmount);
 
     /**
      * 快速探测账本是否存在未填充本币金额的有效流水（M0-S4：利用 idx_fortune_bill_book_amount_id 复合索引判断金额排序全序资格）
@@ -124,10 +159,9 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
     IPage<FortuneBillEntity> getPage(Page<FortuneBillEntity> page, @Param(Constants.WRAPPER) Wrapper<FortuneBillEntity> wrapper);
 
     /**
-     * 【工程约束 / 防误报】M0-S5 跨币种统计防降级回退守卫：
-     * 严禁无条件 COALESCE 回退至原币 converted_amount / amount；仅当 book_converted_amount 非空、无账户（account_id IS NULL）
-     * 或 EXISTS 确认流水账户币种与账本默认币种完全一致（零 JOIN 行膨胀且常规非空路径直接短路）时才取有效金额，
-     * 跨币种缺汇率的隔离流水严格返回 NULL，避免原币金额混入账本本位币汇总。
+     * 【工程约束 / 防误报】M0-S5 跨币种统计防降级回退守卫 + v1.9.3 红字冲销口径：
+     * 1. 有效退款单（bill_type = 13, confirm = 1）作为支出的负向红字冲减项抵扣净支出，总收入绝不包含 bill_type = 13；
+     * 2. 跨币种缺汇率的隔离流水严格返回 NULL，避免原币金额混入账本本位币汇总。
      */
     @Select("""
             SELECT\s
@@ -137,20 +171,37 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
             FROM (
                 SELECT\s
                     bill.bill_id,
-                    MAX(CASE WHEN bill.bill_type = 1 THEN (
-                        CASE
-                            WHEN bill.book_converted_amount IS NOT NULL THEN bill.book_converted_amount
-                            WHEN bill.account_id IS NULL THEN bill.amount
-                            WHEN EXISTS (
-                                SELECT 1
-                                FROM fortune_account fa_fx
-                                INNER JOIN fortune_book fb_fx ON fb_fx.book_id = bill.book_id
-                                WHERE fa_fx.account_id = bill.account_id
-                                  AND UPPER(TRIM(fa_fx.currency_code)) = UPPER(TRIM(fb_fx.default_currency))
-                            ) THEN bill.amount
-                            ELSE NULL
-                        END
-                    ) ELSE 0 END) AS expense,
+                    MAX(CASE
+                        WHEN bill.bill_type = 1 THEN (
+                            CASE
+                                WHEN bill.book_converted_amount IS NOT NULL THEN bill.book_converted_amount
+                                WHEN bill.account_id IS NULL THEN bill.amount
+                                WHEN EXISTS (
+                                    SELECT 1
+                                    FROM fortune_account fa_fx
+                                    INNER JOIN fortune_book fb_fx ON fb_fx.book_id = bill.book_id
+                                    WHERE fa_fx.account_id = bill.account_id
+                                      AND UPPER(TRIM(fa_fx.currency_code)) = UPPER(TRIM(fb_fx.default_currency))
+                                ) THEN bill.amount
+                                ELSE NULL
+                            END
+                        )
+                        WHEN bill.bill_type = 13 AND bill.confirm = 1 THEN -(
+                            CASE
+                                WHEN bill.book_converted_amount IS NOT NULL THEN bill.book_converted_amount
+                                WHEN bill.account_id IS NULL THEN bill.amount
+                                WHEN EXISTS (
+                                    SELECT 1
+                                    FROM fortune_account fa_fx
+                                    INNER JOIN fortune_book fb_fx ON fb_fx.book_id = bill.book_id
+                                    WHERE fa_fx.account_id = bill.account_id
+                                      AND UPPER(TRIM(fa_fx.currency_code)) = UPPER(TRIM(fb_fx.default_currency))
+                                ) THEN bill.amount
+                                ELSE NULL
+                            END
+                        )
+                        ELSE 0
+                    END) AS expense,
                     MAX(CASE WHEN bill.bill_type = 2 THEN (
                         CASE
                             WHEN bill.book_converted_amount IS NOT NULL THEN bill.book_converted_amount
@@ -174,74 +225,32 @@ public interface FortuneBillMapper extends BaseMapper<FortuneBillEntity> {
             """)
     BillStatisticsVo getBillStatistics(@Param(Constants.WRAPPER) Wrapper<FortuneBillEntity> wrapper);
 
-    /**
-     * 账单趋势查询 - 使用 XML 中的 databaseId 分发
-     */
     List<FortuneLineVo> getBillTrends(@Param("billTrendsQuery") BillTrendsQuery billTrendsQuery);
 
-    /**
-     * 分类统计 - 使用 XML 中的 databaseId 分发
-     */
     List<FortunePieVo> getCategoryInclude(@Param("billType") Integer billType, @Param("query") CategoryIncludeQuery query);
 
-    /**
-     * 标签统计 - 使用 XML 中的 databaseId 分发
-     */
     List<FortuneBarVo> getTagInclude(@Param("billType") Integer billType, @Param("query") TagIncludeQuery query);
 
-    /**
-     * 交易对象统计 - 使用 XML 中的 databaseId 分发
-     */
     List<FortunePieVo> getPayeeInclude(@Param("billType") Integer billType, @Param("query") PayeeIncludeQuery query);
 
-    /**
-     * 统计日期支出
-     */
     List<FortuneLineVo> getDateInclude(@Param("query") BillIncludeQuery query);
 
-    /**
-     * 成员维度统计
-     */
     List<FortuneBarVo> getMemberInclude(@Param("query") BillIncludeQuery query);
 
-    /**
-     * 收支对比
-     */
     List<BillCompareVo> getBillCompare(@Param("query") BillCompareQuery query);
 
-    /**
-     * 收支日历
-     */
     List<IncomeExpenseCalendarItemVo> getIncomeExpenseCalendar(@Param("query") IncomeExpenseCalendarQuery query);
 
-    /**
-     * 收支排行
-     */
     List<FortuneBarVo> getBillRank(@Param("query") BillRankQuery query);
 
-    /**
-     * 日历热力图
-     */
     List<HeatmapVo> getCalendarHeatmap(@Param("query") CalendarHeatmapQuery query);
 
-    /**
-     * 账户维度统计
-     */
     List<AccountIncludeVo> getAccountInclude(@Param("query") BillIncludeQuery query);
 
-    /**
-     * 账单类型分布
-     */
     List<BillTypeDistributionVo> getBillTypeDistribution(@Param("query") BillIncludeQuery query);
 
-    /**
-     * 最大单笔支出
-     */
     java.math.BigDecimal getMaxSingleExpense(@Param("query") BillIncludeQuery query);
 
-    /**
-     * 未确认账单数量
-     */
     Integer countUnconfirmedBills(@Param("query") BillIncludeQuery query);
 
     BillStatisticsVo getBillStatisticsByIncludeQuery(@Param("query") BillIncludeQuery query);

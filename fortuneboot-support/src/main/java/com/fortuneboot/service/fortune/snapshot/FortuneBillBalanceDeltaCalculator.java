@@ -47,12 +47,10 @@ public class FortuneBillBalanceDeltaCalculator {
         }
         return switch (billType) {
             case EXPENSE -> expenseChange(bill, extras, tradeDate);
-            case INCOME -> accountChange(bill.getAccountId(), tradeDate, amount(bill.getAmount()));
+            case INCOME, PROFIT, REIMBURSE, REFUND -> accountChange(bill.getAccountId(), tradeDate, amount(bill.getAmount()));
             case TRANSFER -> transferChanges(bill, extras, tradeDate);
             case ADJUST -> adjustChange(bill, tradeDate);
-            case PROFIT -> accountChange(bill.getAccountId(), tradeDate, amount(bill.getAmount()));
             case ADVANCE -> accountChange(bill.getAccountId(), tradeDate, amount(bill.getAmount()).negate());
-            case REIMBURSE -> accountChange(bill.getAccountId(), tradeDate, amount(bill.getAmount()));
             case LOSS, LOAN_OUT, LOAN_RECOVER, LOAN_IN, LOAN_REPAY -> Collections.emptyList();
         };
     }

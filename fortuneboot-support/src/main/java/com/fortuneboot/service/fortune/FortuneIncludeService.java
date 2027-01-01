@@ -558,7 +558,7 @@ public class FortuneIncludeService {
             return BigDecimal.ZERO;
         }
         return nullToZero(current).subtract(previousValue)
-                .divide(previousValue, 4, RoundingMode.HALF_UP)
+                .divide(previousValue.abs(), 4, RoundingMode.HALF_UP)
                 .multiply(ONE_HUNDRED)
                 .setScale(2, RoundingMode.HALF_UP);
     }

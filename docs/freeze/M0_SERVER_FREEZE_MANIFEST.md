@@ -1,4 +1,4 @@
-# FortuneBoot-Server v1.9.2 服务端不可变封版清单（兼容 M0 v1.8.2-freeze / v1.9.0 / v1.9.1 基线）
+# FortuneBoot-Server v1.9.3 服务端不可变封版清单（兼容 M0 v1.8.2-freeze / v1.9.0 / v1.9.1 / v1.9.2 基线）
 
 本文档为好记（FortuneBoot）v3.0 冻结规范 **M0 阶段服务端封版权威清单**，由自动化门禁测试 `FortuneM0P4ServerTlsAndFreezeGateTest` 在每次构建期针对真实 Spring Web 上下文、DTO 字节码反射元数据与容器配置文件执行逐项一致性校验。任何未获架构解冻批准的端点增删改、`@Size` 校验回退或明文密钥入库均会导致门禁硬阻断。
 
@@ -24,7 +24,7 @@
 - **安全过滤器端点**：`SecurityConfig` 注册 **1** 条 `POST /logout` 登出端点。
 - **生效 HTTP 端点总数**：`256 + 1 = 257` 条（M0 全程零新增、零删除、零签名漂移）。
 - **规范化文本规则**：每行格式为 `<HTTP_METHOD> <PATH>`，按 UTF-8 字典序升序排列，行间以单个 `\n`（LF）连接，首尾无多余空行。
-- Endpoints-Canonical-SHA256: `c0fb656366a2e71989371df0d7e0460287c0d07ecec539d5dd65e4b0a3a0eb3a`
+- Endpoints-Canonical-SHA256: `5089ff5d3f720ae21b124f85e092b6153d98def693a92d8d6c0b889552e44b6d`
 
 ### 2.2 分控制器映射计数明细
 
@@ -34,7 +34,7 @@
 | 2 | `com.fortuneboot.rest.common` | `LoginRest` | 12 |
 | 3 | `com.fortuneboot.rest.common` | `SpaForwardController` | 2 |
 | 4 | `com.fortuneboot.rest.fortune` | `FortuneAccountRest` | 20 |
-| 5 | `com.fortuneboot.rest.fortune` | `FortuneBillRest` | 12 |
+| 5 | `com.fortuneboot.rest.fortune` | `FortuneBillRest` | 14 |
 | 6 | `com.fortuneboot.rest.fortune` | `FortuneBookRest` | 12 |
 | 7 | `com.fortuneboot.rest.fortune` | `FortuneCategoryRest` | 11 |
 | 8 | `com.fortuneboot.rest.fortune` | `FortuneCurrencyRest` | 2 |
@@ -59,7 +59,7 @@
 | 25 | `com.fortuneboot.rest.system` | `SysRoleRest` | 12 |
 | 26 | `com.fortuneboot.rest.system` | `SysUserRest` | 10 |
 | 27 | `com.fortuneboot.config` | `SecurityConfig` (`POST /logout`) | 1 |
-| **合计** | — | **28 个控制器 + SecurityConfig** | **281** |
+| **合计** | — | **28 个控制器 + SecurityConfig** | **283** |
 
 ### 2.3 全量 257 条字典序生效 HTTP 端点清单
 
@@ -98,6 +98,7 @@ GET /fortune/bill/file/{billId}/getByBillId
 GET /fortune/bill/getPage
 GET /fortune/bill/import/excel
 GET /fortune/bill/{bookId}/excelTemplate
+GET /fortune/bill/{bookId}/{billId}/refunds
 GET /fortune/book/base/getPage
 GET /fortune/book/base/{bookId}/getBookById
 GET /fortune/book/base/{groupId}/getByGroupId
@@ -278,6 +279,7 @@ POST /file/upload
 POST /file/uploads
 POST /fortune/account/add
 POST /fortune/bill/add
+POST /fortune/bill/refund
 POST /fortune/bill/{bookId}/import
 POST /fortune/book/base/add
 POST /fortune/category/add

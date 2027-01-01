@@ -19,11 +19,12 @@ class BillTypeEnumTest {
     @Test
     @DisplayName("合法值由枚举遍历生成且空值/未知值非法")
     void validValuesAreDerivedFromEnumConstants() {
-        assertThat(BillTypeEnum.validValues()).hasSize(12);
+        assertThat(BillTypeEnum.validValues()).hasSize(13);
         assertThat(BillTypeEnum.validValues()).contains(EXPENSE.getValue(), LOAN_REPAY.getValue());
         assertThat(BillTypeEnum.isValidValue(null)).isFalse();
         assertThat(BillTypeEnum.isValidValue(0)).isFalse();
-        assertThat(BillTypeEnum.isValidValue(13)).isFalse();
+        assertThat(BillTypeEnum.isValidValue(13)).isTrue();
+        assertThat(BillTypeEnum.isValidValue(14)).isFalse();
     }
 
     @Test

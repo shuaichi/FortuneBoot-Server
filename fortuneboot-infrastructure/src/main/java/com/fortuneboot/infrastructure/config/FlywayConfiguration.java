@@ -68,8 +68,8 @@ public class FlywayConfiguration {
     /**
      * 【工程约束 / 防误报】GraalVM native image 下无法通过目录枚举发现 SQL 文件，
      * 因此必须显式维护每个数据库类型对应的迁移脚本清单，并与 db/migration/{sqlite,mysql} 目录保持 1:1 严格对齐。
-     * 严禁修改任何已发布（<= V1.9.1）历史脚本内容（哪怕多一个空格或换行）以免破坏存量升级库 Flyway CRC32 checksum；
-     * v1.9.2 存单管理菜单、子按钮权限与存量角色授权补挂独立拆分至 V1.9.2__upgrade_v1_9_2.sql。
+     * 严禁修改任何已发布（<= V1.9.2）历史脚本内容（哪怕多一个空格或换行）以免破坏存量升级库 Flyway CRC32 checksum；
+     * v1.9.3 关联退款字段与复合索引独立拆分至 V1.9.3__upgrade_v1_9_3.sql。
      */
     static final Map<String, String[]> MIGRATION_FILES = Map.of(
             DbType.SQLITE.getDb(), new String[]{
@@ -83,7 +83,8 @@ public class FlywayConfiguration {
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.9.0__upgrade_v1_9_0.sql",
                     "V1.9.1__upgrade_v1_9_1.sql",
-                    "V1.9.2__upgrade_v1_9_2.sql"
+                    "V1.9.2__upgrade_v1_9_2.sql",
+                    "V1.9.3__upgrade_v1_9_3.sql"
             },
             DbType.MYSQL.getDb(), new String[]{
                     "V1.0.0__init_schema.sql",
@@ -102,7 +103,8 @@ public class FlywayConfiguration {
                     "V1.8.0__finance_order_ledger.sql",
                     "V1.9.0__upgrade_v1_9_0.sql",
                     "V1.9.1__upgrade_v1_9_1.sql",
-                    "V1.9.2__upgrade_v1_9_2.sql"
+                    "V1.9.2__upgrade_v1_9_2.sql",
+                    "V1.9.3__upgrade_v1_9_3.sql"
             }
     );
 
@@ -261,7 +263,9 @@ public class FlywayConfiguration {
              * 【工程约束 / 防误报】针对无 flyway_schema_history 的手工建库基线探测：
              * 1. hasV190Markers 仅校验 v1.9.0 表与字段结构（不以 menu_id=98 硬绑定，防止存量手工库因菜单主键占用缺菜单时误降级回跑 V1.9.0 DDL）；
              * 2. 若已具备 sys_user_avatar（v1.9.1），但尚未完整挂载「存单管理」菜单、7 项子按钮权限或角色授权，必须判定为 "1.9.1"，
-             *    从而驱动 Flyway 自动补执行 V1.9.2__upgrade_v1_9_2.sql；仅当菜单、按钮与授权全部齐备时才判定为 "1.9.2"。
+             *    从而驱动 Flyway 自动补执行 V1.9.2__upgrade_v1_9_2.sql；
+             * 3. 若已具备 V1.9.2 存单菜单授权但尚无 fortune_bill.refund_of_bill_id 列，必须判定为 "1.9.2"，
+             *    从而驱动 Flyway 自动补执行 V1.9.3__upgrade_v1_9_3.sql。
              */
             boolean v160 = hasV160Markers(metaData, catalog);
             boolean v170 = v160 && hasV170Markers(metaData, catalog);
@@ -271,10 +275,15 @@ public class FlywayConfiguration {
             boolean v190 = v180 && hasV190Markers(metaData, catalog);
             boolean v191 = v190 && hasV191Markers(metaData, catalog);
             boolean v192 = v191 && hasV192Markers(conn);
+            boolean v193 = v192 && hasV193Markers(metaData, catalog);
 
             if (DbType.SQLITE.getDb().equals(dbType)) {
+                if (v193) {
+                    log.info(">>> SQLite 检测到 V1.9.3 累积完整结构特征，当前版本 >= V1.9.3");
+                    return "1.9.3";
+                }
                 if (v192) {
-                    log.info(">>> SQLite 检测到 V1.9.2 累积完整结构与菜单授权特征，当前版本 >= V1.9.2");
+                    log.info(">>> SQLite 检测到 V1.9.2 累积完整结构与菜单授权特征（待执行 V1.9.3 关联退款列扩展），当前版本 = V1.9.2");
                     return "1.9.2";
                 }
                 if (v191) {
@@ -326,9 +335,14 @@ public class FlywayConfiguration {
             boolean mysqlV190 = mysqlV180 && v190;
             boolean mysqlV191 = mysqlV190 && v191;
             boolean mysqlV192 = mysqlV191 && v192;
+            boolean mysqlV193 = mysqlV192 && v193;
 
+            if (mysqlV193) {
+                log.info(">>> MySQL 检测到 V1.9.3 累积完整结构特征，当前版本 >= V1.9.3");
+                return "1.9.3";
+            }
             if (mysqlV192) {
-                log.info(">>> MySQL 检测到 V1.9.2 累积完整结构与菜单授权特征，当前版本 >= V1.9.2");
+                log.info(">>> MySQL 检测到 V1.9.2 累积完整结构与菜单授权特征（待执行 V1.9.3 关联退款列扩展），当前版本 = V1.9.2");
                 return "1.9.2";
             }
             if (mysqlV191) {
@@ -469,6 +483,11 @@ public class FlywayConfiguration {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private boolean hasV193Markers(DatabaseMetaData metaData, String catalog) {
+        return hasColumn(metaData, catalog, "fortune_bill", "refund_of_bill_id")
+                && hasColumn(metaData, catalog, "fortune_bill", "refunded_amount");
     }
 
     private boolean hasTable(DatabaseMetaData metaData, String catalog, String tableName) {

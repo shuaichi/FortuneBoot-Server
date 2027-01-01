@@ -1,15 +1,16 @@
 package com.fortuneboot.service.fortune.importer;
 
 import com.fortuneboot.common.exception.ApiException;
-import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.common.utils.poi.CustomExcelUtil;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportExcelVo;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportResultVo;
 import com.fortuneboot.factory.fortune.factory.FortuneBookFactory;
 import com.fortuneboot.factory.fortune.model.FortuneBookModel;
+import com.fortuneboot.telemetry.ServerEcosystemTelemetryCounters;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.collections4.CollectionUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -29,6 +30,9 @@ public class FortuneBillImportService {
     private final FortuneBillImportRowBuilder rowBuilder;
     private final FortuneBillImportPersistService persistService;
     private final FortuneBillImportExcelWriter excelWriter;
+
+    @Autowired(required = false)
+    private ServerEcosystemTelemetryCounters telemetryCounters;
 
     public FortuneBillImportResponse importByExcel(Long bookId, MultipartFile file) {
         fileValidator.validate(file);
@@ -59,6 +63,9 @@ public class FortuneBillImportService {
         result.setSuccessCount(rows.size());
         result.setFailCount(0);
         result.setMessage("导入成功，共导入" + rows.size() + "条账单");
+        if (telemetryCounters != null) {
+            telemetryCounters.recordBillImportSucceeded();
+        }
         log.info("[账单导入] Excel 批量导入完成, bookId={}, importedCount={}", bookId, rows.size());
         return new FortuneBillImportResponse(true, result, null);
     }

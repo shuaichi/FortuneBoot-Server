@@ -43,9 +43,9 @@ public class FortuneBillExtraCategoryValidator {
     /**
      * 校验普通账单与周期账单请求的结构完整性及附加费用类型/方向语义：
      * 1. 转账账单必须同时指定不同的转出/转入账户与非零金额，且不得携带收支分类明细；
-     * 2. 非转账账单禁止携带 toAccountId；支出/收入/盈利账单必须包含合法的分类金额明细；
-     * 3. 仅支出(EXPENSE)与转账(TRANSFER)允许携带附加费用(extras)，防止收入/盈利/余额调整流水附加费用与余额永久失步；
-     * 4. 附加费用 extraType 仅允许 1(手续费)/2(优惠)，金额必须 > 0；支出仅允许主账户侧(1)，转账必须显式指定 1(转出侧) 或 2(转入侧)。
+     * 2. 非转账账单禁止携带 toAccountId；支出/收入/盈利/关联退款账单必须包含合法的分类金额明细；
+     * 3. 关联退款账单（REFUND）每条分类金额必须 &gt; 0；
+     * 4. 仅支出(EXPENSE)与转账(TRANSFER)允许携带附加费用(extras)。
      */
     public void validateCommandSemantics(FortuneBillAddCommand command) {
         if (command == null) {
@@ -71,13 +71,18 @@ public class FortuneBillExtraCategoryValidator {
                 }
             } else if (Objects.equals(billType, BillTypeEnum.EXPENSE.getValue())
                     || Objects.equals(billType, BillTypeEnum.INCOME.getValue())
-                    || Objects.equals(billType, BillTypeEnum.PROFIT.getValue())) {
+                    || Objects.equals(billType, BillTypeEnum.PROFIT.getValue())
+                    || Objects.equals(billType, BillTypeEnum.REFUND.getValue())) {
                 if (CollectionUtils.isEmpty(command.getCategoryAmountPair())) {
                     throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "非转账账单必须至少包含一个分类金额明细");
                 }
+                boolean isRefund = Objects.equals(billType, BillTypeEnum.REFUND.getValue());
                 for (CategoryAmountDTO pair : command.getCategoryAmountPair()) {
                     if (pair == null || pair.getCategoryId() == null || pair.getAmount() == null) {
                         throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "分类金额明细不能为空");
+                    }
+                    if (isRefund && pair.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+                        throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "关联退款金额必须大于0");
                     }
                 }
             }
@@ -122,10 +127,6 @@ public class FortuneBillExtraCategoryValidator {
         }
     }
 
-    /**
-     * 校验附加费用（手续费/优惠）调整后的净额方向不翻转，防止超额优惠导致“支出变凭空印钞”或“转账反向扣款”。
-     * 同时完整保留负数支出（退款）与负数转账（冲正）业务语义。
-     */
     public void validateNetAmount(FortuneBillAddCommand command, BigDecimal billAmount, BigDecimal convertedAmount) {
         if (command == null || isEmpty(command.getExtras())) {
             return;

@@ -9,15 +9,16 @@ import com.fortuneboot.common.enums.fortune.CategoryTypeEnum;
 import com.fortuneboot.common.utils.mybatis.WrapperUtil;
 import com.fortuneboot.dao.fortune.FortuneBillMapper;
 import com.fortuneboot.domain.entity.fortune.FortuneBillEntity;
+import com.fortuneboot.domain.query.fortune.FortuneBillQuery;
 import com.fortuneboot.domain.query.fortune.order.FinanceOrderEntryQuery;
 import com.fortuneboot.domain.query.fortune.order.FinanceOrderPageUtil;
-import com.fortuneboot.domain.query.fortune.FortuneBillQuery;
 import com.fortuneboot.domain.vo.fortune.include.*;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
-import org.apache.commons.collections4.CollectionUtils;
 import lombok.AllArgsConstructor;
+import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -312,5 +313,29 @@ public class FortuneBillRepoImpl extends ServiceImpl<FortuneBillMapper, FortuneB
     @Override
     public FortuneBillEntity selectByIdForUpdate(Long billId) {
         return fortuneBillMapper.selectByIdForUpdate(billId);
+    }
+
+    @Override
+    public List<FortuneBillEntity> listActiveRefundsByOriginBillId(Long bookId, Long originBillId) {
+        if (bookId == null || originBillId == null) {
+            return List.of();
+        }
+        return fortuneBillMapper.listActiveRefundsByOriginBillId(bookId, originBillId);
+    }
+
+    @Override
+    public int countActiveRefundsByOriginBillId(Long bookId, Long originBillId) {
+        if (bookId == null || originBillId == null) {
+            return 0;
+        }
+        return fortuneBillMapper.countActiveRefundsByOriginBillId(bookId, originBillId);
+    }
+
+    @Override
+    public int updateRefundedAmount(Long bookId, Long billId, BigDecimal refundedAmount) {
+        if (bookId == null || billId == null) {
+            return 0;
+        }
+        return fortuneBillMapper.updateRefundedAmount(bookId, billId, refundedAmount != null ? refundedAmount : BigDecimal.ZERO);
     }
 }

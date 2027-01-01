@@ -2,13 +2,6 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.fortuneboot.dao.fortune.FortuneGoodsKeeperMapper">
 
-    <!--
-        【工程约束 / 防误报】对齐 FortuneBillMapper M0-S5 跨币种安全折算口径：
-        1. b.book_converted_amount 非空时直接采用；
-        2. 无账户流水（b.account_id IS NULL）时取 COALESCE(b.converted_amount, b.amount)；
-        3. 仅当关联账户币种与账本默认币种一致时允许回退至 COALESCE(b.converted_amount, b.amount)；
-        4. 无汇率的隔离外币流水不以原币穿透污染本位币归物成本。
-    -->
     <sql id="effectiveKeeperBillAmountB">
         (CASE
             WHEN b.book_converted_amount IS NOT NULL THEN b.book_converted_amount
@@ -24,14 +17,13 @@
         END)
     </sql>
 
-    <!-- ==================== aggregateCostByKeeperIds（MySQL & SQLite 通用） ==================== -->
     <select id="aggregateCostByKeeperIds" resultType="com.fortuneboot.domain.bo.fortune.FortuneGoodsKeeperCostAggBo">
         SELECT
             b.goods_keeper_id AS goodsKeeperId,
             COALESCE(ROUND(SUM(
                 CASE
                     WHEN b.bill_type = 1 THEN COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
-                    WHEN b.bill_type = 2 THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                    WHEN b.bill_type IN (2, 13) THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
                     ELSE 0
                 END
             ), 2), 0) AS accumulatedCost,
@@ -48,24 +40,16 @@
           AND b.confirm = 1
           AND b.order_id IS NULL
           AND b.deposit_id IS NULL
-          AND b.bill_type IN (1, 2)
+          AND b.bill_type IN (1, 2, 13)
         GROUP BY b.goods_keeper_id
     </select>
 
-    <!--
-        ==================== getGoodsKeeperStatistics - MySQL 版本 ====================
-        【工程约束 / 防误报】SQL 语句内部严禁使用 SQL 双横线行注释或斜杠星号块注释，
-        一律使用 XML 注释以便解析期剥离，避免生产 MySQL 模式下触发 Druid WallFilter (code 1104: comment not allow) 拦截。
-    -->
     <select id="getGoodsKeeperStatistics" databaseId="mysql" resultType="com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo">
         SELECT
-            <!-- 全部物品综合净成本（购入原价 + 关联净投入 - 已出售残值抵扣） -->
             COALESCE(ROUND(SUM(
                 gk.price + COALESCE(agg.accumulated_cost, 0)
                 - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END
             ), 2), 0) AS allPrice,
-
-            <!-- 全部物品日均/次均成本之和（逐行 ROUND(..., 2) 与 FortuneGoodsKeeperVo.dailyAverageCost 严格一致） -->
             COALESCE(ROUND(SUM(ROUND(
                 CASE
                     WHEN gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
@@ -78,13 +62,9 @@
                     ELSE 0
                 END
             , 2)), 2), 0) AS allDailyPrice,
-
-            <!-- 在役物品综合净成本 -->
             COALESCE(ROUND(SUM(
                 CASE WHEN gk.status = 1 THEN gk.price + COALESCE(agg.accumulated_cost, 0) ELSE 0 END
             ), 2), 0) AS activePrice,
-
-            <!-- 在役物品日均/次均成本之和 -->
             COALESCE(ROUND(SUM(ROUND(
                 CASE
                     WHEN gk.status = 1 AND gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
@@ -105,7 +85,7 @@
                     COALESCE(ROUND(SUM(
                         CASE
                             WHEN b.bill_type = 1 THEN COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
-                            WHEN b.bill_type = 2 THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                            WHEN b.bill_type IN (2, 13) THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
                             ELSE 0
                         END
                     ), 2), 0) AS accumulated_cost
@@ -117,7 +97,7 @@
                   AND b.confirm = 1
                   AND b.order_id IS NULL
                   AND b.deposit_id IS NULL
-                  AND b.bill_type IN (1, 2)
+                  AND b.bill_type IN (1, 2, 13)
                 GROUP BY b.goods_keeper_id
             ) agg ON agg.goods_keeper_id = gk.goods_keeper_id
         WHERE
@@ -125,16 +105,12 @@
             AND gk.deleted = 0
     </select>
 
-    <!-- ==================== getGoodsKeeperStatistics - SQLite 版本 ==================== -->
     <select id="getGoodsKeeperStatistics" databaseId="sqlite" resultType="com.fortuneboot.domain.vo.fortune.FortuneGoodsKeeperStatisticsVo">
         SELECT
-            <!-- 全部物品综合净成本（购入原价 + 关联净投入 - 已出售残值抵扣） -->
             COALESCE(ROUND(SUM(
                 gk.price + COALESCE(agg.accumulated_cost, 0)
                 - CASE WHEN gk.status = 3 THEN COALESCE(gk.sold_price, 0) ELSE 0 END
             ), 2), 0) AS allPrice,
-
-            <!-- 全部物品日均/次均成本之和（逐行 ROUND(..., 2) 与 FortuneGoodsKeeperVo.dailyAverageCost 严格一致） -->
             COALESCE(ROUND(SUM(ROUND(
                 CASE
                     WHEN gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
@@ -147,13 +123,9 @@
                     ELSE 0
                 END
             , 2)), 2), 0) AS allDailyPrice,
-
-            <!-- 在役物品综合净成本 -->
             COALESCE(ROUND(SUM(
                 CASE WHEN gk.status = 1 THEN gk.price + COALESCE(agg.accumulated_cost, 0) ELSE 0 END
             ), 2), 0) AS activePrice,
-
-            <!-- 在役物品日均/次均成本之和 -->
             COALESCE(ROUND(SUM(ROUND(
                 CASE
                     WHEN gk.status = 1 AND gk.use_by_times = 1 AND gk.usage_num &gt; 0 THEN
@@ -174,7 +146,7 @@
                     COALESCE(ROUND(SUM(
                         CASE
                             WHEN b.bill_type = 1 THEN COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
-                            WHEN b.bill_type = 2 THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
+                            WHEN b.bill_type IN (2, 13) THEN -COALESCE(<include refid="effectiveKeeperBillAmountB"/>, 0)
                             ELSE 0
                         END
                     ), 2), 0) AS accumulated_cost
@@ -186,7 +158,7 @@
                   AND b.confirm = 1
                   AND b.order_id IS NULL
                   AND b.deposit_id IS NULL
-                  AND b.bill_type IN (1, 2)
+                  AND b.bill_type IN (1, 2, 13)
                 GROUP BY b.goods_keeper_id
             ) agg ON agg.goods_keeper_id = gk.goods_keeper_id
         WHERE

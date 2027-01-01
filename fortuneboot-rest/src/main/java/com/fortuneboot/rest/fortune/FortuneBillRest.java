@@ -1,6 +1,5 @@
 package com.fortuneboot.rest.fortune;
 
-import org.springframework.validation.annotation.Validated;
 import com.fortuneboot.common.core.dto.ResponseDTO;
 import com.fortuneboot.common.core.page.PageDTO;
 import com.fortuneboot.common.enums.common.BusinessTypeEnum;
@@ -10,6 +9,7 @@ import com.fortuneboot.customize.accessLog.AccessLog;
 import com.fortuneboot.domain.bo.fortune.FortuneBillBo;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneBillModifyCommand;
+import com.fortuneboot.domain.command.fortune.FortuneBillRefundCommand;
 import com.fortuneboot.domain.query.fortune.FortuneBillQuery;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillDownloadVo;
 import com.fortuneboot.domain.vo.fortune.bill.FortuneBillImportExcelVo;
@@ -28,6 +28,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -44,11 +45,7 @@ import java.util.List;
 @Tag(name = "账单API", description = "账单相关的增删查改")
 public class FortuneBillRest {
 
-    /**
-     * 导出单次最大行数，防止一次性加载过多数据导致OOM
-     */
     private static final int MAX_EXPORT_SIZE = 10000;
-
 
     private final FortuneBillService fortuneBillService;
 
@@ -72,6 +69,23 @@ public class FortuneBillRest {
         addCommand.setFileList(fileList);
         Long billId = fortuneBillService.add(addCommand);
         return ResponseDTO.ok(billId);
+    }
+
+    @Operation(summary = "关联原支出账单发起退款")
+    @PostMapping("/refund")
+    @AccessLog(title = "好记-账单管理-关联退款", businessType = BusinessTypeEnum.ADD)
+    @PreAuthorize("@fortune.bookActorPermission(#refundCommand.getBookId())")
+    public ResponseDTO<Long> refund(@RequestBody @Valid FortuneBillRefundCommand refundCommand) {
+        Long refundBillId = fortuneBillService.refund(refundCommand);
+        return ResponseDTO.ok(refundBillId);
+    }
+
+    @Operation(summary = "查询原支出单关联的有效退款单列表")
+    @GetMapping("/{bookId}/{billId}/refunds")
+    @PreAuthorize("@fortune.bookVisitorPermission(#bookId)")
+    public ResponseDTO<List<FortuneBillVo>> getRefunds(@PathVariable @Positive Long bookId,
+                                                       @PathVariable @Positive Long billId) {
+        return ResponseDTO.ok(fortuneBillService.listRefundsByOriginBill(bookId, billId));
     }
 
     @Operation(summary = "修改账单")
@@ -137,7 +151,6 @@ public class FortuneBillRest {
     public void exportUserByExcel(HttpServletResponse response, @Valid FortuneBillQuery query) {
         query.setPageNum(1);
         query.setRecycleBin(Boolean.FALSE);
-        // 【工程陷阱说明 / 防误报】：必须调用 enableExportPageSize 显式放行服务端导出上限（10000），否则会被 toPage() 默认 500 上限截断
         query.enableExportPageSize(MAX_EXPORT_SIZE);
         PageDTO<FortuneBillBo> page = fortuneBillService.getPage(query);
         List<FortuneBillDownloadVo> list = page.getRows().stream().map(FortuneBillDownloadVo::new).toList();

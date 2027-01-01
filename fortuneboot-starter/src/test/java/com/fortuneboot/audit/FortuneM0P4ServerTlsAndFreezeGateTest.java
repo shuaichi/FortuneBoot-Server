@@ -78,8 +78,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTest {
 
     private static final int EXPECTED_CONTROLLER_COUNT = 28;
-    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 280;
-    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 281;
+    private static final int EXPECTED_CONTROLLER_MAPPING_COUNT = 282;
+    private static final int EXPECTED_TOTAL_ACTIVE_ENDPOINT_COUNT = 283;
 
     private static final Pattern FP_LINE_PATTERN =
             Pattern.compile("\\[TLS-PIN-AUDIT]\\s+SHA-256\\(cert\\.der\\)\\s*:\\s*([0-9a-f]{64})");
@@ -466,7 +466,7 @@ class FortuneM0P4ServerTlsAndFreezeGateTest extends AbstractSqliteIntegrationTes
 
             JsonNode versionJson = objectMapper.readTree(versionResp.body());
             assertThat(versionJson.path("code").asInt()).isEqualTo(ErrorCode.SUCCESS.code());
-            assertThat(versionJson.path("data").asText()).isEqualTo("1.9.2");
+            assertThat(versionJson.path("data").asText()).isEqualTo("1.9.3");
 
             HttpsResponse configResp = executeHttpsGet(
                     pinnedSslContext, "https://127.0.0.1:" + httpsPort + "/getConfig");

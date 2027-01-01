@@ -1188,3 +1188,9 @@ INSERT IGNORE INTO sys_config (config_name, config_key, config_options, config_v
                                creator_id, updater_id, update_time, create_time, remark, deleted)
 VALUES ('头像存储-磁盘相对子目录', 'sys.avatar.diskSubDir', '', 'attachment/avatar', 1,
         1, 1, '2026-12-29 00:00:00', '2026-12-29 00:00:00', '基于FILE_BASE_DIR的头像相对子目录(默认attachment/avatar)', 0);
+
+ALTER TABLE fortune_bill
+    ADD COLUMN refund_of_bill_id BIGINT DEFAULT NULL COMMENT '关联原支出单ID' AFTER deposit_bill_role,
+    ADD COLUMN refunded_amount DECIMAL(18, 4) NOT NULL DEFAULT 0.0000 COMMENT '累计有效已退原币金额' AFTER refund_of_bill_id;
+
+CREATE INDEX idx_fortune_bill_refund_of ON fortune_bill (book_id, refund_of_bill_id, recycle_bin, deleted);

@@ -13,14 +13,13 @@ import com.fortuneboot.domain.query.fortune.FortunePayeeQuery;
 import com.fortuneboot.factory.fortune.factory.FortunePayeeFactory;
 import com.fortuneboot.factory.fortune.model.FortunePayeeModel;
 import com.fortuneboot.repository.fortune.FortuneBillRepo;
-import com.fortuneboot.repository.fortune.FortunePayeeRepo;
 import com.fortuneboot.repository.fortune.FortuneBookRepo;
+import com.fortuneboot.repository.fortune.FortunePayeeRepo;
 import com.fortuneboot.service.fortune.order.FinanceOrderReferenceGuard;
 import com.fortuneboot.service.fortune.recurringBill.FortuneRecurringBillReferenceGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Collections;
@@ -50,7 +49,7 @@ public class FortunePayeeService {
     private final FortuneRecurringBillReferenceGuard recurringBillReferenceGuard;
 
     public IPage<FortunePayeeEntity> getPage(FortunePayeeQuery query) {
-        return fortunePayeeRepo.page(query.toPage(),query.addQueryCondition());
+        return fortunePayeeRepo.page(query.toPage(), query.addQueryCondition());
     }
 
     public List<FortunePayeeEntity> getEnableList(Long bookId, Integer billType) {
@@ -62,7 +61,7 @@ public class FortunePayeeService {
             return Collections.emptyList();
         }
         return switch (billTypeEnum) {
-            case EXPENSE, LOSS, ADVANCE, LOAN_OUT, LOAN_REPAY ->
+            case EXPENSE, LOSS, ADVANCE, LOAN_OUT, LOAN_REPAY, REFUND ->
                     fortunePayeeRepo.getEnablePayeeList(bookId, BillTypeEnum.EXPENSE.getValue());
             case INCOME, PROFIT, REIMBURSE, LOAN_RECOVER, LOAN_IN ->
                     fortunePayeeRepo.getEnablePayeeList(bookId, BillTypeEnum.INCOME.getValue());
@@ -102,7 +101,6 @@ public class FortunePayeeService {
     }
 
     public void remove(Long bookId, Long payeeId) {
-        // 事务外预读 groupId，确保写事务内首条 SQL 先锁分组，消除 MySQL REPEATABLE READ 旧快照读
         FortuneBookEntity preBook = fortuneBookRepo.getById(bookId);
         Long preGroupId = preBook == null ? null : preBook.getGroupId();
         transactionTemplate.executeWithoutResult(status -> {

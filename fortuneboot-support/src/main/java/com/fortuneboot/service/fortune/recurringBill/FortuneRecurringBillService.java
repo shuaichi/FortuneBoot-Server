@@ -360,6 +360,9 @@ public class FortuneRecurringBillService {
         if (Objects.isNull(billRequest)) {
             throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "周期记账账单请求参数不能为空");
         }
+        if (Objects.equals(billRequest.getBillType(), BillTypeEnum.REFUND.getValue())) {
+            throw new ApiException(ErrorCode.Client.COMMON_REQUEST_PARAMETERS_INVALID, "周期记账不支持关联退款类型");
+        }
         validateBillRequestBookId(ruleBookId, billRequest);
 
         FortuneBookModel bookModel = fortuneBookFactory.loadById(ruleBookId);

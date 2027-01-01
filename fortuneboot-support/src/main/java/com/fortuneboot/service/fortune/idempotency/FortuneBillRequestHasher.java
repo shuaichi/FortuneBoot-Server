@@ -7,6 +7,7 @@ import com.fortuneboot.common.exception.error.ErrorCode;
 import com.fortuneboot.domain.command.fortune.FortuneBillAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneBillExtraAddCommand;
 import com.fortuneboot.domain.command.fortune.FortuneBillModifyCommand;
+import com.fortuneboot.domain.command.fortune.FortuneBillRefundCommand;
 import com.fortuneboot.domain.dto.fortune.CategoryAmountDTO;
 import com.fortuneboot.service.fortune.FortuneFileService;
 import org.springframework.stereotype.Component;
@@ -30,13 +31,14 @@ import java.util.Objects;
 import java.util.TreeMap;
 
 /**
- * M0-S7 普通流水双部复合规范化 SHA-256 幂等摘要器。
+ * M0-S7 普通流水与关联退款双部复合规范化 SHA-256 幂等摘要器。
  */
 @Component
 public class FortuneBillRequestHasher {
 
     public static final String ACTION_ADD = "ADD";
     public static final String ACTION_MODIFY = "MODIFY";
+    public static final String ACTION_REFUND = "REFUND";
 
     private static final DateTimeFormatter DATE_TIME_FORMATTER =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -56,6 +58,32 @@ public class FortuneBillRequestHasher {
     public String hashModify(FortuneBillModifyCommand command) {
         Long billId = command != null ? command.getBillId() : null;
         return computeTwoPartSha256(ACTION_MODIFY, billId, command);
+    }
+
+    public String hashRefund(FortuneBillRefundCommand command) {
+        Map<String, Object> data = new TreeMap<>();
+        data.put("accountId", command != null ? command.getAccountId() : null);
+        data.put("actionType", ACTION_REFUND);
+        data.put("amount", command != null ? normalizeDecimal(command.getAmount()) : null);
+        data.put("bookId", command != null ? command.getBookId() : null);
+        data.put("categoryId", command != null ? command.getCategoryId() : null);
+        data.put("confirm", command == null || command.getConfirm() == null ? Boolean.TRUE : command.getConfirm());
+        data.put("convertedAmount", command != null ? normalizeDecimal(command.getConvertedAmount()) : null);
+        data.put("include", command == null || command.getInclude() == null ? Boolean.TRUE : command.getInclude());
+        data.put("payeeId", command != null ? command.getPayeeId() : null);
+        data.put("refundOfBillId", command != null ? command.getRefundOfBillId() : null);
+        data.put("remark", command != null && command.getRemark() != null ? command.getRemark() : "");
+        data.put("tagIds", normalizeSortedIdSet(command != null ? command.getTagIds() : null));
+        data.put("title", command != null ? command.getTitle() : null);
+        data.put("tradeTime", command != null && command.getTradeTime() != null
+                ? DATE_TIME_FORMATTER.format(command.getTradeTime())
+                : null);
+
+        Map<String, Object> envelope = new TreeMap<>();
+        envelope.put("data", data);
+        envelope.put("files", List.of());
+        byte[] canonicalJsonBytes = CANONICAL_MAPPER.writeValueAsString(envelope).getBytes(StandardCharsets.UTF_8);
+        return sha256Hex(canonicalJsonBytes);
     }
 
     private String computeTwoPartSha256(String actionType, Long billId, FortuneBillAddCommand command) {

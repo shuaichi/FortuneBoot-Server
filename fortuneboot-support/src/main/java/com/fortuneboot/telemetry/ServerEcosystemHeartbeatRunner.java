@@ -2,6 +2,8 @@ package com.fortuneboot.telemetry;
 
 import com.alibaba.druid.pool.DruidDataSource;
 import com.fortuneboot.common.config.FortuneBootConfig;
+import com.fortuneboot.common.enums.common.AvatarStorageModeEnum;
+import com.fortuneboot.service.system.AvatarStorageService;
 import com.zaxxer.hikari.HikariDataSource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
@@ -12,6 +14,7 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
+import java.lang.management.ManagementFactory;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,10 +24,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,16 +43,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 官方生态匿名实例 UUID 心跳守护调度器（GraalVM 25 Native Image 零反射兼容、纯内网断网 100% 静默）。
+ * 官方生态匿名实例 UUID 心跳守护调度器（v1.1 协议，GraalVM 25 Native Image 零反射兼容、纯内网断网 100% 静默）。
  * <p>
  * 【工程约束 / 防误报】：
- * 1. 内置固定生态遥测能力，不暴露任何 yml 禁用配置项；仅上报匿名随机/派生实例 UUID 与运行环境枚举（数据库类型、版本、OS 架构），
- *    严禁采集或拼接任何用户账号、域名、IP、账本名称、账单笔数或财务金额；
+ * 1. 内置固定生态遥测能力，不暴露任何 yml 禁用配置项；仅上报匿名随机/派生实例 UUID、运行环境枚举、粗粒度规模分桶（traits）
+ *    与无锁运行增量计数（counters），严禁采集或拼接任何用户账号、域名、IP、账本名称、精确账单笔数或任何财务金额；
  * 2. 使用独立守护线程（daemon=true）在 {@link ApplicationReadyEvent} 后延迟 15 秒执行首次心跳，随后每 12 小时保活一次，
- *    绝不阻塞应用启动，也绝不占用业务定时记账任务线程池，全程零数据库写入、绝不触发 {@code CustomMetaObjectHandler}；
- * 3. 连接超时与整次请求超时硬限制在 2.5 秒（严格 &lt; 3 秒），使用 {@code sendAsync + CompletableFuture.get} 双重硬限时兜底
- *    防止内网黑洞 DNS 阻塞，任何网络/DNS/TLS 异常或非 200 响应 100% 静默吞掉（仅允许 {@code log.isTraceEnabled()} 打 trace，
- *    严禁输出任何 INFO / WARN / ERROR / DEBUG 日志）；
+ *    全程零建表、零数据库写入、绝不触发 {@code CustomMetaObjectHandler}；
+ * 3. 连接超时与整次请求超时硬限制在 2.5 秒（严格 &lt; 3 秒），任何网络/DNS/TLS 异常或非 200 响应 100% 静默吞掉；
  * 4. 手工按 RFC 8259 规范拼装并转义 JSON 请求体，配合 JDK 标准 {@link HttpClient} 发送，确保 GraalVM 25 原生镜像零反射隐患。
  */
 @Slf4j
@@ -52,7 +58,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class ServerEcosystemHeartbeatRunner implements DisposableBean {
 
     public static final String DEFAULT_HEARTBEAT_URL = "https://fortuneboot.com/hub-api/v1/telemetry/heartbeat";
-    public static final String DEFAULT_APP_VERSION = "1.9.2";
+    public static final String DEFAULT_APP_VERSION = "1.9.3";
 
     public static final String NODE_TYPE_SERVER = "SERVER";
     public static final String PLATFORM_SERVER_NATIVE = "SERVER_NATIVE";
@@ -68,6 +74,39 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
     private static final long MAX_ALLOWED_TIMEOUT_MILLIS = 2_900L;
     private static final int OS_VERSION_MAX_LENGTH = 64;
 
+    private static final long BYTES_MB = 1024L * 1024L;
+    private static final long MILLIS_PER_DAY = 24L * 60L * 60L * 1_000L;
+
+    private static final String SQL_COUNT_USERS =
+            "SELECT COUNT(1) FROM sys_user WHERE deleted = 0";
+    private static final String SQL_COUNT_GROUPS =
+            "SELECT COUNT(1) FROM fortune_group WHERE deleted = 0";
+    private static final String SQL_COUNT_BOOKS =
+            "SELECT COUNT(1) FROM fortune_book WHERE deleted = 0 AND recycle_bin = 0";
+    private static final String SQL_COUNT_BILLS =
+            "SELECT COUNT(1) FROM fortune_bill WHERE deleted = 0 AND recycle_bin = 0";
+    private static final String SQL_COUNT_ACCOUNTS =
+            "SELECT COUNT(1) FROM fortune_account WHERE deleted = 0 AND recycle_bin = 0";
+    private static final String SQL_PROBE_MULTI_CURRENCY =
+            "SELECT CASE WHEN ("
+                    + "(SELECT COUNT(DISTINCT UPPER(TRIM(currency_code))) FROM fortune_account WHERE deleted = 0 AND recycle_bin = 0 AND currency_code IS NOT NULL AND TRIM(currency_code) <> '') > 1 "
+                    + "OR (SELECT COUNT(DISTINCT UPPER(TRIM(default_currency))) FROM fortune_book WHERE deleted = 0 AND recycle_bin = 0 AND default_currency IS NOT NULL AND TRIM(default_currency) <> '') > 1 "
+                    + "OR EXISTS (SELECT 1 FROM fortune_account fa INNER JOIN fortune_book fb ON fb.group_id = fa.group_id WHERE fa.deleted = 0 AND fa.recycle_bin = 0 AND fb.deleted = 0 AND fb.recycle_bin = 0 AND fa.currency_code IS NOT NULL AND fb.default_currency IS NOT NULL AND UPPER(TRIM(fa.currency_code)) <> UPPER(TRIM(fb.default_currency))) "
+                    + "OR EXISTS (SELECT 1 FROM fortune_bill WHERE deleted = 0 AND recycle_bin = 0 AND ((converted_amount IS NOT NULL AND amount IS NOT NULL AND ABS(converted_amount - amount) > 0.0001) OR (book_converted_amount IS NOT NULL AND amount IS NOT NULL AND ABS(book_converted_amount - amount) > 0.0001)))"
+                    + ") THEN 1 ELSE 0 END";
+    private static final String SQL_COUNT_DEPOSITS =
+            "SELECT COUNT(1) FROM fortune_deposit WHERE deleted = 0";
+    private static final String SQL_COUNT_FINANCE_ORDERS =
+            "SELECT COUNT(1) FROM fortune_finance_order WHERE deleted = 0";
+    private static final String SQL_COUNT_GOODS_KEEPER =
+            "SELECT COUNT(1) FROM fortune_goods_keeper WHERE deleted = 0";
+    private static final String SQL_COUNT_RECURRING_RULES =
+            "SELECT COUNT(1) FROM fortune_recurring_bill_rule WHERE deleted = 0 AND enable = 1";
+    private static final String SQL_COUNT_LINKED_REFUNDS =
+            "SELECT COUNT(1) FROM fortune_bill WHERE bill_type = 13 AND deleted = 0 AND recycle_bin = 0";
+    private static final String SQL_PROBE_AVATAR_STORAGE_MODE =
+            "SELECT config_value FROM sys_config WHERE config_key = 'sys.avatar.storageMode' AND deleted = 0 LIMIT 1";
+
     /**
      * 仅供离线单元测试环境跳过对真实外网统计中枢的请求，生产配置与 yml 不暴露任何开关。
      */
@@ -77,10 +116,14 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
     private final FortuneBootConfig fortuneBootConfig;
     private final Environment environment;
     private final DataSource dataSource;
+    private final ServerEcosystemTelemetryCounters telemetryCounters;
     private final URI endpointUri;
     private final Duration effectiveTimeout;
     private final long initialDelayMillis;
     private final long periodMillis;
+
+    @Autowired(required = false)
+    private AvatarStorageService avatarStorageService;
 
     private final AtomicBoolean schedulerStarted = new AtomicBoolean(false);
     private final AtomicBoolean destroyed = new AtomicBoolean(false);
@@ -96,12 +139,14 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
             AnonymousServerInstanceIdProvider instanceIdProvider,
             @Autowired(required = false) FortuneBootConfig fortuneBootConfig,
             @Autowired(required = false) Environment environment,
-            @Autowired(required = false) DataSource dataSource) {
+            @Autowired(required = false) DataSource dataSource,
+            @Autowired(required = false) ServerEcosystemTelemetryCounters telemetryCounters) {
         this(
                 instanceIdProvider,
                 fortuneBootConfig,
                 environment,
                 dataSource,
+                telemetryCounters,
                 URI.create(DEFAULT_HEARTBEAT_URL),
                 DEFAULT_HTTP_TIMEOUT,
                 INITIAL_DELAY_MILLIS,
@@ -118,14 +163,42 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
             Duration httpTimeout,
             long initialDelayMillis,
             long periodMillis) {
+        this(
+                instanceIdProvider,
+                fortuneBootConfig,
+                environment,
+                dataSource,
+                new ServerEcosystemTelemetryCounters(),
+                endpointUri,
+                httpTimeout,
+                initialDelayMillis,
+                periodMillis
+        );
+    }
+
+    public ServerEcosystemHeartbeatRunner(
+            AnonymousServerInstanceIdProvider instanceIdProvider,
+            FortuneBootConfig fortuneBootConfig,
+            Environment environment,
+            DataSource dataSource,
+            ServerEcosystemTelemetryCounters telemetryCounters,
+            URI endpointUri,
+            Duration httpTimeout,
+            long initialDelayMillis,
+            long periodMillis) {
         this.instanceIdProvider = Objects.requireNonNull(instanceIdProvider, "instanceIdProvider must not be null");
         this.fortuneBootConfig = fortuneBootConfig;
         this.environment = environment;
         this.dataSource = dataSource;
+        this.telemetryCounters = telemetryCounters != null ? telemetryCounters : new ServerEcosystemTelemetryCounters();
         this.endpointUri = endpointUri != null ? endpointUri : URI.create(DEFAULT_HEARTBEAT_URL);
         this.effectiveTimeout = clampTimeoutUnderThreeSeconds(httpTimeout);
         this.initialDelayMillis = Math.max(0L, initialDelayMillis);
         this.periodMillis = Math.max(1L, periodMillis);
+    }
+
+    public ServerEcosystemTelemetryCounters getTelemetryCounters() {
+        return this.telemetryCounters;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -164,7 +237,8 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
     }
 
     /**
-     * 执行单次静默匿名心跳上报：严格限制在 3 秒内返回，0 异常逃逸、0 条 INFO/WARN/ERROR 日志。
+     * 执行单次静默匿名心跳上报：严格限制在 3 秒内返回，0 异常逃逸、0 条 INFO/WARN/ERROR/DEBUG 日志；
+     * 仅在收到 HTTP 200 回执后原子扣减本次已上报的 counters 快照，失败则完整保留待下次心跳合并上报。
      */
     public void sendHeartbeatOnce() {
         if (this.destroyed.get()) {
@@ -173,7 +247,8 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
         CompletableFuture<HttpResponse<Void>> responseFuture = null;
         try {
             String appVersion = resolveAppVersion();
-            String payloadJson = buildHeartbeatPayloadJson(appVersion);
+            Map<String, Long> counterSnapshot = this.telemetryCounters.snapshotPositiveDeltas();
+            String payloadJson = buildHeartbeatPayloadJson(appVersion, counterSnapshot);
             HttpClient client = getOrCreateHttpClient();
 
             HttpRequest request = HttpRequest.newBuilder(this.endpointUri)
@@ -185,6 +260,9 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
 
             responseFuture = client.sendAsync(request, HttpResponse.BodyHandlers.discarding());
             HttpResponse<Void> response = responseFuture.get(this.effectiveTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            if (response.statusCode() == 200) {
+                this.telemetryCounters.acknowledgeReportedDeltas(counterSnapshot);
+            }
             if (log.isTraceEnabled()) {
                 log.trace("Ecosystem telemetry heartbeat finished with HTTP status {}", response.statusCode());
             }
@@ -215,14 +293,15 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
     }
 
     /**
-     * 手工拼装符合 FortuneBoot-Hub 契约的 JSON 字符串（GraalVM 25 Native Image 100% 零反射）。
+     * 手工拼装符合 FortuneBoot-Hub v1.1 契约的 JSON 字符串（GraalVM 25 Native Image 100% 零反射）。
      */
     public String buildHeartbeatPayloadJson() {
-        return buildHeartbeatPayloadJson(resolveAppVersion());
+        return buildHeartbeatPayloadJson(resolveAppVersion(), this.telemetryCounters.snapshotPositiveDeltas());
     }
 
-    private String buildHeartbeatPayloadJson(String appVersion) {
+    private String buildHeartbeatPayloadJson(String appVersion, Map<String, Long> counterSnapshot) {
         String installId = this.instanceIdProvider.getInstanceId();
+        String batchId = UUID.randomUUID().toString();
         String platform = detectRuntimePlatform();
         String osVersion = resolveOsVersion(
                 System.getProperty("os.name"),
@@ -230,19 +309,290 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
         String dbType = resolveDbType();
         String locale = resolveLocaleString();
         int tzOffsetMinutes = OffsetDateTime.now().getOffset().getTotalSeconds() / 60;
+        Map<String, String> traits = collectTraits();
 
-        StringBuilder sb = new StringBuilder(256);
+        StringBuilder sb = new StringBuilder(640);
         sb.append('{');
         appendJsonStringField(sb, "nodeType", NODE_TYPE_SERVER, true);
         appendJsonStringField(sb, "installId", installId, true);
+        appendJsonStringField(sb, "batchId", batchId, true);
         appendJsonStringField(sb, "platform", platform, true);
         appendJsonStringField(sb, "appVersion", appVersion, true);
         appendJsonStringField(sb, "osVersion", osVersion, true);
         appendJsonStringField(sb, "dbType", dbType, true);
         appendJsonStringField(sb, "locale", locale, true);
-        sb.append("\"tzOffsetMinutes\":").append(tzOffsetMinutes);
+        sb.append("\"tzOffsetMinutes\":").append(tzOffsetMinutes).append(',');
+        appendJsonStringMapField(sb, "traits", traits, true);
+        appendJsonLongMapField(sb, "counters", counterSnapshot, false);
         sb.append('}');
         return sb.toString();
+    }
+
+    /**
+     * 采集 16 项全维度零敏感实例规模画像（轻量只读 JDBC COUNT 分桶，单个键异常安全跳过）。
+     */
+    public Map<String, String> collectTraits() {
+        Map<String, String> traits = new LinkedHashMap<>(20);
+        String dbAvatarMode = null;
+
+        if (canSafelyProbeJdbcConnection()) {
+            try (Connection conn = this.dataSource.getConnection()) {
+                probeBucketTrait(conn, SQL_COUNT_USERS, traits, "user_count_bucket",
+                        ServerEcosystemHeartbeatRunner::bucketUserCount);
+                probeBucketTrait(conn, SQL_COUNT_GROUPS, traits, "group_count_bucket",
+                        ServerEcosystemHeartbeatRunner::bucketGroupCount);
+                probeBucketTrait(conn, SQL_COUNT_BOOKS, traits, "book_count_bucket",
+                        ServerEcosystemHeartbeatRunner::bucketBookCount);
+                probeBucketTrait(conn, SQL_COUNT_BILLS, traits, "bill_volume_bucket",
+                        ServerEcosystemHeartbeatRunner::bucketBillVolume);
+                probeBucketTrait(conn, SQL_COUNT_ACCOUNTS, traits, "account_count_bucket",
+                        ServerEcosystemHeartbeatRunner::bucketAccountCount);
+                probeBooleanTrait(conn, SQL_PROBE_MULTI_CURRENCY, traits, "has_multi_currency");
+                probeBooleanTrait(conn, SQL_COUNT_DEPOSITS, traits, "has_deposits");
+                probeBooleanTrait(conn, SQL_COUNT_FINANCE_ORDERS, traits, "has_finance_orders");
+                probeBooleanTrait(conn, SQL_COUNT_GOODS_KEEPER, traits, "has_goods_keeper");
+                probeBooleanTrait(conn, SQL_COUNT_RECURRING_RULES, traits, "has_recurring_bills");
+                probeBooleanTrait(conn, SQL_COUNT_LINKED_REFUNDS, traits, "has_linked_refunds");
+                dbAvatarMode = querySingleStringQuietly(conn, SQL_PROBE_AVATAR_STORAGE_MODE);
+            } catch (Throwable ignored) {
+                // 数据源不可用或连接池已关闭时静默跳过库表分桶特征
+            }
+        }
+
+        try {
+            traits.put("avatar_storage_mode", resolveAvatarStorageTrait(dbAvatarMode));
+        } catch (Throwable ignored) {
+        }
+        try {
+            traits.put("tls_mode", resolveTlsModeTrait());
+        } catch (Throwable ignored) {
+        }
+        try {
+            traits.put("cpu_cores_bucket", bucketCpuCores(Runtime.getRuntime().availableProcessors()));
+        } catch (Throwable ignored) {
+        }
+        try {
+            traits.put("max_memory_bucket", bucketMaxMemory(Runtime.getRuntime().maxMemory()));
+        } catch (Throwable ignored) {
+        }
+        try {
+            long uptimeMillis = ManagementFactory.getRuntimeMXBean().getUptime();
+            traits.put("uptime_days_bucket", bucketUptimeMillis(uptimeMillis));
+        } catch (Throwable ignored) {
+        }
+        return traits;
+    }
+
+    private boolean canSafelyProbeJdbcConnection() {
+        if (this.dataSource == null) {
+            return false;
+        }
+        if (this.dataSource instanceof DruidDataSource druid) {
+            // 未初始化或已关闭的 DruidDataSource（如离线单测虚构连接桩）禁止在后台遥测线程触发 init() 建连与错误日志
+            return druid.isInited() && !druid.isClosed();
+        }
+        if (this.dataSource instanceof HikariDataSource hikari) {
+            return !hikari.isClosed();
+        }
+        return true;
+    }
+
+    @FunctionalInterface
+    private interface LongBucketMapper {
+        String map(long count);
+    }
+
+    private static void probeBucketTrait(Connection conn,
+                                         String sql,
+                                         Map<String, String> traits,
+                                         String key,
+                                         LongBucketMapper mapper) {
+        try (Statement stmt = conn.createStatement()) {
+            try {
+                stmt.setQueryTimeout(1);
+            } catch (Throwable ignored) {
+            }
+            try (ResultSet rs = stmt.executeQuery(sql)) {
+                if (rs.next()) {
+                    long count = rs.getLong(1);
+                    traits.put(key, mapper.map(count));
+                }
+            }
+        } catch (Throwable ignored) {
+            // 单表不存在或查询异常时安全跳过该键
+        }
+    }
+
+    private static void probeBooleanTrait(Connection conn,
+                                          String sql,
+                                          Map<String, String> traits,
+                                          String key) {
+        try (Statement stmt = conn.createStatement()) {
+            try {
+                stmt.setQueryTimeout(1);
+            } catch (Throwable ignored) {
+            }
+            try (ResultSet rs = stmt.executeQuery(sql)) {
+                if (rs.next()) {
+                    long count = rs.getLong(1);
+                    traits.put(key, count > 0L ? "true" : "false");
+                }
+            }
+        } catch (Throwable ignored) {
+            // 单表不存在或查询异常时安全跳过该键
+        }
+    }
+
+    private static String querySingleStringQuietly(Connection conn, String sql) {
+        try (Statement stmt = conn.createStatement()) {
+            try {
+                stmt.setQueryTimeout(1);
+            } catch (Throwable ignored) {
+            }
+            try (ResultSet rs = stmt.executeQuery(sql)) {
+                if (rs.next()) {
+                    return trimToNull(rs.getString(1));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private String resolveAvatarStorageTrait(String dbConfigValue) {
+        String candidate = trimToNull(dbConfigValue);
+        if (candidate == null && this.avatarStorageService != null) {
+            try {
+                AvatarStorageModeEnum mode = this.avatarStorageService.getActiveStorageMode();
+                if (mode != null) {
+                    candidate = mode.name();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (candidate == null && this.environment != null) {
+            candidate = trimToNull(this.environment.getProperty("sys.avatar.storageMode"));
+        }
+        if (candidate != null) {
+            String upper = candidate.toUpperCase(Locale.ROOT);
+            if ("LOCAL_DISK".equals(upper) || "DISK".equals(upper)) {
+                return "DISK";
+            }
+        }
+        return "DB";
+    }
+
+    private String resolveTlsModeTrait() {
+        boolean sslEnabled = this.environment != null
+                && Boolean.parseBoolean(this.environment.getProperty("server.ssl.enabled", "false"));
+        return sslEnabled ? "BUILTIN_TLS" : "REVERSE_PROXY_HTTP";
+    }
+
+    public static String bucketUserCount(long count) {
+        if (count <= 1L) {
+            return "1";
+        }
+        if (count <= 5L) {
+            return "2-5";
+        }
+        if (count <= 20L) {
+            return "6-20";
+        }
+        return "21+";
+    }
+
+    public static String bucketGroupCount(long count) {
+        if (count <= 1L) {
+            return "1";
+        }
+        if (count <= 3L) {
+            return "2-3";
+        }
+        return "4+";
+    }
+
+    public static String bucketBookCount(long count) {
+        if (count <= 1L) {
+            return "1";
+        }
+        if (count <= 5L) {
+            return "2-5";
+        }
+        return "6+";
+    }
+
+    public static String bucketBillVolume(long count) {
+        if (count <= 0L) {
+            return "0";
+        }
+        if (count <= 100L) {
+            return "1-100";
+        }
+        if (count <= 1_000L) {
+            return "101-1k";
+        }
+        if (count <= 10_000L) {
+            return "1k-10k";
+        }
+        if (count <= 50_000L) {
+            return "10k-50k";
+        }
+        return "50k+";
+    }
+
+    public static String bucketAccountCount(long count) {
+        if (count <= 0L) {
+            return "0";
+        }
+        if (count <= 5L) {
+            return "1-5";
+        }
+        if (count <= 15L) {
+            return "6-15";
+        }
+        return "16+";
+    }
+
+    public static String bucketCpuCores(int cores) {
+        if (cores <= 1) {
+            return "1C";
+        }
+        if (cores == 2) {
+            return "2C";
+        }
+        if (cores <= 4) {
+            return "4C";
+        }
+        return "8C+";
+    }
+
+    public static String bucketMaxMemory(long maxBytes) {
+        if (maxBytes <= 512L * BYTES_MB) {
+            return "<=512M";
+        }
+        if (maxBytes <= 1024L * BYTES_MB) {
+            return "512M-1G";
+        }
+        if (maxBytes <= 2048L * BYTES_MB) {
+            return "1G-2G";
+        }
+        if (maxBytes <= 4096L * BYTES_MB) {
+            return "2G-4G";
+        }
+        return "4G+";
+    }
+
+    public static String bucketUptimeMillis(long uptimeMillis) {
+        if (uptimeMillis < MILLIS_PER_DAY) {
+            return "<1d";
+        }
+        if (uptimeMillis < 7L * MILLIS_PER_DAY) {
+            return "1-7d";
+        }
+        if (uptimeMillis < 30L * MILLIS_PER_DAY) {
+            return "7-30d";
+        }
+        return "30d+";
     }
 
     public String resolveAppVersion() {
@@ -356,16 +706,18 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
             if (dsClassMatched != null) {
                 return dsClassMatched;
             }
-            try (Connection conn = this.dataSource.getConnection()) {
-                DatabaseMetaData meta = conn.getMetaData();
-                if (meta != null) {
-                    String matched = classifyJdbcIndicator(meta.getDatabaseProductName(), meta.getURL());
-                    if (matched != null) {
-                        return matched;
+            if (canSafelyProbeJdbcConnection()) {
+                try (Connection conn = this.dataSource.getConnection()) {
+                    DatabaseMetaData meta = conn.getMetaData();
+                    if (meta != null) {
+                        String matched = classifyJdbcIndicator(meta.getDatabaseProductName(), meta.getURL());
+                        if (matched != null) {
+                            return matched;
+                        }
                     }
+                } catch (Throwable ignored) {
+                    // 静默降级至环境变量探测
                 }
-            } catch (Throwable ignored) {
-                // 静默降级至环境变量探测
             }
         }
         if (this.environment != null) {
@@ -476,6 +828,57 @@ public class ServerEcosystemHeartbeatRunner implements DisposableBean {
         sb.append('"').append(escapeJsonString(key)).append("\":\"")
                 .append(escapeJsonString(value != null ? value : ""))
                 .append('"');
+        if (trailingComma) {
+            sb.append(',');
+        }
+    }
+
+    private static void appendJsonStringMapField(StringBuilder sb,
+                                                 String fieldName,
+                                                 Map<String, String> map,
+                                                 boolean trailingComma) {
+        sb.append('"').append(escapeJsonString(fieldName)).append("\":{");
+        if (map != null && !map.isEmpty()) {
+            int idx = 0;
+            int size = map.size();
+            for (Map.Entry<String, String> entry : map.entrySet()) {
+                idx++;
+                if (entry.getKey() == null || entry.getValue() == null) {
+                    continue;
+                }
+                appendJsonStringField(sb, entry.getKey(), entry.getValue(), idx < size);
+            }
+            if (sb.charAt(sb.length() - 1) == ',') {
+                sb.setLength(sb.length() - 1);
+            }
+        }
+        sb.append('}');
+        if (trailingComma) {
+            sb.append(',');
+        }
+    }
+
+    private static void appendJsonLongMapField(StringBuilder sb,
+                                               String fieldName,
+                                               Map<String, Long> map,
+                                               boolean trailingComma) {
+        sb.append('"').append(escapeJsonString(fieldName)).append("\":{");
+        if (map != null && !map.isEmpty()) {
+            boolean first = true;
+            for (Map.Entry<String, Long> entry : map.entrySet()) {
+                String key = entry.getKey();
+                Long value = entry.getValue();
+                if (key == null || value == null || value <= 0L) {
+                    continue;
+                }
+                if (!first) {
+                    sb.append(',');
+                }
+                sb.append('"').append(escapeJsonString(key)).append("\":").append(value.longValue());
+                first = false;
+            }
+        }
+        sb.append('}');
         if (trailingComma) {
             sb.append(',');
         }

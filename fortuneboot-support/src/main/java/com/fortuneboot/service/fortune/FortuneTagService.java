@@ -280,7 +280,7 @@ public class FortuneTagService {
             return Collections.emptyList();
         }
         return switch (billTypeEnum) {
-            case EXPENSE, LOSS, ADVANCE, LOAN_OUT, LOAN_REPAY ->
+            case EXPENSE, LOSS, ADVANCE, LOAN_OUT, LOAN_REPAY, REFUND ->
                     fortuneTagRepo.getEnableTagList(bookId, BillTypeEnum.EXPENSE.getValue());
             case INCOME, PROFIT, REIMBURSE, LOAN_RECOVER, LOAN_IN ->
                     fortuneTagRepo.getEnableTagList(bookId, BillTypeEnum.INCOME.getValue());

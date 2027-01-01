@@ -90,7 +90,7 @@ public class FortuneBillEntity extends BaseEntity<FortuneBillEntity> {
     @TableField("order_ledger_version")
     private Integer orderLedgerVersion;
 
-    @Schema(description = "关联归物id（仅普通收入/支出账单可关联）")
+    @Schema(description = "关联归物id（仅普通收入/支出/退款账单可关联）")
     @TableField("goods_keeper_id")
     private Long goodsKeeperId;
 
@@ -101,6 +101,14 @@ public class FortuneBillEntity extends BaseEntity<FortuneBillEntity> {
     @Schema(description = "存单派生流水角色（DepositBillRoleEnum）")
     @TableField("deposit_bill_role")
     private String depositBillRole;
+
+    @Schema(description = "关联原支出账单ID")
+    @TableField("refund_of_bill_id")
+    private Long refundOfBillId;
+
+    @Schema(description = "原支出单累计有效已退原币金额")
+    @TableField("refunded_amount")
+    private BigDecimal refundedAmount;
 
     @Schema(description = "备注")
     @TableField("remark")

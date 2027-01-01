@@ -49,12 +49,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
- * v1.9.2 官方生态匿名实例 UUID 心跳能力门禁单元测试：
+ * v1.9.3 官方生态匿名实例 UUID 心跳能力门禁单元测试：
  * 1. 验证 .fortune-instance-id 首次生成合法 RFC 4122 UUID、跨重启读取幂等不变、损坏文件自愈，以及只读文件系统降级派生稳定合法 UUID；
  * 2. 使用本地 JDK HttpServer 桩核验 POST /hub-api/v1/telemetry/heartbeat 请求头、JSON 8 项契约字段与 0 隐私数据泄露；
  * 3. 模拟连接拒绝、延迟响应超时、TLS 握手异常及 HTTP 503 异常响应，核验调用严格在 3 秒内安全静默返回，0 异常抛出、0 条 INFO/WARN/ERROR 日志。
  */
-@DisplayName("v1.9.2 服务端匿名实例 UUID 心跳契约、只读兜底与 3 秒内断网绝对静默门禁测试")
+@DisplayName("v1.9.3 服务端匿名实例 UUID 心跳契约、只读兜底与 3 秒内断网绝对静默门禁测试")
 class ServerEcosystemHeartbeatRunnerTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -215,7 +215,7 @@ class ServerEcosystemHeartbeatRunnerTest {
 
             // 注入高敏诱饵配置，验证上报报文中 100% 零泄露
             MockEnvironment env = new MockEnvironment()
-                    .withProperty("fortuneboot.version", "1.9.2")
+                    .withProperty("fortuneboot.version", "1.9.3")
                     .withProperty("db.type", "sqlite")
                     .withProperty("spring.datasource.druid.url", "jdbc:mysql://secret-nas.internal.lan:3306/private_ledger")
                     .withProperty("spring.datasource.druid.username", "super_secret_admin")
@@ -224,7 +224,7 @@ class ServerEcosystemHeartbeatRunnerTest {
 
             FortuneBootConfig config = new FortuneBootConfig();
             config.setName("家庭私密账本-张氏家族");
-            config.setVersion("1.9.2");
+            config.setVersion("1.9.3");
 
             HikariDataSource sqliteHikari = new HikariDataSource();
             sqliteHikari.setJdbcUrl("jdbc:sqlite:" + tempDir.resolve("private-family-book.db"));
@@ -247,20 +247,20 @@ class ServerEcosystemHeartbeatRunnerTest {
                 assertThat(sqliteReq.method()).isEqualTo("POST");
                 assertThat(sqliteReq.path()).isEqualTo("/hub-api/v1/telemetry/heartbeat");
                 assertThat(sqliteReq.contentType()).isEqualTo("application/json");
-                assertThat(sqliteReq.userAgent()).isEqualTo("FortuneBoot-Server/1.9.2");
+                assertThat(sqliteReq.userAgent()).isEqualTo("FortuneBoot-Server/1.9.3");
 
                 JsonNode json = objectMapper.readTree(sqliteReq.rawBody());
                 Set<String> fieldNames = new HashSet<>();
                 json.fieldNames().forEachRemaining(fieldNames::add);
                 assertThat(fieldNames).containsExactlyInAnyOrder(
-                        "nodeType", "installId", "platform", "appVersion",
-                        "osVersion", "dbType", "locale", "tzOffsetMinutes"
+                        "nodeType", "installId", "batchId", "platform", "appVersion",
+                        "osVersion", "dbType", "locale", "tzOffsetMinutes", "traits", "counters"
                 );
 
                 assertThat(json.get("nodeType").asText()).isEqualTo("SERVER");
                 assertThat(json.get("installId").asText()).isEqualTo(expectedInstallId);
                 assertThat(json.get("platform").asText()).isIn("SERVER_NATIVE", "SERVER_DOCKER", "SERVER_JVM");
-                assertThat(json.get("appVersion").asText()).isEqualTo("1.9.2");
+                assertThat(json.get("appVersion").asText()).isEqualTo("1.9.3");
                 assertThat(json.get("osVersion").asText()).isNotBlank();
                 assertThat(json.get("osVersion").asText().length()).isLessThanOrEqualTo(64);
                 assertThat(json.get("dbType").asText()).isEqualTo("SQLITE");
@@ -337,7 +337,7 @@ class ServerEcosystemHeartbeatRunnerTest {
         AnonymousServerInstanceIdProvider idProvider =
                 new AnonymousServerInstanceIdProvider(tempDir.resolve("offline-data"), null);
         FortuneBootConfig config = new FortuneBootConfig();
-        config.setVersion("1.9.2");
+        config.setVersion("1.9.3");
 
         // 获取一个已关闭的本地不可达端口（模拟内网连接拒绝 Connection Refused）
         int closedPort;

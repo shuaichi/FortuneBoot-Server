@@ -69,6 +69,16 @@ public class FortuneBillBo {
 
     private String depositBillRole;
 
+    private Long refundOfBillId;
+
+    private String refundOfBillTitle;
+
+    private BigDecimal refundedAmount;
+
+    private BigDecimal refundableRemainingAmount;
+
+    private String refundStatus;
+
     @ExcelColumn(name = "账户")
     private String accountName;
 

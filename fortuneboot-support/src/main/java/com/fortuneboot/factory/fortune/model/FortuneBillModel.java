@@ -12,6 +12,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.collections4.CollectionUtils;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
@@ -47,6 +48,9 @@ public class FortuneBillModel extends FortuneBillEntity {
             if (Objects.isNull(this.getInclude())) {
                 this.setInclude(Boolean.TRUE);
             }
+            if (Objects.isNull(this.getRefundedAmount())) {
+                this.setRefundedAmount(BigDecimal.ZERO);
+            }
         }
     }
 
@@ -57,10 +61,14 @@ public class FortuneBillModel extends FortuneBillEntity {
         LocalDateTime originalTradeTime = this.getTradeTime();
         Long originalDepositId = this.getDepositId();
         String originalDepositBillRole = this.getDepositBillRole();
+        Long originalRefundOfBillId = this.getRefundOfBillId();
+        BigDecimal originalRefundedAmount = this.getRefundedAmount();
         this.loadAddCommand(modifyCommand);
-        // 【工程约束 / 防误报】M0-S4 编辑流水空 tradeTime 严格保原值，且严禁外部修改覆盖存单派生身份（depositId / depositBillRole）
+        // 【工程约束 / 防误报】M0-S4 编辑流水空 tradeTime 严格保原值，且严禁外部修改覆盖存单派生身份或关联退款归属
         this.setDepositId(originalDepositId);
         this.setDepositBillRole(originalDepositBillRole);
+        this.setRefundOfBillId(originalRefundOfBillId);
+        this.setRefundedAmount(Objects.requireNonNullElse(originalRefundedAmount, BigDecimal.ZERO));
         if (Objects.isNull(modifyCommand.getTradeTime())) {
             this.setTradeTime(originalTradeTime);
         }

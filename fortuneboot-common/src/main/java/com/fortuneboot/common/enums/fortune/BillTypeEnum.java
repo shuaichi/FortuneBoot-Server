@@ -5,14 +5,14 @@ import lombok.Getter;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.Arrays;
-import java.util.Set;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
  * 账单流水类型枚举
- * 1、支出;2、收入;3、转账;4、余额调整;5、盈利;6、亏损
+ * 1、支出;2、收入;3、转账;4、余额调整;5、盈利;6、亏损;13、退款
  *
  * @Author work.chi.zhang@gmail.com
  * @Date 2024/6/3 23:21
@@ -31,6 +31,7 @@ public enum BillTypeEnum implements BasicEnum<Integer> {
     LOAN_RECOVER(10, "收回"),
     LOAN_IN(11, "借入"),
     LOAN_REPAY(12, "归还"),
+    REFUND(13, "退款"),
     ;
 
     private final Integer value;
@@ -70,11 +71,11 @@ public enum BillTypeEnum implements BasicEnum<Integer> {
     }
 
     /**
-     * 分类选择类型：垫付仍使用支出分类，报销到账使用收入分类；
+     * 分类选择类型：垫付及关联退款仍使用支出分类（红字冲减原支出分类），报销到账使用收入分类；
      * 转账/调整等无分类动作由调用方沿用全部分类的旧行为。
      */
     public CategoryTypeEnum getCategoryType() {
-        if (this == ADVANCE) {
+        if (this == ADVANCE || this == REFUND) {
             return CategoryTypeEnum.EXPENSE;
         }
         if (this == REIMBURSE) {

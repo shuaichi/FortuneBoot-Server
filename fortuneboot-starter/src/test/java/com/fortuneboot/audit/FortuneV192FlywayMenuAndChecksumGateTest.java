@@ -199,8 +199,12 @@ class FortuneV192FlywayMenuAndChecksumGateTest {
              Statement stmt = conn.createStatement()) {
             SingleConnectionDataSource ds = new SingleConnectionDataSource(conn, true);
 
-            // 5a. 完整包含 sys_user_avatar + 存单菜单 + 7 项按钮 + 角色授权的手工库 -> 识别为 "1.9.2"
+            // 5a. 完整包含 V1.9.3 退款列的手工库 -> 识别为 "1.9.3"；移除 V1.9.3 列后的纯 V1.9.2 手工库 -> 识别为 "1.9.2"
             stmt.execute("DROP TABLE flyway_schema_history");
+            assertThat(detectBaseline.invoke(flywayConfiguration, ds, "sqlite")).isEqualTo("1.9.3");
+            stmt.execute("DROP INDEX IF EXISTS idx_fortune_bill_refund_of");
+            stmt.execute("ALTER TABLE fortune_bill DROP COLUMN refund_of_bill_id");
+            stmt.execute("ALTER TABLE fortune_bill DROP COLUMN refunded_amount");
             assertThat(detectBaseline.invoke(flywayConfiguration, ds, "sqlite")).isEqualTo("1.9.2");
 
             // 5b. 含有 sys_user_avatar 但缺失 common 角色存单菜单授权的手工 v1.9.1 库 -> 识别为 "1.9.1" 并自动执行 V1.9.2 修复
